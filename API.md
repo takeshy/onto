@@ -1,0 +1,22 @@
+# Onto の公開 API
+
+0.9 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+
+| 用途 | 入口 |
+| --- | --- |
+| スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`to_turtle` |
+| 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、閉鎖・解除 |
+| 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
+| 検索・検証 | `instances_of`、`subjects`、`shortest_path`、`different?`、`Onto.profile`、`validate`、`to_shacl` |
+| 根拠 | `evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
+| 保存・移行 | `save`、`load_world`、`diff`、`with_term_replacements`、スキーマ比較と `preview` |
+| 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
+
+## 互換性を確認するポイント
+
+- 編集中の参照は Symbol です。スナップショットでは登録済みの参照を同じスナップショットの個体に解決します。再推論後も以前の型・メソッド・値は保持されます。
+- 保存と Turtle 出力は明示した事実を使います。推論の修正で同じ入力に対する型やメソッドが増減することがあります。更新時は代表的な入力で分類と業務上の検証結果を確認してください。
+- 説明文と図は人が読むためのものです。プログラムで根拠をたどる場合は `Evidence#kind`、`subject`、`predicate`、`object`、`premises` を使います。根拠の種類は追加されることがあります。複数の証明がある場合の選択順は保証しません。
+- 非所属を証明できた場合も、対象の型が付いていないことを示す根は `:unproven` です。全称制約から得た非所属には `:excluded` または `:excluded_subclass` の前提が付きます。単に型が付いていないだけでは非所属とはいえません。
+
+推論器の内部クラス、依存関係の索引、各公理の内部メソッド、保存ファイルの内部表現は変更することがあります。推論は README に記載した規則の範囲に限られます。

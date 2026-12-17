@@ -51,7 +51,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.9.0.gem
+gem install ./pkg/onto-0.9.1.gem
 ```
 
 ## 最小例
@@ -514,12 +514,36 @@ Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitivePrope
 - `sub_class_of` は親の型とメソッドを継承します。`disjoint_with` は対称で、双方の子孫に適用されます。前方参照も可能です。
 - `equivalent_to` があるときは、すべての親への所属と、指定したすべての公理を満たす個体をその概念に分類します。親だけを指定しても子には分類しません。
 - `close_property!` は「この個体について、このプロパティの値は列挙したものですべて」と指定します。空のリストを閉じると全称条件は成立します。値の代入後も閉鎖は続きます。`open_property!` で解除できます。
-- `all_values_from(:ingredients, not_a: :Dairy)` の判定には閉鎖と、各材料が Dairy と排他的だという証拠が必要です。未登録や型が不明な材料がある場合、分類は保留されます。
+- `all_values_from(:ingredients, not_a: :Dairy)` から分類するには、閉鎖と、各材料が Dairy に属さないという証拠が必要です。未登録の材料や、非所属の証拠がない材料がある場合は分類を保留します。
 - `some_values_from(:ingredients, is_a: :CoffeeBean)` は、CoffeeBean に属する既知の材料が一つあれば、未閉鎖でも成立します。閉鎖した材料が空か、すべての材料が CoffeeBean と排他的なら反例です。未登録や型が不明な材料は候補として残ります。
 - 編集には `world[:latte]` を使います。配列・文字列は代入で差し替えます。`assert_type!` と `retract_type!` は明示した型を追加・撤回します。
 - `world.reason` は新しい型が増えなくなるまで推論し、毎回独立した `Snapshot` を返します。`snapshot[:latte]` から他の個体への参照も同じスナップショット内で解決されます。
 - 投影では、所属する型のうち、ほかの所属型の親や祖先にあたらない概念を名前順で優先します。たとえば独立した `Alpha` と `Zeta` が同じメソッドを定義すると、両方に属する個体では `Alpha` が先です。親のメソッド探索には Ruby の `include` 順が使われます。複数の親を宣言した場合は、Ruby では後から `include` した親を先に探索します。
 - 排他な型が同じ個体に成立した場合や、すでに所属する概念の制約に既知の反例がある場合、`world.reason` は `Onto::InconsistencyError` を送出します。最後に成功したスナップショットは引き続き使えます。
+
+### 全称制約を所属から逆向きに使う
+
+すでに `DairyFree` に属するラテでは、材料の列挙が未完でも、既知の材料が `Dairy` に属さないと分かります。この証拠を、同じ材料を原料に使う別の個体の分類に利用できます。
+
+```ruby
+require_relative "examples/cafe"
+
+w = CafeDemo::CafeOntology.new_world
+w.individual(:latte, type: :DairyFree) { |d| d.ingredients = [:x] }
+w.individual(:x, type: :Ingredient)
+w.individual(:y, type: :Ingredient) do |m|
+  m.made_from = [:x]
+  m.close_property!(:made_from)
+end
+result = w.reason
+p result[:y].all_types  # => [:Ingredient, :NonDairyIngredient]
+puts result.explain(:y, :NonDairyIngredient)
+puts result.explain_not(:x, :Dairy)
+```
+
+`x` 自身の原料は不明なので、`x` に `NonDairyIngredient` は付きません。`y` の原料を開くか、`latte` の明示型を撤回すると、次の推論で `y` からもこの型が外れます。`x` を `Dairy` と明示すると、材料の閉鎖に関係なく矛盾になります。
+
+この逆向きの規則は `all_values_from(..., not_a: ...)` の登録済みの参照先に適用します。存在制約から未知の個体を生成する機能や一般の OWL 2 推論には対応していません。
 
 ### 指定した値を持つ条件
 
@@ -578,6 +602,14 @@ end
 
 `world.assert_different!(:espresso, :oat_milk)` で二つの ID が別個体だと明示でき、`world.retract_different!(:espresso, :oat_milk)` で撤回できます。相異性は対称で、双方が排他的な型に属すると判明した場合にも成立します。未登録の ID は個体への参照として扱い、型による相異性の推論にはその型が判明するまで使いません。
 
+次の場合も別個体だと分かります。
+
+- 一方は `Dairy` に属し、他方は全称制約により `Dairy` に属さない。
+- 一方は `NonDairyIngredient` に属し、他方は原料に乳製品を含む。
+- 一方は原料を空で閉じていて、他方は原料がある。
+
+最小個数が 2 のときは、特定の二者を区別できなくても、候補すべてを同一とすると閉鎖に矛盾する証拠を使えます。閉鎖の判定内で別の閉鎖を再帰的にたどることはありません。
+
 閉鎖した候補の ID が必要数より少なければ反例です。候補が十分あっても相異性の証拠が不足していれば未確定です。三つ以上を数えるには、選んだすべての組について相異性が必要です。Turtle は制約を `owl:minCardinality`、明示した相異性を `owl:differentFrom` で表します。
 
 ### プロパティ
@@ -629,7 +661,24 @@ bundle exec rake test
 bundle exec rake build
 ```
 
-テストには Minitest を使います。ビルドした gem は `pkg/` に出力されます。
+テストには Minitest を使います。ビルドした gem は `pkg/` に出力されます。`ruby script/check_gem.rb` は一時ディレクトリにこの gem をインストールし、同梱例と保存・再推論を検査します。[公開 API](API.md) に利用側で確認する項目をまとめています。
+
+### HermiT との比較
+
+JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
+
+カフェの固定例 2 件と、既定では乱数シード 1729 で生成した 64 件を検査します。登録順、型、参照、閉鎖、相異性を変え、推論前の `world.to_turtle` を HermiT に読み込ませます。不整合の有無と、整合している場合は全個体の名前付きの型を比較します。差があれば最初の入力を Turtle で表示して失敗します。カフェの範囲での回帰検査であり、OWL 2 全体の完全性を保証するものではありません。
+
+```sh
+bundle exec rake hermit SEED=7921 COUNT=300
+bundle exec rake benchmark
+```
+
+### 推論の性能
+
+初回の分類後は、型が増えた個体とその型に依存する参照元を再検査します。最小個数の判定では、比較する個体の参照先も依存関係に含めます。依存先を宣言していない拡張公理がある場合は全件を再検査します。この索引は `reason` の呼び出しごとに必要になった時点で作ります。
+
+ベンチマークは登録順の異なる参照の連鎖と独立した個体群について、推論と投影の時間とオブジェクト数を計測します。`ruby -Ilib benchmark/reason.rb 3000 3` で個体数を 3,000、計測回数を 3 に指定できます。
 
 推論は [Reasoner](lib/onto/reasoner.rb)、定義全体の条件は [ConceptMeta](lib/onto/concept.rb) が扱います。公理を追加するときは [AllValuesFromNot](lib/onto/axioms/all_values_from_not.rb) を参考に、判定・成立時の根拠（`evidence`）・未成立の説明・Turtle 式・Mermaid の線を同じクラスにまとめます。型の追加によって成立済みの判定が覆らないようにし、矛盾の検査は不動点に到達してから行います。
 

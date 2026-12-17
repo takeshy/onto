@@ -1,0 +1,61 @@
+# frozen_string_literal: true
+
+require "open3"
+require "rubygems/package"
+require "tmpdir"
+require_relative "../lib/onto/version"
+
+# Bundler の開発環境やソースの lib/ を参照せず、配布物だけで動かす。
+path = File.expand_path("../pkg/onto-#{Onto::VERSION}.gem", __dir__)
+package = Gem::Package.new(path)
+package.verify
+abort "Wrong gem version" unless package.spec.version.to_s == Onto::VERSION
+missing = Dir.chdir(File.expand_path("..", __dir__)) do
+  Dir["lib/**/*.rb", "examples/**/*.rb"] + %w[API.md README.md LICENSE] - package.spec.files
+end
+abort "Missing files: #{missing.join(', ')}" unless missing.empty?
+
+Dir.mktmpdir("onto-gem-") do |dir|
+  env = { "GEM_HOME" => dir, "GEM_PATH" => dir, "RUBYOPT" => nil, "RUBYLIB" => nil, "BUNDLE_GEMFILE" => nil }
+  run = lambda do |*args|
+    out, err, status = Open3.capture3(env, RbConfig.ruby, *args, chdir: dir)
+    abort "#{out}\n#{err}" unless status.success?
+    out
+  end
+
+  puts run.call("-S", "gem", "install", "--norc", "--no-document", "--install-dir", dir, path)
+  abort "Wrong installation" unless run.call("-ronto", "-e", 'print Onto::VERSION') == Onto::VERSION
+  smoke = <<~'RUBY'
+    require "onto"
+    spec = Gem.loaded_specs.fetch("onto")
+    abort "Loaded another gem" unless File.identical?(spec.base_dir, ENV.fetch("GEM_HOME"))
+    require File.join(spec.full_gem_path, "examples", "cafe")
+    world = CafeDemo.new_world
+    CafeDemo.close_ingredients(world)
+    before = world.reason
+    before.save("cafe.json")
+    copy = CafeDemo::CafeOntology.load_world("cafe.json")
+    abort unless before.diff(copy.reason).empty?
+    abort unless before.instances_of(:DairyFree).map(&:id) == [:oat_latte]
+    copy[:oat_latte].ingredients = [:espresso, :cow_milk]
+    after = copy.reason
+    abort if after[:oat_latte].respond_to?(:allergy_badge)
+    abort unless before[:oat_latte].respond_to?(:allergy_badge)
+    abort if Gem.loaded_specs.key?("rdf-turtle") || Gem.loaded_specs.key?("sparql")
+  RUBY
+  run.call("-e", smoke)
+
+  examples = File.join(dir, "gems", package.spec.full_name, "examples")
+  [
+    ["cafe", "--turtle", "owl:someValuesFrom"],
+    ["cafe", "--mermaid", '==>|"inferred"| c_DairyFree'],
+    ["cafe", "--shacl", "sh:targetClass :Drink"],
+    ["regions", nil, "InsideCountry"],
+    ["catalog", "--replace", "coffee_label"],
+    ["upgrade", nil, "CoffeeProduct"]
+  ].each do |name, option, expected|
+    output = run.call(File.join(examples, "#{name}.rb"), *Array(option))
+    abort "Unexpected output from #{name}: #{output}" unless output.include?(expected)
+  end
+  puts "#{package.spec.full_name}: installed gem checks passed"
+end
