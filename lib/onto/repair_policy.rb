@@ -43,12 +43,18 @@ module Onto
         violations = Validation.violations(@profiles, snapshot)
         diff = @baseline&.diff(snapshot)
         ids = diff ? diff.changed_ids : edited_ids(edits)
-        types = losses(diff, :removed_types) if diff
-        methods = losses(diff, :removed_methods) if diff
+        types = changes(diff, :removed_types)
+        methods = changes(diff, :removed_methods)
+        opened = edits.filter_map do |edit|
+          next unless %i[closed value].include?(edit.kind) && @records.fetch(edit.id).closed?(edit.field)
+
+          [edit.id, edit.field].freeze
+        end.uniq.freeze
         weight = sources.sum { |id| @weights.fetch(id, 0) }
         rank = [violations.size, edits.size, weight, -(sources & @preferred).size,
                 count(methods), count(types), ids.size].freeze
-        Candidate.new(edits.freeze, snapshot, sources, violations, ids, types, methods, rank)
+        Candidate.new(edits.freeze, snapshot, sources, violations, ids, types, methods, rank,
+                      changes(diff, :added_types), changes(diff, :added_methods), opened)
       end
 
       private
@@ -66,7 +72,9 @@ module Onto
         edits.flat_map { |e| %i[same different].include?(e.kind) ? [e.id, e.field] : [e.id] }.uniq.freeze
       end
 
-      def losses(diff, field)
+      def changes(diff, field)
+        return unless diff
+
         diff.changed_ids.each_with_object({}) do |id, lost|
           values = diff[id].public_send(field)
           lost[id] = values unless values.empty?

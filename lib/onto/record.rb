@@ -90,6 +90,19 @@ module Onto
       copy_with_sources(registry).freeze
     end
 
+    # 一覧の置換と違い、値の撤回後に列挙が完全である保証はない。
+    def retract_value!(prop, raw)
+      value = ValueMatch.new(@schema, prop, raw).expected
+      current = @props[prop]
+      return self unless Array(current).include?(value)
+
+      remaining = current.is_a?(Array) ? current.reject { |item| item == value }.freeze : nil
+      open_property!(prop) if closed?(prop)
+      forget_sources(:value, prop, value)
+      @props = @props.merge(prop => remaining).freeze
+      self
+    end
+
     def set!(prop, raw, source: nil)
       value = @schema.property!(prop).normalize(raw)
       ids = source_ids(source) unless source.nil?

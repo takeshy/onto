@@ -44,12 +44,6 @@ module Onto
         edits
       end
 
-      # 閉じた列挙の縮小は別の強い公理になるため、証明の探索では閉鎖も外す。
-      def withdraw(world)
-        world[id].open_property!(field) if kind == :value && world[id].closed?(field)
-        apply(world)
-      end
-
       def apply(world)
         case kind
         when :same then world.retract_same!(id, field)
@@ -58,19 +52,15 @@ module Onto
         end
       end
 
+      alias withdraw apply
+
       def apply_record(record)
         case kind
         when :type then record.retract_type!(field)
         when :not_a then record.retract_not_type!(field)
         when :negative then record.retract_not!(field, value)
         when :closed then record.open_property!(field)
-        when :value
-          raw = record.props.fetch(field)
-          citations = record.fact_sources
-          record.set!(field, raw.is_a?(Array) ? raw.reject { |v| v == value } : nil)
-          citations.each do |(kind, prop, item), ids|
-            record.cite!(kind, prop, item, ids) if kind == :value && prop == field && item != value
-          end
+        when :value then record.retract_value!(field, value)
         end
       end
 
@@ -87,8 +77,14 @@ module Onto
       end
     end
 
-    Candidate = Data.define(:edits, :snapshot, :sources, :violations, :affected_ids, :lost_types, :lost_methods, :rank) do
-      def explain = edits.map(&:explain).join("\n")
+    Candidate = Data.define(:edits, :snapshot, :sources, :violations, :affected_ids, :lost_types, :lost_methods,
+                            :rank, :added_types, :added_methods, :opened_properties) do
+      def explain
+        lines = edits.map(&:explain)
+        opened_properties.each { |id, prop| lines << ":#{id} の :#{prop} の閉鎖を解除" }
+        lines.uniq.join("\n")
+      end
+
       def to_world = snapshot.to_world
     end
 

@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.50 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.51 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -32,6 +32,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.51 から 修正・証明探索・出典撤回に共通の `record.retract_value!` は、値を撤回した一覧の閉鎖も解除します。候補の `opened_properties` と、基準からの `added_types`、`added_methods` を確認できます。
 
 - 0.50 から `Onto::FactDiff` を `save` で保存し、`schema.load_fact_diff` で復元できます。`onto/fact-diff/1` は変更前後の World の明示事実を収録し、既存の World 単体の保存形式を引き続き使えます。
 

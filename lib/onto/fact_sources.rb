@@ -21,8 +21,6 @@ module Onto
       end
       @fact_sources = remaining.freeze
       unsupported.each do |kind, field, value|
-        # 列挙が欠けた時点で、元の一覧の完全性も使えなくなる。
-        open_property!(field) if kind == :value && closed?(field)
         Repairs::Edit.new(kind, id, field, value).apply_record(self)
       end
       self

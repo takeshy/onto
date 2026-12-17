@@ -66,7 +66,7 @@ module Onto
     def retry_without(snapshot, removed)
       @trials += 1
       copy = snapshot.to_world
-      removed.each { |edit| edit.withdraw(copy) }
+      removed.each { |edit| edit.apply(copy) }
       copy.reason
     end
   end
