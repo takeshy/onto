@@ -2,6 +2,20 @@
 
 module Onto
   module Validation
+    def self.profiles(schema, input)
+      return [].freeze if input.nil?
+
+      profiles = input.is_a?(Array) ? input.dup : [input]
+      unless profiles.all? { |p| p.is_a?(Profile) && p.schema.equal?(schema) }
+        raise ArgumentError, "同じスキーマの検証プロファイルが必要です"
+      end
+      profiles.freeze
+    end
+
+    def self.violations(profiles, snapshot)
+      profiles.flat_map { |profile| profile.validate(snapshot).violations }.uniq.freeze
+    end
+
     Violation = Data.define(:id, :property, :rule, :value, :message)
 
     Report = Data.define(:violations) do
@@ -11,6 +25,8 @@ module Onto
     end
 
     class Profile
+      attr_reader :schema
+
       def initialize(schema, &block)
         @schema = schema
         @targets = {}

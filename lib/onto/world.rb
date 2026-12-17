@@ -1,6 +1,12 @@
 # frozen_string_literal: true
 
 module Onto
+  TransactionResult = Data.define(:snapshot, :violations, :error) do
+    def committed? = !snapshot.nil?
+    def conflicts = error.is_a?(InconsistencyError) ? error.conflicts : [].freeze
+    def method_conflicts = error.is_a?(MethodConflictError) ? error.conflicts : {}.freeze
+  end
+
   class World
     attr_reader :schema, :asserted_identity_pairs
 
@@ -10,11 +16,7 @@ module Onto
       end
 
       @schema = schema
-      # Snapshot の Record が持つ明示した事実だけを編集可能なコピーに戻す。
-      @sources = source ? source.sources.dup : {}
-      @records = source ? source.records.transform_values { |r| r.copy_with_sources(@sources) } : {}
-      @different_pairs = source ? source.different_pairs : Set.new.freeze
-      @asserted_identity_pairs = source ? source.asserted_identity_pairs : Set.new.freeze
+      restore(source)
     end
 
     def sources = @sources.dup.freeze
@@ -89,6 +91,22 @@ module Onto
       strict_methods ? snapshot.check_method_conflicts! : snapshot
     end
 
+    def transaction(validate: nil, strict_methods: false)
+      raise ArgumentError, "transaction に編集ブロックが必要です" unless block_given?
+      raise ArgumentError, "同じ World の transaction は入れ子にできません" if @editing
+      raise ArgumentError, "strict_methods は真偽値で指定してください" unless [true, false].include?(strict_methods)
+
+      profiles = Validation.profiles(@schema, validate)
+      draft = dup
+      @editing = true
+      begin
+        yield draft
+        commit_draft(draft, profiles, strict_methods)
+      ensure
+        @editing = false
+      end
+    end
+
     def repairs(**options)
       Repairs.new(self, @records, @different_pairs, **options)
     end
@@ -142,8 +160,29 @@ module Onto
 
     private
 
+    def commit_draft(draft, profiles, strict_methods)
+      candidate = draft.reason(strict_methods: strict_methods)
+      violations = Validation.violations(profiles, candidate)
+      return TransactionResult.new(nil, violations, nil) unless violations.empty?
+
+      restore(candidate)
+      TransactionResult.new(candidate, violations, nil)
+    rescue InconsistencyError, ProjectionError, MethodConflictError => e
+      TransactionResult.new(nil, [].freeze, e)
+    end
+
+    # 投影結果やブロックに渡した編集用 Record を保持しない。
+    def restore(source)
+      registry = source ? source.sources.dup : {}
+      records = source ? source.records.transform_values { |r| r.copy_with_sources(registry) } : {}
+      @sources, @records = registry, records
+      @different_pairs = source ? source.different_pairs : Set.new.freeze
+      @asserted_identity_pairs = source ? source.asserted_identity_pairs : Set.new.freeze
+    end
+
     def initialize_copy(other)
       super
+      @editing = false
       # Record の値、閉鎖状態、相異性と同一性は凍結済みで、編集時に差し替えられる。
       @sources = @sources.dup
       @records = @records.transform_values { |r| r.copy_with_sources(@sources) }

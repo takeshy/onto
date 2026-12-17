@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.43 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.44 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -24,6 +24,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.44 から `world.transaction(validate: profile, strict_methods: true)` は編集用コピーを検証し、成功時だけ元の World の状態を差し替えます。成功後は `world[id]` を取り直してください。
 
 - 0.43 から `facts_from`、`depends_on`、`without_source`、`essential_sources` で出典撤回の影響を調べられます。`world.retract_source!` は最後の出典を失った事実を撤回し、列挙値の欠落時は閉鎖も解除します。
 
