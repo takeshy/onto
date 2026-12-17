@@ -26,6 +26,13 @@ module Onto
       @sources[id] = { name: Annotation.text(name), url: url.nil? ? nil : Annotation.text(url) }.freeze
     end
 
+    def retract_source!(id)
+      @sources.fetch(id)
+      @records.each_value { |record| record.retract_source!(id) unless record.fact_sources.empty? }
+      @sources.delete(id)
+      self
+    end
+
     def individual(id, type: [])
       rec = Record.new(id: id, schema: @schema, asserted_types: type, registry: @sources)
       yield rec if block_given?

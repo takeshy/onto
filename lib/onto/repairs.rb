@@ -52,14 +52,19 @@ module Onto
 
       def apply(world)
         case kind
-        when :type then world[id].retract_type!(field)
-        when :not_a then world[id].retract_not_type!(field)
-        when :negative then world[id].retract_not!(field, value)
-        when :closed then world[id].open_property!(field)
         when :same then world.retract_same!(id, field)
         when :different then world.retract_different!(id, field)
+        else apply_record(world[id])
+        end
+      end
+
+      def apply_record(record)
+        case kind
+        when :type then record.retract_type!(field)
+        when :not_a then record.retract_not_type!(field)
+        when :negative then record.retract_not!(field, value)
+        when :closed then record.open_property!(field)
         when :value
-          record = world[id]
           raw = record.props.fetch(field)
           citations = record.fact_sources
           record.set!(field, raw.is_a?(Array) ? raw.reject { |v| v == value } : nil)

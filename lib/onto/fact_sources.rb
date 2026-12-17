@@ -5,6 +5,29 @@ module Onto
   module FactSources
     attr_reader :fact_sources
 
+    def retract_source!(source)
+      @registry.fetch(source)
+      unsupported = []
+      remaining = @fact_sources.dup
+      @fact_sources.each do |key, ids|
+        next unless ids.include?(source)
+
+        if ids.size > 1
+          remaining[key] = (ids - [source]).freeze
+        else
+          remaining.delete(key)
+          unsupported << key
+        end
+      end
+      @fact_sources = remaining.freeze
+      unsupported.each do |kind, field, value|
+        # 列挙が欠けた時点で、元の一覧の完全性も使えなくなる。
+        open_property!(field) if kind == :value && closed?(field)
+        Repairs::Edit.new(kind, id, field, value).apply_record(self)
+      end
+      self
+    end
+
     def source_evidence(kind, field, value = nil)
       return [] if @fact_sources.empty?
 

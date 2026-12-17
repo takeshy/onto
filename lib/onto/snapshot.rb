@@ -44,6 +44,34 @@ module Onto
       Preview.new(self) { to_world.tap(&edit) }
     end
 
+    def facts_from(source)
+      @sources.fetch(source)
+      @records.flat_map do |id, record|
+        record.fact_sources.filter_map do |(kind, field, value), ids|
+          Repairs::Edit.new(kind, id, field, value) if ids.include?(source)
+        end
+      end.freeze
+    end
+
+    def without_source(source)
+      what_if { |w| w.retract_source!(source) }
+    end
+
+    # 根拠だけが変わる場合も含め、撤回前後で差のある個体を返す。
+    def depends_on(source)
+      diff(to_world.retract_source!(source).reason).changed_ids
+    end
+
+    def essential_sources(obj, name)
+      id = obj.respond_to?(:id) ? obj.id : obj
+      status = classify(id, name)
+      return [].freeze if status == :unknown
+
+      @sources.keys.select do |source|
+        to_world.retract_source!(source).reason.classify(id, name) != status
+      end.sort.freeze
+    end
+
     def asserted_identity_pairs
       @identity.asserted_pairs
     end
