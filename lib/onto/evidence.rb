@@ -105,17 +105,27 @@ module Onto
         path = premises.map { |edge| ":#{edge.predicate}" }.join(" → ")
         "プロパティ連鎖（#{path}）により :#{subject} の :#{predicate} に :#{object} が含まれます。"
       when :disjoint then ":#{subject} と :#{object} は排他的です。"
-      when :union_of then ":#{subject} は #{object.map(&:inspect).join(' または ')} に属します。"
-      when :universal_union then "全称制約により :#{subject} は #{object.map(&:inspect).join(' または ')} に属します。"
-      when :required_union then "存在条件を満たせる個体は :#{subject} だけなので #{object.map(&:inspect).join(' または ')} に属します。"
+      when :incompatible_classes then "#{Axioms::Filler.operand(subject)} と #{Axioms::Filler.operand(object)} は排他的です。"
+      when :union_of then ":#{subject} は #{Axioms::Filler.describe([:union_of, object])} に属します。"
+      when :universal_union then "全称制約により :#{subject} は #{Axioms::Filler.describe([:union_of, object])} に属します。"
+      when :required_union then "存在条件を満たせる個体は :#{subject} だけなので #{Axioms::Filler.describe([:union_of, object])} に属します。"
       when :required_exclusion then "存在条件を満たせる個体は :#{subject} だけなので :#{object} に属しません。"
-      when :not_union then ":#{subject} は #{object.map(&:inspect).join('、')} のどれにも属しません。"
+      when :not_union then ":#{subject} は #{object.map { |part| Axioms::Filler.operand(part) }.join('、')} のどれにも属しません。"
       when :union_member then "和集合の候補が一つに絞られたため :#{subject} は :#{object} に属します。"
       when :union_ancestor then "和集合の残る候補に共通するため :#{subject} は :#{object} に属します。"
       when :union_excluded then "反例: 和集合の全候補が除外されたため :#{subject} は :#{object} に属しません。"
       when :union_disjoint then "和集合の残る候補すべてと排他的なため :#{subject} は :#{object} に属しません。"
       when :union_branch_excluded then "和集合への非所属から :#{subject} は :#{object} に属しません。"
-      when :complement_of then ":#{subject} は :#{object} の補集合に属します。"
+      when :intersection_of then ":#{subject} は #{Axioms::Filler.describe([:intersection_of, object])} に属します。"
+      when :not_intersection then "反例: :#{subject} は積集合 #{Axioms::Filler.describe([:intersection_of, object])} に属しません。"
+      when :intersection_member then "積集合の条件により :#{subject} は :#{object} に属します。"
+      when :intersection_excluded then "積集合の条件を満たせないため :#{subject} は :#{object} に属しません。"
+      when :intersection_branch_excluded then "積集合の他の条件がすべて成立するため :#{subject} は :#{object} に属しません。"
+      when :expression_required, :universal_expression, :required_expression, :count_expression, :limit_expression, :same_expression
+        source = { expression_required: "クラス式", universal_expression: "全称制約", required_expression: "存在条件",
+                   count_expression: "必要な個数", limit_expression: "個数の上限", same_expression: "同一性" }.fetch(kind)
+        "#{source}により :#{subject} は #{Axioms::Filler.describe(object)} に属します。"
+      when :complement_of then ":#{subject} は #{Axioms::Filler.operand(object)} の補集合に属します。"
       when :complement_excluded then "補集合の条件により :#{subject} は :#{object} に属しません。"
       when :double_negation then "補集合に属さないため :#{subject} は :#{object} に属します。"
       when :excluded then "全称制約により :#{subject} は :#{object} に属しません。"
@@ -141,7 +151,7 @@ module Onto
       when :some_values_from
         if Axioms::Filler.restriction_key?(object)
           ":#{subject} の :#{predicate} に#{Axioms::Filler.describe(object)}を満たす個体が存在します。"
-        elsif object.is_a?(Array) && object.first == :complement_of
+        elsif object.is_a?(Array) && object.first == :complement_of && object.last.is_a?(Symbol)
           ":#{subject} の :#{predicate} に :#{object.last} に属さない個体が存在します。"
         else
           ":#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が存在します。"
@@ -185,11 +195,11 @@ module Onto
       when :qualified_value
         fact = premises.last
         key = case fact.kind
-              when :union_of, :complement_of then [fact.kind, fact.object]
+              when :union_of, :intersection_of, :complement_of then [fact.kind, fact.object]
               else fact.object
               end
         ":#{subject} の :#{predicate} のうち :#{object} は #{Axioms::Filler.describe(key)} に属します。"
-      when :count_union then "必要数と候補数が一致するため :#{subject} は #{object.map(&:inspect).join(' または ')} に属します。"
+      when :count_union then "必要数と候補数が一致するため :#{subject} は #{Axioms::Filler.describe([:union_of, object])} に属します。"
       when :count_exclusion then "必要数と候補数が一致するため :#{subject} は :#{object} に属しません。"
       when :limit_exclusion then "個数の上限に達したため :#{subject} は :#{object} に属しません。"
       when :limit_member then "補集合の個数が上限に達したため :#{subject} は :#{object} に属します。"
@@ -208,6 +218,7 @@ module Onto
       when :upper_bound
         source = case premises.first.kind
                  when :closed then "閉鎖"
+                 when :incompatible_classes then "積集合の条件の排他性"
                  when :nested_all, :same_all, :nested_count, :same_count then Axioms::Filler.describe(premises.first.object)
                  else ":#{premises.first.object} の制約"
                  end
@@ -217,7 +228,7 @@ module Onto
       when :asserted_identity then ":#{subject} と :#{object} の同一性が明示されています。"
       when :same_type then "同一性により :#{subject} は :#{object} に属します。"
       when :same_exclusion then "同一性により :#{subject} は :#{object} に属しません。"
-      when :same_union then "同一性により :#{subject} は #{object.map(&:inspect).join(' または ')} に属します。"
+      when :same_union then "同一性により :#{subject} は #{Axioms::Filler.describe([:union_of, object])} に属します。"
       when :same_value then "同一性により :#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
       when :different_alias then "同一性により :#{subject} と :#{object} は別個体です。"
       when :axiom then ":#{subject} は #{object} の条件を満たします。"

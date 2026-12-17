@@ -16,7 +16,7 @@ module Onto
       end
 
       def normalize(type)
-        type.is_a?(UnionOf) || type.is_a?(ComplementOf) ? type : Onto.name!(type)
+        type.is_a?(ClassExpression) ? type : Onto.name!(type)
       end
 
       def validate!(schema, type)
@@ -44,10 +44,15 @@ module Onto
                  else "ちょうど #{count} 個"
                  end
           "「#{values}が #{size}」という条件"
-        in [:union_of, names] then names.map(&:inspect).join(" または ")
-        in [:complement_of, name] then ":#{name} の補集合"
+        in [:union_of, names] then names.map { |part| operand(part) }.join(" または ")
+        in [:intersection_of, parts] then parts.map { |part| operand(part) }.join(" かつ ")
+        in [:complement_of, name] then "#{operand(name)} の補集合"
         else ":#{key}"
         end
+      end
+
+      def operand(key)
+        key.is_a?(Array) ? "（#{describe(key)}）" : describe(key)
       end
 
       def turtle(type)
@@ -65,13 +70,7 @@ module Onto
       def exclusion(ctx, id, type)
         case type
         when SomeValuesFrom, Universal, Cardinality then type.refutation(ctx, id)
-        when UnionOf
-          return unless type.names.all? { |name| ctx.disjoint_from?(id, name) }
-
-          facts = type.names.map { |name| ctx.exclusion_evidence(id, name) }
-          Evidence.new(:not_union, id, :not_a, type.names, facts)
-        when ComplementOf
-          ctx.evidence(id, type.name) if ctx.instance_of?(id, type.name)
+        when ClassExpression then type.exclusion(ctx, id)
         else
           ctx.exclusion_evidence(id, type) if ctx.disjoint_from?(id, type)
         end
@@ -101,18 +100,17 @@ module Onto
                  schema.super_properties_of(general.prop).include?(specific.prop) &&
                  specific.implies?(schema, general.scope)
         end
-        if specific.is_a?(UnionOf)
-          return specific.names.all? { |name| covers?(schema, general, name) }
-        end
-        if specific.is_a?(ComplementOf)
-          return general.is_a?(ComplementOf) && schema.ancestors_of(general.name).include?(specific.name)
+        return true if key(general) == key(specific)
+        return specific.names.all? { |part| covers?(schema, general, part) } if specific.is_a?(UnionOf)
+        return general.names.all? { |part| covers?(schema, part, specific) } if general.is_a?(IntersectionOf)
+        return true if specific.is_a?(IntersectionOf) && specific.names.any? { |part| covers?(schema, general, part) }
+        return true if general.is_a?(UnionOf) && general.names.any? { |part| covers?(schema, part, specific) }
+        return disjoint?(schema, specific, general.name) if general.is_a?(ComplementOf)
+        if specific.is_a?(ComplementOf) && specific.name.is_a?(ComplementOf)
+          return covers?(schema, general, specific.name.name)
         end
 
-        case general
-        when UnionOf then general.names.any? { |name| schema.ancestors_of(specific).include?(name) }
-        when ComplementOf then schema.concepts_disjoint?(specific, general.name)
-        else schema.ancestors_of(specific).include?(general)
-        end
+        general.is_a?(Symbol) && specific.is_a?(Symbol) && schema.ancestors_of(specific).include?(general)
       end
 
       def disjoint?(schema, left, right)
@@ -129,10 +127,12 @@ module Onto
 
         return left.names.all? { |name| disjoint?(schema, name, right) } if left.is_a?(UnionOf)
         return right.names.all? { |name| disjoint?(schema, left, name) } if right.is_a?(UnionOf)
+        return true if left.is_a?(IntersectionOf) && left.names.any? { |part| disjoint?(schema, part, right) }
+        return true if right.is_a?(IntersectionOf) && right.names.any? { |part| disjoint?(schema, left, part) }
         return covers?(schema, left.name, right) if left.is_a?(ComplementOf)
         return covers?(schema, right.name, left) if right.is_a?(ComplementOf)
 
-        schema.concepts_disjoint?(left, right)
+        left.is_a?(Symbol) && right.is_a?(Symbol) && schema.concepts_disjoint?(left, right)
       end
 
       # 存在制約は同じ対象についての下限 1 として比較できる。

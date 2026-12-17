@@ -61,10 +61,10 @@ module Onto
             next unless @qualifier && ctx.records.key?(value)
             next if Filler.matches?(ctx, value, @qualifier)
 
-            case @qualifier
-            when UnionOf then yield Evidence.new(:count_union, value, :union, @qualifier.names, reasons)
-            when ComplementOf then yield Evidence.new(:count_exclusion, value, :not_a, @qualifier.name, reasons)
-            else yield Evidence.new(:required_member, value, :type, @qualifier, reasons)
+            if @qualifier.is_a?(ClassExpression)
+              yield @qualifier.imposed_on(value, reasons, :count), @qualifier
+            else
+              yield Evidence.new(:required_member, value, :type, @qualifier, reasons)
             end
           end
           candidates.combination(2) do |a, b|

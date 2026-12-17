@@ -78,8 +78,7 @@ module Onto
           facts = [requirement(membership), bound]
           case @required
           when SomeValuesFrom, Universal, Cardinality then yield @required.imposed_on(value, facts), @required
-          when UnionOf then yield Evidence.new(:required_union, value, :union, @required.names, facts)
-          when ComplementOf then yield Evidence.new(:required_exclusion, value, :not_a, @required.name, facts)
+          when ClassExpression then yield @required.imposed_on(value, facts, :required), @required
           else yield Evidence.new(:required_member, value, :type, @required, facts)
           end
         end

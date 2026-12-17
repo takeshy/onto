@@ -8,13 +8,13 @@ module Onto
     attr_reader :schema, :records, :types_map, :different_pairs
 
     def initialize(schema, records, types_map, different_pairs = Set.new.freeze, relations: nil, exclusions: {}.freeze,
-                   identity: Identity.new, count_differences: {}.freeze, unions: {}.freeze, restrictions: {}.freeze)
+                   identity: Identity.new, count_differences: {}.freeze, expressions: {}.freeze, restrictions: {}.freeze)
       @schema, @records, @types_map = schema, records, types_map
       @identity = identity
       @different_pairs = different_pairs
       @count_differences = count_differences
       @exclusions = exclusions
-      @unions = unions
+      @expressions = expressions
       @restrictions = restrictions
       @relations = relations || Relations.new(schema, records, identity: identity)
       @universal_rules = {}
@@ -105,6 +105,10 @@ module Onto
 
     # 上位のプロパティ・型に対する上限は、その部分集合にも適用できる。
     def required_upper_bound(id, prop, threshold, qualifier: nil, except: nil)
+      if qualifier.is_a?(Axioms::IntersectionOf) && (proof = qualifier.incompatibility(@schema))
+        return Evidence.cardinality(:upper_bound, id, prop, 0, qualifier, [proof])
+      end
+
       direct = tightest_bound(id, prop, threshold, qualifier, except)
       return direct if direct || !qualifier.is_a?(Axioms::UnionOf)
 
@@ -204,8 +208,12 @@ module Onto
       end
     end
 
+    def expression_evidence(id, key)
+      @expressions.dig(id, key)&.last
+    end
+
     def each_union(id, except: nil)
-      @unions[id]&.each_value { |rule, proof| yield rule, proof }
+      @expressions[id]&.each_value { |rule, proof| yield rule, proof if rule.is_a?(Axioms::UnionOf) }
       @types_map.fetch(id).each do |type|
         next if type == except
 

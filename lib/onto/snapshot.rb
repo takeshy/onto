@@ -9,11 +9,11 @@ module Onto
     Classification = Data.define(:status, :evidence)
 
     def initialize(schema, records, types_map, different_pairs = Set.new.freeze, proofs: nil, relations: nil,
-                   exclusions: {}.freeze, identity: Identity.new, count_differences: {}.freeze, unions: {}.freeze,
+                   exclusions: {}.freeze, identity: Identity.new, count_differences: {}.freeze, expressions: {}.freeze,
                    restrictions: {}.freeze)
       types_map.each_value(&:freeze)
       super(schema, records.freeze, types_map.freeze, different_pairs.freeze, relations: relations, exclusions: exclusions,
-            identity: identity.freeze, count_differences: count_differences, unions: unions, restrictions: restrictions)
+            identity: identity.freeze, count_differences: count_differences, expressions: expressions, restrictions: restrictions)
       @proofs = proofs
       @individuals = records.transform_values { |rec| ProjectedIndividual.new(rec, self) }.freeze
       freeze

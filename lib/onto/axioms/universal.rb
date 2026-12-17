@@ -9,7 +9,7 @@ module Onto
 
       def initialize(prop, target)
         @prop = Onto.name!(prop)
-        @target = if is_a?(AllValuesFrom) && (target.is_a?(UnionOf) || Filler.restriction?(target))
+        @target = if is_a?(AllValuesFrom) && (target.is_a?(ClassExpression) || Filler.restriction?(target))
                     target
                   else
                     Onto.name!(target)
@@ -40,11 +40,7 @@ module Onto
       end
 
       def implies?(schema, concept)
-        if is_a?(AllValuesFromNot)
-          concept.is_a?(ComplementOf) && schema.ancestors_of(concept.name).include?(@target)
-        else
-          Filler.covers?(schema, concept, @target)
-        end
+        Filler.covers?(schema, concept, @scope)
       end
 
       # 所属済みの個体には全称制約が必要条件として働く。既知の値への適用には閉鎖不要。
@@ -119,7 +115,7 @@ module Onto
       def to_mermaid_lines(ctx, id, target)
         lines = Array(ctx.property_value(id, @prop)).map do |v|
           label = ":#{@prop}"
-          label += " (#{Filler.describe(@target.schema_key)})" if @target.is_a?(UnionOf)
+          label += " (#{Filler.describe(@target.schema_key)})" if @target.is_a?(ClassExpression)
           %Q(  i_#{id} -->|"#{label}"| i_#{v}["#{v}"])
         end
         if (proof = ctx.universal_evidence(id, self, except: target))

@@ -12,7 +12,7 @@ module Onto
         end
       end
       super(schema, records, types, different_pairs, exclusions: {}, identity: Identity.new(asserted_identity_pairs),
-            count_differences: {}, unions: {}, restrictions: {})
+            count_differences: {}, expressions: {}, restrictions: {})
       @proofs = records.transform_values { {} }
       records.each do |id, record|
         record.asserted_types.each do |type|
@@ -68,14 +68,14 @@ module Onto
       check_single_values!
       @exclusions.each_value(&:freeze)
       @exclusions.freeze
-      @unions.each_value(&:freeze)
-      @unions.freeze
+      @expressions.each_value(&:freeze)
+      @expressions.freeze
       @restrictions.each_value(&:freeze)
       @restrictions.freeze
       @proofs.each_value(&:freeze)
       Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze,
                    relations: @relations, exclusions: @exclusions, identity: @identity,
-                   count_differences: @count_differences.freeze, unions: @unions, restrictions: @restrictions)
+                   count_differences: @count_differences.freeze, expressions: @expressions, restrictions: @restrictions)
     end
 
     def evidence(id, type)
@@ -93,10 +93,15 @@ module Onto
     private
 
     def propagate_expressions(expressions)
-      return false if expressions.empty? && @unions.empty?
+      return false if expressions.empty? && @expressions.empty?
 
       changed = false
-      apply = lambda do |proof|
+      apply = lambda do |proof, rule = nil|
+        if rule
+          changed = true if add_expression(rule, proof)
+          next
+        end
+
         id, target = proof.subject, proof.object
         if proof.predicate == :not_a
           excluded = (@exclusions[id] ||= {})
@@ -112,8 +117,9 @@ module Onto
         end
         changed = true
       end
-      @unions.each do |id, requirements|
-        requirements.each_value { |rule, proof| rule.require_true(self, id, proof, &apply) }
+      @expressions.each do |id, requirements|
+        # 展開中に追加した部分式は次の反復で検査する。
+        requirements.values.each { |rule, proof| rule.require_true(self, id, proof, &apply) }
       end
       unless expressions.empty?
         @types_map.each_key do |id|
@@ -123,11 +129,11 @@ module Onto
       changed
     end
 
-    def add_union(rule, proof)
-      requirements = (@unions[proof.subject] ||= {})
-      return false if requirements.key?(rule.names)
+    def add_expression(rule, proof)
+      requirements = (@expressions[proof.subject] ||= {})
+      return false if requirements.key?(rule.schema_key)
 
-      requirements[rule.names] = [rule, proof].freeze
+      requirements[rule.schema_key] = [rule, proof].freeze
       true
     end
 
@@ -191,12 +197,9 @@ module Onto
           case proof.kind
           when :nested_some, :nested_all, :nested_count
             next unless add_restriction(scope, proof)
-          when :universal_union
-            next unless add_union(scope, proof)
-          when :required_union
-            next unless add_union(rule.required, proof)
-          when :count_union
-            next unless add_union(rule.qualifier, proof)
+          when :universal_union, :required_union, :count_union,
+               :universal_expression, :count_expression, :required_expression, :limit_expression
+            next unless add_expression(scope, proof)
           when :limit_exclusion, :count_exclusion, :required_exclusion, :excluded
             next if @exclusions[value]&.key?(target)
 
@@ -278,7 +281,7 @@ module Onto
         registered.each do |id|
           @types_map.fetch(id).each { |type| sources[type] ||= id }
           @exclusions[id]&.each { |type, proof| negatives[type] ||= proof }
-          @unions[id]&.each { |names, entry| choices[names] ||= entry }
+          @expressions[id]&.each { |names, entry| choices[names] ||= entry }
           @restrictions[id]&.each { |key, entry| restrictions[key] ||= entry }
         end
         registered.each do |id|
@@ -296,11 +299,16 @@ module Onto
             (@exclusions[id] ||= {})[type] = Evidence.new(:same_exclusion, id, :not_a, type, facts)
             changed = true
           end
-          choices.each do |names, (rule, proof)|
-            next if @unions[id]&.key?(names)
+          choices.each do |key, (rule, proof)|
+            next if @expressions[id]&.key?(key)
 
             facts = [identity_evidence(id, proof.subject), proof]
-            add_union(rule, Evidence.new(:same_union, id, :union, names, facts))
+            shared = if rule.is_a?(Axioms::UnionOf)
+                       Evidence.new(:same_union, id, :union, rule.keys, facts)
+                     else
+                       Evidence.new(:same_expression, id, :satisfies, key, facts)
+                     end
+            add_expression(rule, shared)
             changed = true
           end
           restrictions.each do |key, (rule, proof)|
@@ -351,8 +359,8 @@ module Onto
             next unless add_restriction(rule.target, proof)
 
             pending << [value, rule.target, proof] if proof.kind == :nested_all
-          when :universal_union
-            next unless add_union(rule.target, proof)
+          when :universal_union, :universal_expression
+            next unless add_expression(rule.target, proof)
           when :excluded
             excluded = (@exclusions[value] ||= {})
             next if excluded.key?(target)

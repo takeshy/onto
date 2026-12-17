@@ -23,7 +23,7 @@ module Onto
       # 参照先に型を追加するので、矛盾は不動点での排他性・禁止条件の検査で分かる。
       def consequence(value, premises)
         return @target.imposed_on(value, premises) if Filler.restriction?(@target)
-        return Evidence.new(:universal_union, value, :union, @target.names, premises) if @target.is_a?(UnionOf)
+        return @target.imposed_on(value, premises, :universal) if @target.is_a?(ClassExpression)
 
         Evidence.new(:universal_type, value, :type, @target, premises)
       end

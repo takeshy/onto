@@ -10,6 +10,9 @@ module Onto
       check_identities(conflicts)
       @types_map.each do |id, types|
         check_closures(id, conflicts)
+        @expressions[id]&.each_value do |rule, proof|
+          check_requirement(id, rule, proof, conflicts)
+        end
         @restrictions[id]&.each_value do |rule, proof|
           check_requirement(id, rule, proof, conflicts)
         end

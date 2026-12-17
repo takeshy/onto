@@ -48,13 +48,15 @@ module Onto
           reasons = [proof_for(id, [membership]), ctx.value_evidence(id, @prop, value), full]
           distinct.each { |other| reasons << ctx.difference_evidence(value, other) }
           # 和集合の外ならすべての枝の外、補集合の外なら元の型に属する。
-          case @qualifier
-          when UnionOf
+          if @qualifier.is_a?(UnionOf) && @qualifier.names.all?(Symbol)
             @qualifier.names.each do |name|
               yield Evidence.new(:limit_exclusion, value, :not_a, name, reasons) unless ctx.disjoint_from?(value, name)
             end
-          when ComplementOf
+          elsif @qualifier.is_a?(ComplementOf) && @qualifier.name.is_a?(Symbol)
             yield Evidence.new(:limit_member, value, :type, @qualifier.name, reasons)
+          elsif @qualifier.is_a?(ClassExpression)
+            rule = ComplementOf.new(@qualifier)
+            yield Evidence.new(:limit_expression, value, :satisfies, rule.schema_key, reasons), rule
           else
             yield Evidence.new(:limit_exclusion, value, :not_a, @qualifier, reasons)
           end
