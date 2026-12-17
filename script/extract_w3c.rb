@@ -190,9 +190,18 @@ module W3C
         s, p, o = statement.to_triple
         # 宣言は残りの公理に現れる名前から復元する。
         next if p == RDF.type && [RDF::OWL.AllDisjointClasses, RDF::OWL.AllDifferent].include?(o)
-        next if [RDF.first, RDF.rest, RDF::OWL.complementOf].include?(p)
+        next if [RDF.first, RDF.rest].include?(p)
+        next if p == RDF::OWL.complementOf && s.node? # rdf:type の目的語として処理する。
 
-        if p == RDF::OWL.propertyChainAxiom
+        if [RDF::OWL.unionOf, RDF::OWL.disjointUnionOf].include?(p)
+          members = RDF::List.new(subject: o, graph: graph).map { |item| name(item) }
+          raise "Invalid union" if members.uniq.size < 2
+
+          rows << [name(s), "owl:unionOf", members]
+          if p == RDF::OWL.disjointUnionOf
+            members.combination(2) { |a, b| rows << [a, "owl:disjointWith", b] }
+          end
+        elsif p == RDF::OWL.propertyChainAxiom
           path = RDF::List.new(subject: o, graph: graph).map { |step| name(step) }
           raise "Invalid property chain" if path.size < 2
 

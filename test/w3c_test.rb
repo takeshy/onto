@@ -92,7 +92,10 @@ class W3CTest < Minitest::Test
                      "owl:cardinality" => Onto::Axioms::ExactCardinality }.fetch(predicate)
       assert constraint.new(o, count).satisfied?(probe.reason, :probe)
     when "rdfs:subClassOf"
-      assert_includes snapshot.schema.ancestors_of(W3C::WorldBuilder.concept_name(s)), type
+      # 和集合の枝からの含意も、任意の新しい個体を使って検査する。
+      probe = snapshot.schema.new_world
+      probe.individual(:probe, type: W3C::WorldBuilder.concept_name(s))
+      assert probe.reason.instance_of?(:probe, type), "Missing subclass entailment #{subject} -> #{object}"
     when "rdfs:subPropertyOf"
       probe = snapshot.schema.new_world
       probe.individual(:source).public_send("#{s}=", [:target])

@@ -1,10 +1,11 @@
 # W3C OWL 2 の回帰テスト
 
-[OWL 2 Conformance 第3節](https://www.w3.org/TR/owl2-test/#Test_Cases) に基づき、[W3C のアーカイブ](https://www.w3.org/2009/11/owl-test/approved/semantics-direct.rdf) のうち `Approved` かつ `DIRECT` のテストから、前提と結論を Onto で検査できるものを選んでいます。対象は [manifest.rb](manifest.rb) に明記した 51 件です。未選択のケースについては合否を判定しません。
+[OWL 2 Conformance 第3節](https://www.w3.org/TR/owl2-test/#Test_Cases) に基づき、[W3C のアーカイブ](https://www.w3.org/2009/11/owl-test/approved/semantics-direct.rdf) のうち `Approved` かつ `DIRECT` のテストから、前提と結論を Onto で検査できるものを選んでいます。対象は [manifest.rb](manifest.rb) に明記した 55 件です。未選択のケースについては合否を判定しません。
 
 | 検査する内容 | 件数 | Onto での扱い |
 | --- | ---: | --- |
 | 排他的なクラスへの所属・非所属 | 5 | 多項の排他性を全ペアの排他性に展開し、補集合への所属は `disjoint_from?` で証明 |
+| 和集合と補集合 | 4 | 枝からの所属と部分クラスの含意、排他的和集合からの候補の絞り込み、補集合との衝突を検査 |
 | 対称・推移・逆関係 | 3 | `symmetric: true`、`transitive: true`、`inverse_of` で導かれる辺を検査 |
 | プロパティ階層 | 4 | 上位への直接・間接の包含と、下位の辺に対する domain・range の適用を検査 |
 | プロパティ連鎖 | 5 | 経路から得られる辺と推移性の含意・非含意を検査 |
@@ -20,6 +21,12 @@
 [抽出処理](../../script/extract_w3c.rb) は整数の 2 件を除いて RDF/XML の前提と結論を読み、IRI をケース内で一意なローカル名に短縮します。元の識別子と作成者は [cases.json](cases.json) に収録しています。クラス名には Ruby の定数名にするため接頭辞を付けます。テスト用の変換処理は gem に含まれません。
 
 [実行時](../w3c_test.rb) は前提だけで World を作ります。含意テストでは推論に成功し、結論の全項目が成立する必要があります。不整合テストでは `world.reason` からの `Onto::InconsistencyError` だけを成功とします。テスト用の抽出処理では `owl:AllDifferent` の `owl:members` と `owl:distinctMembers` を各ペアの相異性に展開します。製品の Turtle 読み込みが対象とするのは個体間の `owl:sameAs` と `owl:differentFrom` です。プロパティ名の置換やプロファイル判定は扱いません。
+
+### 和集合と補集合
+
+`rdfbased-sem-bool-union-inst-comp` は枝から和集合への所属を検査します。`rdfbased-sem-bool-union-term` で結論に現れる部分クラス関係は、各枝に属する新しい個体を作って上位の型が付くか調べます。`rdfbased-sem-bool-complement-inst` ではある型とその補集合への同時所属が不整合になることを確認します。
+
+`New-Feature-DisjointUnion-001` の `owl:disjointUnionOf` は和集合の同値定義と候補間の排他性に展開します。匿名の補集合への所属は、同じ補集合を定義とする補助概念に所属させて表現します。Child に属し Girl に属さない Stewie が Boy に属することを検査します。
 
 ### 整数の範囲制約
 

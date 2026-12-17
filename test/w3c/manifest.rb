@@ -11,11 +11,15 @@ module W3C
     DisjointClasses-001
     DisjointClasses-002
     DisjointClasses-003
+    New-Feature-DisjointUnion-001
     New-Feature-ObjectPropertyChain-001
     New-Feature-ObjectPropertyChain-BJP-003
     New-Feature-ObjectPropertyChain-BJP-004
     New-Feature-ObjectQCR-001
     New-Feature-ObjectQCR-002
+    rdfbased-sem-bool-complement-inst
+    rdfbased-sem-bool-union-inst-comp
+    rdfbased-sem-bool-union-term
     rdfbased-sem-chain-def
     rdfbased-sem-char-functional-inst
     rdfbased-sem-char-symmetric-inst

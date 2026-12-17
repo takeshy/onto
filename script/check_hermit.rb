@@ -9,6 +9,7 @@ require_relative "../examples/orders"
 require_relative "../examples/accounts"
 require_relative "../examples/sets"
 require_relative "../examples/prices"
+require_relative "../examples/service"
 
 module HermitComparison
   module_function
@@ -119,11 +120,26 @@ module HermitComparison
     world
   end
 
-  def classify(world)
+  def generate_service(random)
+    world = ServiceDemo::Cafe.new_world
+    %i[a b c].each do |id|
+      types = ServiceDemo::Cafe.concepts.keys.sample(random.rand(4), random: random)
+      world.individual(id, type: types)
+    end
+    world.assert_same!(:a, :b) if random.rand(4).zero?
+    world
+  end
+
+  def classify(world, exclusions: false)
     snap = world.reason
     raise "Turtle differs from original facts" unless snap.to_turtle == world.to_turtle
 
     rows = snap.types_map.flat_map { |id, types| types.map { |type| "#{id} #{type}" } }
+    if exclusions
+      snap.records.each_key do |id|
+        snap.schema.concepts.each_key { |type| rows << "#{id} not #{type}" if snap.disjoint_from?(id, type) }
+      end
+    end
     snap.identity_pairs.each { |a, b| rows << "#{a} sameAs #{b}" }
     snap.schema.properties.each do |prop, spec|
       next unless spec.object?
@@ -205,6 +221,11 @@ module HermitComparison
     cases["prices-existence"] = PricesDemo::Menu.new_world
     cases["prices-existence"].individual(:a, type: :LunchOffer)
     cases["prices-existence"].individual(:b, type: :BudgetMenu)
+    cases["service-open"] = ServiceDemo.new_world
+    cases["service-forced"] = ServiceDemo.new_world
+    cases["service-forced"][:coffee].assert_type!(:NotDineIn)
+    cases["service-conflict"] = ServiceDemo.new_world
+    cases["service-conflict"][:coffee].assert_type!(:OutsideCafe)
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -217,6 +238,8 @@ module HermitComparison
     count.times { |i| cases["sets-#{i}"] = generate_set(sets) }
     prices = Random.new(seed)
     count.times { |i| cases["prices-#{i}"] = generate_prices(prices) }
+    service = Random.new(seed)
+    count.times { |i| cases["service-#{i}"] = generate_service(service) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each { |name, world| File.binwrite(File.join(dir, "#{name}.ttl"), world.to_turtle) }
@@ -227,7 +250,7 @@ module HermitComparison
       conflicts = 0
       failures = cases.filter_map do |name, world|
         expected = File.readlines(File.join(dir, "#{name}.ttl.result"), chomp: true, encoding: "UTF-8").sort
-        actual = classify(world)
+        actual = classify(world, exclusions: name.start_with?("service-"))
         conflicts += 1 if expected == ["INCONSISTENT"]
         next if actual == expected
 
@@ -238,7 +261,7 @@ module HermitComparison
         "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
       end
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
-           "prices=#{count} total=#{cases.size} inconsistent=#{conflicts} mismatches=#{failures.size}"
+           "prices=#{count} service=#{count} total=#{cases.size} inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")
         warn cases.fetch(failures.first.split(':').first).to_turtle

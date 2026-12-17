@@ -36,6 +36,11 @@ module W3C
     end
 
     def register(subject, predicate, object, filler = nil, kind = nil, qualifier = nil)
+      if predicate == "owl:unionOf"
+        @classes[declare(subject)] << [predicate, object.map { |member| declare(member) }]
+        return
+      end
+
       if predicate == "owl:propertyChainAxiom"
         path = object.map(&:to_sym)
         (path + [subject.to_sym]).each { |prop| @properties[prop] }
@@ -53,7 +58,11 @@ module W3C
         when /:/ then raise "Unsupported rdf:type #{object}"
         else @types[s] << declare(o)
         end
-      when "owl:disjointWith", "rdfs:subClassOf"
+      when "notType"
+        negative = declare("Complement_#{o}")
+        @classes[negative] << ["owl:complementOf", declare(o)]
+        @types[s] << negative
+      when "owl:disjointWith", "rdfs:subClassOf", "owl:complementOf"
         @classes[declare(s)] << [predicate, declare(o)]
       when "owl:differentFrom"
         @types[s]
@@ -111,6 +120,8 @@ module W3C
             on_property = rules.assoc("owl:onProperty")&.last
             rules.each do |predicate, other, filler, kind, qualifier|
               case predicate
+              when "owl:unionOf" then equivalent_to union_of(*other)
+              when "owl:complementOf" then equivalent_to complement_of(other)
               when "rdfs:subClassOf" then sub_class_of other
               when "subClassOfAll" then sub_class_of all_values_from(other, is_a: filler)
               when "dataSomeValuesFrom" then sub_class_of data_some_values_from(other, **filler)
