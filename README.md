@@ -19,6 +19,7 @@ ruby -Ilib examples/regions.rb
 ruby -Ilib examples/origins.rb
 ruby -Ilib examples/orders.rb
 ruby -Ilib examples/accounts.rb
+ruby -Ilib examples/sets.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -56,7 +57,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.14.0.gem
+gem install ./pkg/onto-0.15.0.gem
 ```
 
 ## 最小例
@@ -761,6 +762,57 @@ puts after.explain_method(:order, :offer)
 
 上限は閉鎖、所属する型の必要条件、または `functional` で証明できます。上位プロパティの上限は下位にも適用します。厳密個数には同じ数の下限と上限が必要です。型が値の存在だけを保証する場合、架空の ID は作りません。Turtle では上限を `owl:maxCardinality`、厳密個数を `owl:cardinality` で表します。
 
+### セットの中で飲み物だけを数える
+
+0.15 から個数制約に `is_a:` を指定できます。[セットメニューの例](examples/sets.rb) では、デザートの数にかかわらず飲み物がちょうど 2 杯なら割引を適用します。
+
+```ruby
+concept :DrinkPair do
+  sub_class_of :SetMenu
+  equivalent_to exact_cardinality(:items, 2, is_a: :Drink)
+
+  def coupon = "ドリンク2杯割引"
+end
+```
+
+ラテと紅茶は互いに別個体で、ラテは `Drink` の下位概念です。ケーキは `Drink` と排他的な `Dessert` です。リポジトリのルートから `ruby -Ilib` で試せます。
+
+```ruby
+require_relative "examples/sets"
+
+world = SetsDemo.new_world
+open_set = world.reason
+open_set[:set].is_a?(SetsDemo::Menu::EnoughDrinks)  # => true
+open_set[:set].respond_to?(:coupon)                 # => false
+
+world[:set].close_property!(:items)
+before = world.reason
+before[:set].coupon                                # => "ドリンク2杯割引"
+puts before.explain_method(:set, :coupon)
+
+world[:cake].retract_type!(:Dessert)
+after = world.reason
+after[:set].respond_to?(:coupon)                   # => false
+puts after.explain_not(:set, :DrinkPair)
+before[:set].coupon                                # => "ドリンク2杯割引"
+```
+
+| 条件 | 成立の根拠 |
+| --- | --- |
+| `min_cardinality(:items, 2, is_a: :Drink)` | 互いに別個体の飲み物が 2 個以上ある。未閉鎖でも成立 |
+| `max_cardinality(:items, 2, is_a: :Drink)` | 閉鎖した一覧に飲み物の候補が 2 個以下しかない、または上限を保証する制約がある |
+| `exact_cardinality(:items, 2, is_a: :Drink)` | 下限と上限の両方が成立 |
+
+型が未確定の値は下限の証拠に使えず、上限の候補には残ります。ケーキの型を撤回すると、3 点目が飲み物である可能性を排除できません。同一性が分かった別名は 1 個として数えます。下位概念や下位プロパティの下限は上位でも成立し、上限は上位から下位へ適用できます。
+
+所属済みの型の必要条件から、参照先についても推論します。
+
+- 飲み物が 2 杯以上必要で、閉鎖した一覧に飲み物の候補が 2 点しかなければ、両方とも飲み物で互いに別個体です。
+- 飲み物の上限が 1 杯なら、既知の 2 杯の ID は同一個体を指します。既知の飲み物と別個体だと分かる他の値は、飲み物から除外されます。
+- 上限が 2 杯で別々の 2 杯が確定済みなら、別の飲み物 ID もそのどちらかを指します。片方と別個体なら他方と同一です。両方がラテなら、どちらか特定できなくてもラテに分類できます。
+
+対象は名前のある概念とオブジェクトプロパティです。リテラルや入れ子のクラス式は対象外です。Turtle では [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従って `owl:onClass` と `owl:minQualifiedCardinality`、`owl:maxQualifiedCardinality`、`owl:qualifiedCardinality` を組み合わせます。型を省略した場合は従来どおり全体を数えます。
+
 ### 購入者の別名と同一性
 
 注文の購入者は最大 1 人です。`property :buyer, multiple: true, functional: true` と宣言し、同じ注文にオンライン ID と店頭 ID があれば、両者は同じ購入者だと推論します。購入者の存在自体は保証しません。
@@ -785,7 +837,7 @@ before.diff(after).removed_identity_pairs # => Set[[:online, :store]]
 - `functional: true` は全個体に対する上限 1 で、Turtle では `owl:FunctionalProperty` です。型の制約や閉鎖から上限 1 が分かった個体でも同じ推論が働きます。相異性や排他な型と衝突した場合は `Onto::InconsistencyError` になります。
 - 同じ個体を指す ID ごとに投影を保ち、型・値・参照を共有します。`multiple: false` は Ruby 側で単一の値を要求します。別名が複数返る場合にも `ArgumentError` になるため、配列で受け取る場合は `multiple: true` を使います。
 - 再推論で同一性の根拠が消えれば、共有されていたメソッドも新しい結果から外れます。保存と Turtle 出力には明示した事実だけを使います。推論込みの SPARQL では別名間の `owl:sameAs` も検索できます。
-- 上限 2 以上で候補の組み合わせを網羅して同一性を導く推論、型で数える対象を絞る個数制約には対応していません。`same_as?` と `different?` が両方とも偽なら、同一か別個体かは未確定です。
+- 上限 2 以上で同一性の候補の組み合わせを網羅する推論には対応していません。`same_as?` と `different?` が両方とも偽なら、同一か別個体かは未確定です。
 
 ### 同一人物の ID を明示して撤回する
 
@@ -875,15 +927,15 @@ bundle exec rake build
 
 ### W3C の OWL 2 テスト
 
-`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 45 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 49 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
 
-含意 35 件、非含意 2 件、不整合 8 件を検査します。対象は型の継承、排他性、個体の相異性と同一性、個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+含意 38 件、非含意 2 件、不整合 9 件を検査します。対象は型の継承、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-カフェ、図書リスト、ラテ、原料、注文、会員の固定例 17 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員の例を各 64 件生成します（合計 273 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+カフェ、図書リスト、ラテ、原料、注文、会員、セットメニューの固定例 23 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニューの例を各 64 件生成します（合計 343 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300

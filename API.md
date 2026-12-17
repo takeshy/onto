@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.14 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.15 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -14,6 +14,8 @@
 
 ## 互換性を確認するポイント
 
+- 0.15 から `min_cardinality`、`max_cardinality`、`exact_cardinality` に `is_a: :Drink` のように対象の概念を指定できます。`sub_class_of` と `equivalent_to` の両方で使えます。型の指定を変えたときのスキーマ差分は `:reasoning` です。JSON の保存形式に変更はありません。
+- 個数制約の `Evidence#object` は型指定時に `{ count: 2, is_a: :Drink }` の形で、指定を省略すると従来どおり整数です。個数から導いた型・同一性・相異性は `evidence`、`identity_evidence`、`difference_evidence` で確認できます。
 - 0.14 から `world.assert_same!(a, b)` と `world.retract_same!(a, b)` で個体の同一性を明示・撤回できます。`world.asserted_identity_pairs` と `snapshot.asserted_identity_pairs` は直接の宣言を返し、`diff` の `added_asserted_identity_pairs` と `removed_asserted_identity_pairs` は宣言の変更を返します。同一性の宣言を含む JSON は `onto/world/2` 形式になり、読み込みには 0.14 以上が必要です。Turtle の事実の入出力では `owl:sameAs` を使用します。
 - 0.13 では `max_cardinality`、`exact_cardinality`、`functional: true` を追加しました。既存の閉鎖でも候補が一つに確定すれば別名の同一性を推論します。型・値・メソッドが増えたり、相異性や排他性との矛盾が判明したりすることがあります。複数の ID を返し得る参照では `multiple: false` の指定を確認してください。
 - `snapshot.same_as?(a, b)` は同一性を証明できたときに真を返します。`identity_evidence(a, b)` はその根拠または `nil`、`identity_pairs` は異なる ID 間の証明済みの組を Set で返します。`diff` で `added_identity_pairs` と `removed_identity_pairs` を確認できます。
