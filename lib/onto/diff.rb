@@ -32,7 +32,8 @@ module Onto
       @added_identity_pairs = (current - previous).freeze
       @removed_identity_pairs = (previous - current).freeze
       ids = before.records.keys | after.records.keys
-      @changes = ids.to_h { |id| [id, IndividualChange.new(before, after, id)] }.freeze
+      index = EvidenceIndex.new
+      @changes = ids.to_h { |id| [id, IndividualChange.new(before, after, id, index)] }.freeze
       @changed_ids = ids.select { |id| self[id].changed? }.freeze
       freeze
     end
@@ -65,6 +66,14 @@ module Onto
         change.changed_classifications.each do |type, (from, to)|
           lines << "  :#{type} の判定  #{from} → #{to}"
         end
+        change.changed_evidence.each do |type|
+          sources = change.changed_type_sources[type]
+          detail = sources ? "  #{sources.first.inspect} → #{sources.last.inspect}" : ""
+          lines << "  :#{type} の根拠が変わりました#{detail}"
+        end
+        change.changed_method_sources.each do |method, (old, current)|
+          lines << "  #{method} の出典  #{old.inspect} → #{current.inspect}"
+        end
         change.added_negatives.each { |prop, value| lines << "  :#{prop} の #{value.inspect} を否定" }
         change.removed_negatives.each { |prop, value| lines << "  :#{prop} の #{value.inspect} の否定を撤回" }
         change.changed_properties.each do |property, (old_value, new_value)|
@@ -94,6 +103,7 @@ module Onto
 
     class IndividualChange
       attr_reader :changed_fact_sources
+      attr_reader :changed_evidence, :changed_type_sources, :changed_method_sources
       attr_reader :added_negative_types, :removed_negative_types
       attr_reader :changed_classifications, :newly_refuted_types, :no_longer_refuted_types
       attr_reader :status, :added_types, :removed_types, :retained_types,
@@ -101,7 +111,7 @@ module Onto
                   :changed_properties, :changed_inferred_properties, :added_assertions, :removed_assertions,
                   :closed_properties, :opened_properties, :added_negatives, :removed_negatives
 
-      def initialize(before, after, id)
+      def initialize(before, after, id, index = EvidenceIndex.new)
         old_record = before.records[id]
         new_record = after.records[id]
         @changed_fact_sources = changed_values(old_record&.fact_sources || {}, new_record&.fact_sources || {})
@@ -122,7 +132,11 @@ module Onto
         @changed_properties = changed_values(old_record&.props || {}, new_record&.props || {})
         @changed_inferred_properties = changed_values(before.inferred_properties(id), after.inferred_properties(id))
 
-        @changed_classifications = compare_classifications(before, after, id)
+        @changed_evidence = []
+        @changed_type_sources = {}
+        @changed_classifications = compare_classifications(before, after, id, index)
+        @changed_evidence.freeze
+        @changed_type_sources.freeze
         @newly_refuted_types = @changed_classifications.filter_map { |k, (_, to)| k if to == :refuted }.freeze
         @no_longer_refuted_types = @changed_classifications.filter_map { |k, (from, _)| k if from == :refuted }.freeze
         compare_methods(before, after, id)
@@ -146,7 +160,7 @@ module Onto
 
       private
 
-      def compare_classifications(before, after, id)
+      def compare_classifications(before, after, id, index)
         return {}.freeze unless before.records.key?(id) && after.records.key?(id)
 
         old = before.known_classifications(id)
@@ -155,15 +169,25 @@ module Onto
           next unless before.schema.concepts.key?(type) && after.schema.concepts.key?(type)
 
           from, to = old.fetch(type, :unknown), current.fetch(type, :unknown)
-          changes[type] = [from, to].freeze unless from == to
+          if from != to
+            changes[type] = [from, to].freeze
+            next
+          end
+
+          left, right = before.evidence(id, type), after.evidence(id, type)
+          next if index.key(left) == index.key(right)
+
+          @changed_evidence << type
+          sources = [left.sources, right.sources]
+          @changed_type_sources[type] = sources.freeze unless sources.first == sources.last
         end.freeze
       end
 
       def compare_methods(before, after, id)
         # 同じスキーマで所属する型が同じなら、概念の合成順も同じ。
-        if before.schema.equal?(after.schema) && added_types.empty? && removed_types.empty?
+        if before.schema.equal?(after.schema) && added_types.empty? && removed_types.empty? && changed_type_sources.empty?
           @added_methods = @removed_methods = [].freeze
-          @changed_method_owners = @changed_method_conflicts = {}.freeze
+          @changed_method_sources = @changed_method_owners = @changed_method_conflicts = {}.freeze
           return
         end
 
@@ -175,6 +199,11 @@ module Onto
         @removed_methods = (old_owners.keys - new_owners.keys).sort.freeze
         shared = old_owners.keys & new_owners.keys
         @changed_method_owners = changed_values(old_owners, new_owners, shared)
+        @changed_method_sources = shared.each_with_object({}) do |method, changes|
+          old = before.method_evidence(id, method).sources
+          new_sources = after.method_evidence(id, method).sources
+          changes[method] = [old, new_sources].freeze unless old == new_sources
+        end.freeze
         @changed_method_conflicts = changed_values(previous&.conflicts || {}, current&.conflicts || {})
       end
 
@@ -193,7 +222,7 @@ module Onto
         return :added unless old_record
         return :removed unless new_record
         return :changed unless changed_fact_sources.empty?
-        return :changed unless changed_classifications.empty?
+        return :changed unless changed_classifications.empty? && changed_evidence.empty? && changed_method_sources.empty?
         return :changed unless added_types.empty? && removed_types.empty?
         return :changed unless added_methods.empty? && removed_methods.empty? &&
                                changed_method_owners.empty? && changed_method_conflicts.empty?
