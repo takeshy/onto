@@ -42,6 +42,24 @@ module CafeDemo
       equivalent_to all_values_from(:made_from, not_a: :Dairy)
     end
 
+    concept :ContainsCoffee do
+      sub_class_of :Drink
+      equivalent_to some_values_from(:ingredients, is_a: :CoffeeBean)
+
+      def coffee_badge
+        "コーヒー入り"
+      end
+    end
+
+    concept :Blend do
+      sub_class_of :Drink
+      equivalent_to min_cardinality(:ingredients, 2)
+
+      def blend_badge
+        "材料2種以上"
+      end
+    end
+
     concept :DairyFree do
       sub_class_of :Drink
       equivalent_to all_values_from(:ingredients, not_a: :Dairy)
@@ -65,6 +83,7 @@ module CafeDemo
     world.individual(:oats, type: :Plant)
     world.individual(:oat_milk, type: :Ingredient) { |m| m.made_from = [:oats] }
     world.individual(:cow_milk, type: :Dairy)
+    world.assert_different!(:espresso, :oat_milk)
     world
   end
 
@@ -76,34 +95,43 @@ module CafeDemo
   def run
     world = new_world
     puts "1. 材料と原料が未閉鎖"
-    puts world.reason.explain_not(:oat_latte, :DairyFree)
+    initial = world.reason
+    drink = initial[:oat_latte]
+    puts "#{drink.label}  #{drink.coffee_badge}  #{drink.blend_badge}"
+    puts initial.explain_not(:oat_latte, :DairyFree)
 
     puts "\n2. 原料と材料を閉鎖"
     close_ingredients(world)
     before = world.reason
     latte = before[:oat_latte]
     puts "oat_milk の型は #{before[:oat_milk].all_types.join(', ')}"
-    puts "#{latte.label}  #{latte.allergy_badge}"
+    puts "#{latte.label}  #{latte.coffee_badge}  #{latte.blend_badge}  #{latte.allergy_badge}"
 
     puts "\n3. オーツミルクを牛乳に変更"
     world[:oat_latte].ingredients = [:espresso, :cow_milk]
     after = world.reason
+    changed = after[:oat_latte]
+    puts "#{changed.label}  #{changed.coffee_badge}  #{changed.blend_badge}"
     puts after.explain_not(:oat_latte, :DairyFree)
-    puts "変更後にバッジを表示できるか  #{after[:oat_latte].respond_to?(:allergy_badge)}"
+    puts "変更後に乳製品不使用バッジを表示できるか  #{changed.respond_to?(:allergy_badge)}"
     puts "変更前のバッジ  #{latte.allergy_badge}"
   end
 end
 
 if $PROGRAM_NAME == __FILE__
   case ARGV
-  when []
+  in []
     CafeDemo.run
-  when ["--turtle"], ["--mermaid"]
+  in ["--turtle"] | ["--mermaid"] | ["--mermaid", "DairyFree" | "ContainsCoffee" | "Blend"]
     world = CafeDemo.new_world
     CafeDemo.close_ingredients(world)
     snapshot = world.reason
-    puts ARGV.first == "--turtle" ? snapshot.to_turtle : snapshot.to_mermaid(:oat_latte, :DairyFree)
+    if ARGV.first == "--turtle"
+      puts snapshot.to_turtle
+    else
+      puts snapshot.to_mermaid(:oat_latte, ARGV.fetch(1, "DairyFree").to_sym)
+    end
   else
-    abort "使い方: ruby #{$PROGRAM_NAME} [--turtle | --mermaid]"
+    abort "使い方: ruby #{$PROGRAM_NAME} [--turtle | --mermaid [DairyFree | ContainsCoffee | Blend]]"
   end
 end

@@ -10,9 +10,19 @@ Ruby 3.2 以上を使います。ソースを展開したディレクトリで�
 ruby -Ilib examples/cafe.rb
 ruby -Ilib examples/cafe.rb --turtle > cafe.ttl
 ruby -Ilib examples/cafe.rb --mermaid > cafe.mmd
+ruby -Ilib examples/cafe.rb --mermaid ContainsCoffee > coffee.mmd
+ruby -Ilib examples/cafe.rb --mermaid Blend > blend.mmd
 ```
 
-[カフェの例](examples/cafe.rb)では、飲み物を先に登録し、あとで登録した原料からオーツミルク、ラテの順に分類します。引数なしで実行すると、閉鎖前の説明、閉鎖後のバッジ、牛乳への変更後の反例を確認できます。出力オプションは閉鎖後の状態を使います。
+[カフェの例](examples/cafe.rb)では、飲み物を先に登録し、あとで登録した原料からオーツミルク、ラテの順に分類します。出力オプションは閉鎖後の状態を使います。`--mermaid` の概念名を省略すると `DairyFree` の図を出力します。
+
+| 材料の状態 | ラテに追加されるメソッド |
+| --- | --- |
+| エスプレッソとオーツミルクが別個体だと明示、未閉鎖 | `coffee_badge`、`blend_badge` |
+| 原料と材料を閉鎖 | `coffee_badge`、`blend_badge`、`allergy_badge` |
+| オーツミルクを牛乳に変更して再推論 | `coffee_badge`、`blend_badge` |
+
+牛乳への変更後も `blend_badge` が使えるのは、エスプレッソが属する `PlantBased` と牛乳の型 `Dairy` が排他的で、二つの材料が別個体だと分かるためです。変更前のスナップショットでは引き続き三つのメソッドを使えます。
 
 ## アプリケーションに組み込む
 
@@ -28,10 +38,10 @@ gem "onto", git: "https://github.com/takeshy/onto.git", branch: "main"
 gem "onto", path: "../onto"
 ```
 
-ビルド済みのファイルからローカルにインストールすることもできます。
+ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install --local onto-0.1.0.gem
+gem install ./pkg/onto-0.2.0.gem
 ```
 
 ## 最小例
@@ -93,7 +103,7 @@ puts after[:latte].ingredients.first.id   # milk
 - `equivalent_to` があるときは、すべての親への所属と、指定したすべての公理を満たす個体をその概念に分類します。親だけを指定しても子には分類しません。
 - `close_property!` は「この個体について、このプロパティの値は列挙したものですべて」と指定します。空のリストを閉じると全称条件は成立します。値の代入後も閉鎖は続きます。`open_property!` で解除できます。
 - `all_values_from(:ingredients, not_a: :Dairy)` の判定には閉鎖と、各材料が Dairy と排他的だという証拠が必要です。未登録や型が不明な材料がある場合、分類は保留されます。
-- `some_values_from(:ingredients, is_a: :Coffee)` は、Coffee に属する既知の材料が一つあれば、未閉鎖でも成立します。閉鎖した材料が空か、すべての材料が Coffee と排他的なら反例です。未登録や型が不明な材料は候補として残ります。
+- `some_values_from(:ingredients, is_a: :CoffeeBean)` は、CoffeeBean に属する既知の材料が一つあれば、未閉鎖でも成立します。閉鎖した材料が空か、すべての材料が CoffeeBean と排他的なら反例です。未登録や型が不明な材料は候補として残ります。
 - 編集には `world[:latte]` を使います。配列・文字列は代入で差し替えます。`assert_type!` と `retract_type!` は明示した型を追加・撤回します。
 - `world.reason` は新しい型が増えなくなるまで推論し、毎回独立した `Snapshot` を返します。`snapshot[:latte]` から他の個体への参照も同じスナップショット内で解決されます。
 - 投影では、所属する型のうち、ほかの所属型の親や祖先にあたらない概念を名前順で優先します。たとえば独立した `Alpha` と `Zeta` が同じメソッドを定義すると、両方に属する個体では `Alpha` が先です。親のメソッド探索には Ruby の `include` 順が使われます。複数の親を宣言した場合は、Ruby では後から `include` した親を先に探索します。
@@ -101,12 +111,12 @@ puts after[:latte].ingredients.first.id   # milk
 
 ### 存在制約
 
-`Drink` にオブジェクトプロパティ `:ingredients` があり、`Coffee` を定義したスキーマでは、次の概念を追加できます。
+カフェの例では、エスプレッソを `CoffeeBean` として登録しています。そのため、エスプレッソを材料に含む飲み物には次の概念が成立します。
 
 ```ruby
 concept :ContainsCoffee do
   sub_class_of :Drink
-  equivalent_to some_values_from(:ingredients, is_a: :Coffee)
+  equivalent_to some_values_from(:ingredients, is_a: :CoffeeBean)
 
   def coffee_badge
     "コーヒー入り"
@@ -114,7 +124,7 @@ concept :ContainsCoffee do
 end
 ```
 
-たとえばオーツミルクとエスプレッソのラテには、材料を閉鎖すると `DairyFree` と `ContainsCoffee` の両方を付与できます。オーツミルクを牛乳に替えて再推論すると、新しいラテには `ContainsCoffee` が残ります。Turtle では存在制約を `owl:someValuesFrom` で表します。存在制約から匿名の個体を生成したり、候補に型を補ったりする処理はありません。
+Turtle では存在制約を `owl:someValuesFrom` で表します。存在制約から匿名の個体を生成したり、候補に型を補ったりする処理はありません。
 
 ### 最小個数制約
 
@@ -124,6 +134,10 @@ end
 concept :Blend do
   sub_class_of :Drink
   equivalent_to min_cardinality(:ingredients, 2)
+
+  def blend_badge
+    "材料2種以上"
+  end
 end
 ```
 

@@ -11,8 +11,24 @@ class ReasonerTest < CafeTest
     assert_kind_of Cafe::NonDairyIngredient, snap[:oat_milk]
     assert_kind_of Cafe::DairyFree, snap[:oat_latte]
     assert_equal [:Drink], snap[:oat_latte].asserted_types
-    assert_equal [:DairyFree], snap[:oat_latte].inferred_types
+    assert_equal %i[Blend ContainsCoffee DairyFree], snap[:oat_latte].inferred_types.sort
     assert_equal "🌿 乳製品不使用", snap[:oat_latte].allergy_badge
+  end
+
+  def test_coffee_and_blend_have_independent_evidence_before_closure
+    initial = @world.reason
+    latte = initial[:oat_latte]
+    assert_equal %i[Blend ContainsCoffee], latte.inferred_types.sort
+    assert_equal "コーヒー入り", latte.coffee_badge
+    assert_equal "材料2種以上", latte.blend_badge
+    refute_respond_to latte, :allergy_badge
+
+    @world.retract_different!(:espresso, :oat_milk)
+    pending = @world.reason
+    assert_equal [:ContainsCoffee], pending[:oat_latte].inferred_types
+    refute_respond_to pending[:oat_latte], :blend_badge
+    assert_includes pending.explain_not(:oat_latte, :Blend), "未確定"
+    assert_equal "材料2種以上", latte.blend_badge
   end
 
   def test_closure_and_evidence_are_independently_required

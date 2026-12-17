@@ -115,7 +115,11 @@ class SnapshotTest < CafeTest
     assert before[:oat_latte].respond_to?(:allergy_badge)
     refute after[:oat_latte].respond_to?(:allergy_badge)
     refute_kind_of Cafe::DairyFree, after[:oat_latte]
-    assert_equal [:Drink], after[:oat_latte].all_types
+    assert_equal %i[Blend ContainsCoffee Drink], after[:oat_latte].all_types.sort
+    assert_equal "コーヒー入り", after[:oat_latte].coffee_badge
+    assert_equal "材料2種以上", after[:oat_latte].blend_badge
+    assert after.different?(:espresso, :cow_milk)
+    refute_includes after.closure_to_turtle, ":cow_milk owl:differentFrom :espresso"
     assert_equal "oat_latte (¥850)", after[:oat_latte].label
   end
 

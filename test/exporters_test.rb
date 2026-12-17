@@ -15,6 +15,11 @@ class ExportersTest < CafeTest
     assert_includes turtle, ":oat_latte a :Drink ."
     refute_includes turtle, ":oat_latte a :DairyFree ."
     refute_includes turtle, ":oat_milk a :NonDairyIngredient ."
+    assert_includes turtle, "owl:someValuesFrom :CoffeeBean"
+    assert_includes turtle, 'owl:minCardinality "2"^^xsd:nonNegativeInteger'
+    assert_includes turtle, ":espresso owl:differentFrom :oat_milk ."
+    refute_includes turtle, ":oat_latte a :ContainsCoffee ."
+    refute_includes turtle, ":oat_latte a :Blend ."
   end
 
   def test_open_and_closed_empty_properties_and_escaped_literals
