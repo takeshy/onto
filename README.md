@@ -24,6 +24,7 @@ ruby -Ilib examples/prices.rb
 ruby -Ilib examples/service.rb
 ruby -Ilib examples/tasting.rb
 ruby -Ilib examples/flights.rb
+ruby -Ilib examples/roasts.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -61,7 +62,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.19.0.gem
+gem install ./pkg/onto-0.20.0.gem
 ```
 
 ## 最小例
@@ -797,7 +798,48 @@ p after[:sample].steep                       # "茶葉を蒸らす"
 
 - 所属済みの型が `some_values_from` を要求し、閉鎖したリストで条件を満たせる個体が一つだけなら、その個体に条件を適用します。これは名前付き概念にも適用します。同一性が証明された ID はまとめ、未登録の ID は候補に残します。全候補に反例があれば不整合です。
 - 商品の ID が分からなくても、「商品が一つ以上ある」と「すべてコーヒー以外」から `HasNonCoffee` の存在条件を導けます。条件のために架空の商品や参照を追加することはありません。
-- `all_values_from(:items, is_a: complement_of(:Coffee))` は `all_values_from(:items, not_a: :Coffee)` と同じです。Turtle では `owl:someValuesFrom` と `owl:allValuesFrom` の対象に `owl:unionOf` や `owl:complementOf` の式を出力します。和集合や補集合の引数は引き続き概念名です。存在制約の中に別の存在制約を直接書くことには対応していません。
+- `all_values_from(:items, is_a: complement_of(:Coffee))` は `all_values_from(:items, not_a: :Coffee)` と同じです。Turtle では `owl:someValuesFrom` と `owl:allValuesFrom` の対象に `owl:unionOf` や `owl:complementOf` の式を出力します。和集合や補集合の引数は引き続き概念名です。
+
+### 注文から商品を経由して豆の産地を調べる
+
+0.20 から、オブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に、さらに `some_values_from` を書けます。[注文と豆の例](examples/roasts.rb) では、途中の商品に専用の概念を定義せず、注文に二つのメソッドを追加します。
+
+```ruby
+concept :LocalOrder do
+  sub_class_of :Order
+  equivalent_to some_values_from(:items, is_a: some_values_from(:beans, is_a: :LocalBean))
+end
+
+concept :AllLocalOrder do
+  sub_class_of :Order
+  equivalent_to all_values_from(:items, is_a: some_values_from(:beans, is_a: :LocalBean))
+end
+```
+
+ラテには地元産と輸入の豆、モカには地元産の豆を使います。ラテから地元産の豆にたどり着けば、注文の一覧が未閉鎖でも `LocalOrder` です。`AllLocalOrder` には商品の一覧を閉じ、各商品に地元産の豆が少なくとも一つあると示す必要があります。各商品の豆の一覧は開いたままで構いません。
+
+```ruby
+require_relative "examples/roasts"
+
+world = RoastsDemo.new_world
+puts world.reason[:order].origin_badge   # 地元産の豆を使った商品あり
+world[:order].close_property!(:items)
+before = world.reason
+puts before[:order].local_menu           # 全商品に地元産の豆を使用
+
+world[:mocha].beans = [:imported]
+puts world.reason.explain_not(:order, :AllLocalOrder)  # モカの豆は未確定
+world[:mocha].close_property!(:beans)
+after = world.reason
+puts after.explain_not(:order, :AllLocalOrder)         # 輸入の豆だけなので反例
+p after[:order].respond_to?(:local_menu)               # false
+puts after[:order].origin_badge                        # ラテが条件を満たす
+puts before[:order].local_menu                         # 変更前の結果はそのまま
+```
+
+逆に、注文に `AllLocalOrder` を明示すると、既知の各商品に地元産の豆が必要になります。`LocalOrder` の場合は、閉鎖した商品の中で条件を満たせる候補が一つに絞られたときに、その商品に同じ条件がかかります。さらにその商品の豆も閉鎖され、候補が一つなら、その豆を `LocalBean` と推論できます。存在だけが分かる段階で個体や参照を作ることはありません。
+
+内側には `some_values_from` を複数段書けます。末端は概念名、`union_of`、`complement_of` のいずれかです。内側の全称制約や個数制約、個数制約の `is_a:` への存在制約の指定は対象外です。
 
 ### 価格の範囲や商品名の長さで分類する
 
@@ -1111,15 +1153,15 @@ bundle exec rake build
 
 ### W3C の OWL 2 テスト
 
-`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 55 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 57 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
 
-含意 41 件、非含意 2 件、不整合 12 件を検査します。対象は型の継承、和集合と補集合、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from`、整数の範囲制約です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+含意 41 件、非含意 2 件、不整合 12 件、整合性 2 件を検査します。対象は型の継承、和集合と補集合、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from`、入れ子の存在制約、整数の範囲制約です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-カフェ、図書リスト、ラテ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引の固定例 40 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引の例を各 64 件生成します（合計 616 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。注文方法の例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+カフェ、図書リスト、ラテ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆の固定例 45 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆の例を各 64 件生成します（合計 685 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。注文方法の例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300

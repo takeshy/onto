@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.19 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.20 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -14,6 +14,9 @@
 
 ## 互換性を確認するポイント
 
+- 0.20 からオブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に、さらに `some_values_from` を指定できます。根拠の `object` は、例えば `[:some_values_from, :beans, :LocalBean]` です。経路や末端条件の変更はスキーマ差分で `:reasoning` になります。
+- 参照先に課された存在条件の根拠は `:nested_some`、同一個体から引き継いだ根拠は `:same_some`、存在できない根拠は `:impossible_some` です。存在条件は匿名のまま保持し、個体 ID や参照を補いません。保存形式は変わりません。
+- 既存のオブジェクトプロパティでも、`some_values_from` が所属する型の必要条件なら、値の ID が未確定でもそのプロパティに明示した `domain` が主語の型に加わります。従来より型やメソッドが増える場合や、排他的な型との矛盾が検出される場合があります。
 - 0.19 から `min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` に `union_of(:Coffee, :Tea)` と `complement_of(:Sweet)` を指定できます。対象はオブジェクトプロパティです。スキーマ比較では候補の順序や重複を無視し、条件の変更を `:reasoning` として報告します。保存形式は変わりません。
 - 個数制約の根拠の `is_a` は和集合なら `[:union_of, [:Coffee, :Tea]]`、補集合なら `[:complement_of, :Sweet]` です。必要数から導く和集合と非所属は `:count_union`、`:count_exclusion`、上限から導く所属と非所属は `:limit_member`、`:limit_exclusion` です。名前付き概念の個数上限からの非所属にも、従来の `:excluded` に代わり `:limit_exclusion` を使います。
 - 0.18 からオブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に `union_of(:A, :B)` や `complement_of(:A)` を指定できます。全称制約での `is_a: complement_of(:A)` と `not_a: :A` はスキーマ比較でも同一です。
