@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.30 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.31 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -16,6 +16,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.31 から `diff[id].changed_classifications` は共通の個体・概念で判定が変わった場合に `[変更前, 変更後]` を返す Hash です。`newly_refuted_types` と `no_longer_refuted_types` で非所属の変化を確認できます。
 
 - 0.29 から `snapshot.method_providers(id, name)` で概念が提供する公開メソッドの探索順を確認できます。`method_conflicts(id)` は競合したメソッド名から概念名の配列への Hash、`method_conflicts` は競合のある個体 ID からその Hash への対応です。親子の上書きと自動生成された同じ読み取りメソッド同士は競合から除きます。
 - 既定のメソッド選択順は変わりません。`reason(strict_methods: true)` では競合があると `Onto::MethodConflictError` を送出します。例外の `conflicts` は `snapshot.method_conflicts` と同じ形式です。`snapshot.method_evidence(id, name)` は選択された概念の根拠と、競合時には `:method_conflict` の前提を含みます。`diff[id].changed_method_conflicts` は選択された提供元が変わらない競合の増減も含みます。

@@ -203,6 +203,11 @@ module Onto
       @pairs_by_type.each_value(&:freeze).freeze
       @concepts.each_value { |meta| meta.finalize!(self) }
       @definition_index = DefinitionIndex.new(@concepts.values)
+      @descendants = {}
+      @ancestors_cache.each do |child, ancestors|
+        ancestors.each { |parent| (@descendants[parent] ||= []) << child unless child == parent }
+      end
+      @descendants.each_value { |names| names.sort!.freeze }.freeze
       @ancestors_cache.freeze
       @concepts.freeze
       @properties.freeze
@@ -221,7 +226,7 @@ module Onto
 
     def descendants_of(name)
       ancestors_of(name)
-      @concepts.keys.select { |key| key != name && ancestors_of(key).include?(name) }.sort.freeze
+      @descendants.fetch(name, [].freeze)
     end
 
     def taxonomy_to_mermaid

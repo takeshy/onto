@@ -67,6 +67,23 @@ module Onto
       disjoint_from?(id, name) ? :refuted : :unknown
     end
 
+    # 差分では未確定の概念を列挙せず、所属と非所属の証拠から比較対象を集める。
+    def known_classifications(id)
+      types = @types_map.fetch(id)
+      excluded = @exclusions[id]&.keys || []
+      @schema.each_disjoint_pair_for(types) do |a, b|
+        excluded << b if types.include?(a)
+        excluded << a if types.include?(b)
+      end
+      states = {}
+      excluded.uniq.each do |name|
+        states[name] = :refuted
+        @schema.descendants_of(name).each { |child| states[child] = :refuted }
+      end
+      types.each { |type| states[type] = :entailed }
+      states.freeze
+    end
+
     def classify_value(id, prop, value)
       rule = value_rule(prop, value)
       return :entailed if rule.satisfied?(self, id)

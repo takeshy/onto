@@ -54,6 +54,9 @@ module Onto
       changed_ids.each do |id|
         change = self[id]
         lines << ":#{id}（#{STATUS_LABELS.fetch(change.status)}）"
+        change.changed_classifications.each do |type, (from, to)|
+          lines << "  :#{type} の判定  #{from} → #{to}"
+        end
         change.added_negatives.each { |prop, value| lines << "  :#{prop} の #{value.inspect} を否定" }
         change.removed_negatives.each { |prop, value| lines << "  :#{prop} の #{value.inspect} の否定を撤回" }
         change.changed_properties.each do |property, (old_value, new_value)|
@@ -82,6 +85,7 @@ module Onto
     end
 
     class IndividualChange
+      attr_reader :changed_classifications, :newly_refuted_types, :no_longer_refuted_types
       attr_reader :status, :added_types, :removed_types, :retained_types,
                   :added_methods, :removed_methods, :changed_method_owners, :changed_method_conflicts,
                   :changed_properties, :changed_inferred_properties, :added_assertions, :removed_assertions,
@@ -105,6 +109,9 @@ module Onto
         @changed_properties = changed_values(old_record&.props || {}, new_record&.props || {})
         @changed_inferred_properties = changed_values(before.inferred_properties(id), after.inferred_properties(id))
 
+        @changed_classifications = compare_classifications(before, after, id)
+        @newly_refuted_types = @changed_classifications.filter_map { |k, (_, to)| k if to == :refuted }.freeze
+        @no_longer_refuted_types = @changed_classifications.filter_map { |k, (from, _)| k if from == :refuted }.freeze
         compare_methods(before, after, id)
         @status = status_for(old_record, new_record)
         freeze
@@ -124,6 +131,19 @@ module Onto
       end
 
       private
+
+      def compare_classifications(before, after, id)
+        return {}.freeze unless before.records.key?(id) && after.records.key?(id)
+
+        old = before.known_classifications(id)
+        current = after.known_classifications(id)
+        (old.keys | current.keys).sort.each_with_object({}) do |type, changes|
+          next unless before.schema.concepts.key?(type) && after.schema.concepts.key?(type)
+
+          from, to = old.fetch(type, :unknown), current.fetch(type, :unknown)
+          changes[type] = [from, to].freeze unless from == to
+        end.freeze
+      end
 
       def compare_methods(before, after, id)
         # 同じスキーマで所属する型が同じなら、概念の合成順も同じ。
@@ -158,6 +178,7 @@ module Onto
       def status_for(old_record, new_record)
         return :added unless old_record
         return :removed unless new_record
+        return :changed unless changed_classifications.empty?
         return :changed unless added_types.empty? && removed_types.empty?
         return :changed unless added_methods.empty? && removed_methods.empty? &&
                                changed_method_owners.empty? && changed_method_conflicts.empty?
