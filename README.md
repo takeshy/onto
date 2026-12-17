@@ -9,12 +9,13 @@ Ruby 3.2 以上を使います。ソースを展開したディレクトリで�
 ```sh
 ruby -Ilib examples/cafe.rb
 ruby -Ilib examples/cafe.rb --turtle > cafe.ttl
+ruby -Ilib examples/cafe.rb --shacl > menu.shacl.ttl
 ruby -Ilib examples/cafe.rb --mermaid > cafe.mmd
 ruby -Ilib examples/cafe.rb --mermaid ContainsCoffee > coffee.mmd
 ruby -Ilib examples/cafe.rb --mermaid Blend > blend.mmd
 ```
 
-[カフェの例](examples/cafe.rb)では、飲み物を先に登録し、あとで登録した原料からオーツミルク、ラテの順に分類します。出力オプションは閉鎖後の状態を使います。`--mermaid` の概念名を省略すると `DairyFree` の図を出力します。
+[カフェの例](examples/cafe.rb)では、飲み物を先に登録し、あとで登録した原料からオーツミルク、ラテの順に分類します。`--turtle` と `--mermaid` は閉鎖後の状態を使います。`--mermaid` の概念名を省略すると `DairyFree` の図を出力します。`--shacl` はメニュー掲載用の検証規則を出力します。
 
 | 材料の状態 | ラテに追加されるメソッド |
 | --- | --- |
@@ -41,7 +42,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.3.0.gem
+gem install ./pkg/onto-0.3.1.gem
 ```
 
 ## 最小例
@@ -93,6 +94,38 @@ puts after.explain_not(:latte, :DairyFree)
 puts before[:latte].ingredients.first.id  # oats
 puts after[:latte].ingredients.first.id   # milk
 ```
+
+## 概念に名前と定義を付ける
+
+概念には言語ごとの優先名、別名、説明文を付けられます。スキーマの `version` は利用者が管理するオントロジーの版です。
+
+```ruby
+require "onto"
+
+Menu = Onto.define(prefix: "https://example.org/menu#") do
+  title "カフェ商品オントロジー"
+  version "1.0"
+
+  concept :Drink do
+    pref_label "飲み物", lang: :ja
+    pref_label "Drink", lang: :en
+    alt_label "飲料", lang: :ja
+    definition "メニューに掲載する飲み物"
+  end
+end
+
+Menu.lookup("飲料")                    # => [Menu::Drink]
+Menu.lookup("Drink", lang: :en)        # => [Menu::Drink]
+Menu::Drink.meta.label(:ja)            # => "飲み物"
+Menu::Drink.meta.alt_labels(:ja)       # => ["飲料"]
+Menu::Drink.meta.definition            # => "メニューに掲載する飲み物"
+```
+
+`lookup` は優先名と別名を完全一致で検索し、該当する概念 Module を定義順に一度ずつ返します。言語を省くと全言語が対象です。見つからない場合は空配列になります。候補を一つ選び、`snapshot.instances_of(candidate.meta.name)` でその概念に属する個体を検索できます。
+
+`meta.label`、`meta.alt_labels`、`meta.definition` で言語を省くと、言語タグのない値を取得します。言語タグは `:ja` や `"en-US"` のように指定し、タグの大文字・小文字は区別しません。優先名と定義はそれぞれ言語ごとに一つ、別名は複数指定できます。同じ概念の同じ言語で優先名と別名を兼ねることはできません。
+
+Turtle では概念の注釈を `skos:prefLabel`、`skos:altLabel`、`skos:definition` で表します。スキーマのタイトルと版は名前空間の IRI に `dcterms:title` と `owl:versionInfo` で付与します。注釈は型の推論条件に含めません。
 
 ## スナップショットの活用
 
@@ -147,6 +180,19 @@ menu.validate(before).valid?  # => true
 | `closed` | オブジェクトプロパティが閉鎖されているか検査 |
 
 たとえば材料を空にして閉鎖した Drink は、全称条件を満たすため DairyFree と推論されます。同時に掲載用の `required :ingredients` は材料不足を報告します。論理的不整合は `world.reason` の時点で `Onto::InconsistencyError` になります。
+
+### SHACL で外部検証する
+
+プロファイルから検証用の Turtle を生成できます。検証対象のデータには `before.to_turtle` を使い、SHACL の文書と分けて検証器に渡します。
+
+```ruby
+menu.to_shacl                    # クラスごとに適用する規則
+menu.to_shacl(snapshot: before)  # before で対象になった個体に適用する規則
+```
+
+通常は `sh:targetClass` を出力します。たとえば `target :Blend` は、外部検証器が推論を行わない場合、明示した事実だけからはオーツラテを検査対象にできません。`snapshot:` を指定すると、Onto が推論した所属も含め、その時点の対象を `sh:targetNode` で列挙します。対象が変わるたびに再生成してください。
+
+`required` は `sh:minCount 1`、`min_value` は `sh:minInclusive` に対応します。`registered` と `closed` は Onto の Turtle 表現を前提にします。前者は参照先の `owl:NamedIndividual` への所属、後者は指定プロパティに対する `owl:oneOf` または `owl:Nothing` を含む閉鎖公理の存在を検査します。SHACL の `sh:closed` は許可されるプロパティを限定する別の規則です。
 
 ### 型とメソッドの根拠をたどる
 
