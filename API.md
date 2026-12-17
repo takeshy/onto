@@ -1,12 +1,14 @@
 # Onto の公開 API
 
-0.54 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.55 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
 | 合成 | `Onto.fragment`、`Onto.define(prefix:, fragments:)`、`import`、`schema.fragments` |
 | 差分推論 | `world.reason(previous: snapshot)`、`snapshot.incremental?`、`snapshot.recomputed_ids` |
 | 修正候補 | `world.repairs`、結果の `conflicts`、`candidates`、`truncated?`、`trials` |
+| 修正時の保護 | `protect_types:`、`protect_methods:`、`protect_facts:`、`protect_sources:`、候補の `opened_properties`、`added_types`、`added_methods` |
+| 推論結果の契約 | `Onto.contract(schema)`、`entails`、`refutes`、`unknown`、`responds_to`、`contract.validate(snapshot)`、`ensure_contract:` |
 | 修正案の適用 | `report.apply_to(world, candidate, validate: nil, strict_methods: false)`、`world.same_facts?(other)`、`Onto::StaleWorldError` |
 | 修正案の再確認 | `report.recheck(world, candidate)`、`Onto::Repairs::Recheck` の `status`、`matched?`、`previous`、`report`、`candidate`、`input_diff`、`diff`、`missing_sources`、`explain`、`apply_to` |
 | 修正の優先順位 | `protect_sources:`、`prefer_retracting:`、`source_weights:`、`baseline:`、`validate:`、候補の `rank`、`sources`、`affected_ids`、`lost_types`、`lost_methods`、`violations` |
@@ -18,9 +20,10 @@
 | 差分 | `diff.changed_sources`、個体別の `changed_classifications`、`newly_refuted_types`、`no_longer_refuted_types`、`added_negative_types`、`removed_negative_types`、`changed_fact_sources`、`changed_evidence`、`changed_type_sources`、`changed_method_sources` |
 | 入力差分 | `world.fact_diff(other)`、`Onto::FactDiff` の `changed_ids`、`[]`、`source_changes`、`registration_order`、`empty?`、`explain`、未設定を示す `Onto::FactDiff::UNSET` |
 | 入力差分の適用・取り消し | `changes.apply_to(world, validate: nil, strict_methods: false)`、`changes.reverse`、`world.transaction(changes: changes)` |
-| 入力差分の保存・復元 | `changes.save(path)`、`schema.load_fact_diff(path)`、JSON 形式 `onto/fact-diff/1` |
+| 入力差分の保存・復元 | `changes.save(path, compact: false)`、`schema.load_fact_diff(path, base: nil)`、JSON 形式 `onto/fact-diff/1` と軽量版 `onto/fact-diff/2` |
+| 三方向マージ | `base.merge(local, remote, validate: nil, ensure_contract: nil, strict_methods: false)`、`success?`、`conflicts`、`preview`、`violations`、`method_conflicts`、`changes`、`explain`、`apply_to(local)` |
 | スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`super_properties_of`、`property_chains`、`to_turtle` |
-| 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、`assert_same!`、`retract_same!`、`assert_not!`、`retract_not!`、閉鎖・解除 |
+| 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、`record.retract_value!`、型と相異性の明示・撤回、`assert_same!`、`retract_same!`、`assert_not!`、`retract_not!`、閉鎖・解除 |
 | 検証付き編集 | `world.transaction`、`Onto::TransactionResult` の `committed?`、`stale?`、`input_diff`、`snapshot`、`violations`、`error`、`conflicts`、`method_conflicts` |
 | 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`classify`、`classification`、`classify_value`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
 | 仮編集 | `world.what_if`、`snapshot.what_if`、`snapshot.to_world`、`Onto::Preview` の `before`、`after`（`snapshot`）、`diff`、`success?`、`issues`、`conflicts`、`explain` |
@@ -33,13 +36,15 @@
 
 ## 互換性を確認するポイント
 
+- 0.55 から `base.merge(local, remote)` で独立した明示事実の変更を統合し、競合と再推論結果を確認できます。成功した結果の `changes` は local を起点にした入力差分です。
+
 - 0.54 から `changes.save(path, compact: true)` で変更した項目と前後の照合値を保存し、`schema.load_fact_diff(path, base: world)` で復元できます。既定の保存形式は従来どおりです。
 
 - 0.53 から `Onto.contract(schema)` で型判定・公開メソッドの期待を定義し、`ensure_contract:` で取引、入力差分、修正候補の探索・再確認・適用を検査できます。
 
 - 0.52 から `world.repairs` の `protect_types:` と `protect_methods:` で推論後の要件、`protect_facts:` で撤回を許さない明示事実を指定できます。再確認にも引き継ぎます。
 
-- 0.51 から 修正・証明探索・出典撤回に共通の `record.retract_value!` は、値を撤回した一覧の閉鎖も解除します。候補の `opened_properties` と、基準からの `added_types`、`added_methods` を確認できます。
+- 0.51 から修正・証明探索・出典撤回に共通の `record.retract_value!` は、値を撤回した一覧の閉鎖も解除します。候補の `opened_properties` と、基準からの `added_types`、`added_methods` を確認できます。
 
 - 0.50 から `Onto::FactDiff` を `save` で保存し、`schema.load_fact_diff` で復元できます。`onto/fact-diff/1` は変更前後の World の明示事実を収録し、既存の World 単体の保存形式を引き続き使えます。
 

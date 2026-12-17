@@ -74,7 +74,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.50.0.gem
+gem install ./pkg/onto-0.55.0.gem
 ```
 
 ## 商品・顧客・注文の定義を再利用する
@@ -687,6 +687,8 @@ corrected = candidate.to_world
 
 0.38 から、所属・非所属、値・値の否定、閉鎖、同一性・相異性の明示を撤回する組を、小さい組から試します。矛盾の根拠にある事実を優先し、コピー上で再推論と投影に成功した案だけを残します。元の World は変更しません。入力値の除去では同じ値をすべて除きます。候補の検査でも概念の `extended` フックが動く点に注意してください。
 
+0.51 から修正案・出典の撤回・証明探索は `record.retract_value!(:ingredients, :milk)` と同じ規則に従います。存在する材料を撤回すると一覧を開き、残った材料の出典を保持します。最後の牛乳を撤回しただけでは乳製品不使用を証明できません。閉じた一覧に `record.ingredients = []` と代入した場合は、完全な一覧を置き換えたものとして閉鎖を維持します。`candidate.opened_properties` で閉鎖を解除する個体と項目の組を確認できます。
+
 `conflicts` は元の不整合、`trials` は検討した組の数です。すでに成功した案を含む組では推論を省きます。`max_changes` は一案の撤回数、`limit` は候補数、`max_trials` は検討数の上限で、既定値は例のとおりです。候補数・検討数で打ち切ると `truncated?` が真になります。空の候補一覧だけでは、修正不能とは判定できません。
 
 ### 検証して編集を確定する
@@ -726,7 +728,7 @@ report.candidates.first.lost_methods # => {}
 
 順位付けを指定した場合、試行範囲内の成功案を、業務違反数、撤回数、出典ごとの重みの合計、`prefer_retracting:` に該当する出典数（多い順）、失うメソッド数、失う型数、影響する個体数の順に比較し、最後に `limit` を適用します。同点なら探索順です。`candidate.rank` はこの比較に使う配列です。業務違反のある案も `violations` 付きで残ります。試行上限までに見つかった案の順位です。
 
-`baseline:` には同じスキーマの正常時の Snapshot を渡します。`affected_ids`、`lost_types`、`lost_methods` はその時点からの差です。省略時の `affected_ids` は直接編集する ID のみで、失う型とメソッドは nil です。
+`baseline:` には同じスキーマの正常時の Snapshot を渡します。`affected_ids`、`lost_types`、`lost_methods`、`added_types`、`added_methods` はその時点からの差です。省略時の `affected_ids` は直接編集する ID のみで、型とメソッドの増減は nil です。
 
 ### 選んだ修正案を元の World に適用する
 
@@ -795,6 +797,44 @@ end
 
 `check.apply_to(shop)` は一致した候補だけに使えます。不一致の場合は `ArgumentError` になり、別の候補に自動で切り替わることはありません。適用時は業務ルールを再検証し、再確認後に編集が入れば `result.stale?` が真になります。追加の `validate:` や `strict_methods:` は適用のたびに指定してください。
 
+### 修正後も必要な型・メソッド・事実を指定する
+
+注文の型を撤回すると、注文に対する受取時刻の検査も対象外になります。0.52 からは `protect_types:` でそのような案を除外できます。型とメソッドは再推論後に検査するため、別の根拠から得られるものも保護できます。
+
+```ruby
+require_relative "examples/shop"
+
+shop = ShopDemo.world
+shop.assert_not_type!(:order, :Order)
+report = shop.repairs(protect_types: { order: [:Order] },
+                      protect_methods: { order: [:points] },
+                      protect_facts: [[:type, :aya, :Member]])
+p report.candidates.map { |c| c.edits.first.kind } # => [:not_a]
+```
+
+`protect_facts:` は明示した事実を残します。所属・非所属は `[:type, id, type]` と `[:not_a, id, type]`、値と否定は `[:value, id, prop, value]` と `[:negative, id, prop, value]`、閉鎖は `[:closed, id, prop]`、同一性と相異性は `[:same, id, other]` と `[:different, id, other]` です。`snapshot.facts_from(:supplier)` も渡せます。指定した事実が存在しないときは候補がありません。閉鎖を保護すると、閉鎖を解除する値の撤回も除外します。
+
+### 推論結果を契約として検査する
+
+0.53 から `Onto.spec` と共通の判定で `entails`、`refutes`、`unknown`、`responds_to` を指定できます。未登録の個体は `unknown` の期待にも違反します。メソッドは呼び出さず、応答できるかを検査します。
+
+```ruby
+require_relative "examples/shop"
+
+shop = ShopDemo.world
+reward = Onto.contract(shop.schema) do
+  entails :order, :Order
+  entails :aya, :Member
+  responds_to :order, :points
+end
+p reward.validate(shop.reason).valid? # => true
+result = shop.transaction(ensure_contract: reward) { |draft| draft[:aya].retract_type!(:Member) }
+p result.committed? # => false
+p result.violations.map(&:rule) # => [:entails, :responds_to]
+```
+
+`ensure_contract:` は契約を一つ、または配列で受け取ります。修正の探索では `validate:` の違反数は順位に使い、契約違反のある案は候補から除外します。保護条件と契約は再確認に引き継ぎます。適用時にはプロファイルと契約の両方を満たす必要があります。
+
 ### 矛盾がある World の入力差分を調べる
 
 0.48 から `before.fact_diff(after)` は同じスキーマの二つの World が持つ明示事実を比較します。推論も Ruby 個体の投影も行わないため、どちらか一方、または両方に矛盾がある場合も使えます。
@@ -856,7 +896,7 @@ updated.snapshot[:oat_latte].respond_to?(:allergy_badge)  # => false
 - 適用先は同じスキーマで、差分の変更前と `same_facts?` が成立する World に限ります。別の個体の変更も競合として扱います。`result.stale?` が真なら適用を止め、`result.input_diff` に想定した入力から実際の入力への差分を返します。
 - 取り消しも通常の適用と同じ検査を通ります。変更前に矛盾があっても、矛盾を解消する差分は適用できます。その矛盾を復活させる取り消しは拒否されます。`validate:` と `strict_methods:` は適用ごとに指定します。
 - `world.transaction(changes: changes, validate: profile)` でも適用できます。編集ブロックとの併用はできません。戻り値は `Onto::TransactionResult` です。成功後は `world[id]` で編集用 Record を取り直してください。
-- 差分は比較時点の両方の World の明示事実を凍結して保持します。個体の追加・削除、順序、未設定と nil、出典や閉鎖状態も復元します。推論結果は毎回計算します。差分を保持するメモリは全個体数に応じて増えるため、履歴を残す場合は保持する件数を決めてください。自動マージは行いません。
+- 差分は比較時点の両方の World の明示事実を凍結して保持します。個体の追加・削除、順序、未設定と nil、出典や閉鎖状態も復元します。推論結果は毎回計算します。差分を保持するメモリは全個体数に応じて増えるため、履歴を残す場合は保持する件数を決めてください。`apply_to` は基準との一致を検査します。分岐した編集には `base.merge(local, remote)` を使えます。
 
 ### 入力差分を JSON に保存して後から適用する
 
@@ -888,9 +928,40 @@ Dir.mktmpdir do |dir|
 end
 ```
 
-- JSON の形式は `onto/fact-diff/1` です。`before` と `after` にそれぞれの時点の全個体の明示事実と出典を収録します。変更のない個体も両方に含むため、ファイルのサイズと共有する情報の範囲に注意してください。
+- 既定の JSON 形式は `onto/fact-diff/1` です。`before` と `after` にそれぞれの時点の全個体の明示事実と出典を収録します。変更のない個体も両方に含むため、ファイルのサイズと共有する情報の範囲に注意してください。
 - 各時点に必要な `onto/world/1`〜`onto/world/5` の形式を個別に選びます。読み込み時に両方の `prefix`、`version`、各項目を検査します。World 単体のファイルには従来どおり `schema.load_world(path)` を使います。
-- 読み込みだけでは推論も編集も行いません。不整合を解消する変更案も保存できます。推論結果、Ruby のメソッド、検証プロファイルは保存しません。後で適用する際も同じスキーマを用意し、必要な `validate:` と `strict_methods:` を指定してください。互換性のない定義変更時にはスキーマの `version` を更新してください。
+- 読み込みだけでは推論も編集も行いません。不整合を解消する変更案も保存できます。推論結果、Ruby のメソッド、検証プロファイルは保存しません。後で適用する際も同じスキーマを用意し、必要な `validate:`、`ensure_contract:`、`strict_methods:` を指定してください。互換性のない定義変更時にはスキーマの `version` を更新してください。
+
+### 変更した項目だけを保存する
+
+0.54 から `changes.save(path, compact: true)` は変更した項目の旧値・新値と変更前後の照合値を `onto/fact-diff/2` に保存します。`schema.load_fact_diff(path, base: local)` には変更前と同じ明示事実を持つ World が必要です。未変更の項目も含めて SHA-256 で照合し、不一致なら `ArgumentError` になります。照合値は署名ではありません。配列は項目ごと保存し、読み込み後の差分は通常どおり前後の全事実を保持します。
+
+### 分岐した二つの編集を統合する
+
+0.55 から共通の基準 `base` と同じスキーマの `local`、`remote` を三方向で比較できます。比較時にはどの World も変更しません。[注文の修正から軽量差分の適用までの実行例](examples/revision.rb) は `ruby -Ilib examples/revision.rb` で試せます。
+
+```ruby
+require_relative "examples/shop"
+
+base = ShopDemo.world
+local, remote = base.dup, base.dup
+local[:coffee].price = 650
+remote[:order].pickup = "13:00"
+result = base.merge(local, remote, validate: ShopDemo::Checkout)
+if result.success?
+  puts result.preview.after[:order].points # => 10
+  puts result.changes.explain              # local から増える変更は受取時刻だけ
+  applied = result.apply_to(local)
+  puts applied.committed?                  # => true
+else
+  puts result.explain
+end
+```
+
+- 同一の変更は一度だけ反映し、独立した項目は統合します。同じプロパティへの異なる代入は配列も含めて競合です。片方で列挙を変更し、他方で閉鎖やその出典を変更した場合も自動では選びません。両側で別の個体や型を末尾に追加した場合は local の追加分が先です。
+- 構造上の競合があれば `preview` は nil です。`result.conflicts` の各要素は `kind`、`path`、`base`、`local`、`remote`、`message`、`evidence` を持ちます。項目のパスと値は JSON の表現を使い、未設定は `Onto::FactDiff::UNSET` です。
+- 統合できた入力は再推論します。`preview` は推論と投影の結果です。local が不整合なら `preview.before` と `preview.diff` は nil です。統合後の矛盾は `:logical`、投影失敗は `:projection`、契約・業務規則の違反は `:validation`、厳格モードのメソッド競合は `:method` として返します。
+- 全検査に成功したときだけ `changes` に local から統合結果への入力差分が入ります。`result.apply_to(local)` は `validate:`、`ensure_contract:`、`strict_methods:` を引き継ぎ、比較後に入力が変わっていたら `stale?` で停止します。差分だけを取り出して適用する場合は検査条件を再指定してください。
 
 ### 変更案を分岐させる
 
@@ -960,7 +1031,7 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.50 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。0.55 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
 | 形式 | 保存する条件 | 読み込み |
 | --- | --- | --- |

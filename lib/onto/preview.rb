@@ -19,7 +19,7 @@ module Onto
       # 編集ブロック自体の例外は呼び出し側へ返す。
       world = yield
       @snapshot = reason(world) if @issues.empty?
-      @diff = Diff.new(source, @snapshot, comparison: comparison) if @snapshot
+      @diff = Diff.new(source, @snapshot, comparison: comparison) if source && @snapshot
       @issues.freeze
       freeze
     end
@@ -29,7 +29,7 @@ module Onto
     end
 
     def explain
-      success? ? diff.explain : issues.map(&:explain).join("\n")
+      success? ? diff&.explain.to_s : issues.map(&:explain).join("\n")
     end
 
     private

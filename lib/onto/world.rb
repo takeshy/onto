@@ -143,6 +143,12 @@ module Onto
       end
     end
 
+    def merge(local, remote, **options)
+      raise ArgumentError, "マージに編集ブロックは指定できません" if block_given?
+
+      Merge.new(self, local, remote, **options)
+    end
+
     def repairs(**options)
       Repairs.new(self, @records, @different_pairs, **options)
     end
