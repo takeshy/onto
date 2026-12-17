@@ -3,13 +3,19 @@
 module Onto
   # type を省略した場合は個体参照。リテラルには専用の型を指定する。
   class Property
-    attr_reader :name, :type, :multiple, :inverse_of, :transitive, :domain, :range
+    attr_reader :name, :type, :multiple, :inverse_of, :transitive, :domain, :range, :vocabulary
 
-    def initialize(name, type, multiple, inverse_of: nil, transitive: false, domain: nil, range: nil)
+    def initialize(name, type, multiple, inverse_of: nil, transitive: false, domain: nil, range: nil,
+                   vocabulary: nil, schema: nil)
       raise ArgumentError, "未対応の型: #{type.inspect}" unless %i[object integer string boolean].include?(type)
       raise ArgumentError, "multiple は真偽値で指定してください" unless [true, false, nil].include?(multiple)
 
       @name, @type, @multiple = Onto.name!(name), type, multiple
+      unless vocabulary.nil?
+        raise ArgumentError, "語彙とリテラル型は併用できません" unless type == :object
+
+        @type, @vocabulary, @schema = :term, Onto.name!(vocabulary), schema
+      end
       raise ArgumentError, "transitive は真偽値で指定してください" unless [true, false].include?(transitive)
 
       @inverse_of = Onto.name!(inverse_of) unless inverse_of.nil?
@@ -28,7 +34,7 @@ module Onto
     end
 
     def signature
-      [@type, @multiple, @inverse_of, @transitive, @domain, @range]
+      [@type, @multiple, @inverse_of, @transitive, @domain, @range, @vocabulary]
     end
 
     def object?
@@ -47,7 +53,7 @@ module Onto
     end
 
     def to_turtle
-      return ":#{@name} a owl:ObjectProperty ." if object?
+      return ":#{@name} a owl:ObjectProperty ." if object? || @vocabulary
 
       ":#{@name} a owl:DatatypeProperty ; rdfs:range xsd:#{@type} ."
     end
@@ -56,6 +62,11 @@ module Onto
 
     def normalize_one(v)
       case @type
+      when :term
+        vocab = @schema.vocabulary(@vocabulary)
+        return v.name if v.is_a?(Term) && v.vocabulary.equal?(vocab) && vocab[v.name].equal?(v)
+
+        return vocab[Onto.name!(v)].name
       when :object
         v = v.id if v.is_a?(Record) || v.is_a?(ProjectedIndividual)
         return Onto.name!(v)

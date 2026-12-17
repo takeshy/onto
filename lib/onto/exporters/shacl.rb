@@ -12,6 +12,14 @@ module Onto
           "@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .",
           "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
         ]
+        schema.properties.each_value do |spec|
+          next unless spec.vocabulary
+
+          terms = schema.vocabulary(spec.vocabulary).terms.values.map { |term| "<#{term.iri}>" }
+          lines << ""
+          lines << "[ a sh:NodeShape ; sh:targetSubjectsOf :#{spec.name} ; " \
+                   "sh:property [ sh:path :#{spec.name} ; sh:in ( #{terms.join(' ')} ) ] ] ."
+        end
         targets.each do |concept, rules|
           shape = ["a sh:NodeShape"]
           if snapshot

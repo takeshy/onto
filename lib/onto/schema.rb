@@ -2,12 +2,13 @@
 
 module Onto
   module SchemaMethods
-    attr_reader :prefix, :concepts, :disjoint_pairs, :properties, :inverses
+    attr_reader :prefix, :concepts, :disjoint_pairs, :properties, :inverses, :vocabularies
 
     def init_schema(prefix)
       @prefix = String.new(prefix).freeze
       @concepts, @properties, @ancestors_cache = {}, {}, {}
       @disjoint_pairs = Set.new
+      @vocabularies = {}
     end
 
     def title(value = nil)
@@ -25,11 +26,17 @@ module Onto
     def lookup(text, lang: nil)
       tag = Annotation.language(lang)
       @concepts.values.filter_map do |meta|
-        match = meta.annotations.any? do |entry|
-          entry.kind != :definition && entry.text == text && (tag.nil? || entry.lang == tag)
-        end
-        meta.mod if match
+        meta.mod if meta.matches_label?(text, tag)
       end.freeze
+    end
+
+    def vocabulary(name, &block)
+      return @vocabularies.fetch(name) { raise ArgumentError, "未定義の語彙 :#{name}" } unless block
+      raise ArgumentError, "語彙の重複: #{name}" if @vocabularies.key?(name)
+
+      vocab = Vocabulary.new(@prefix, name)
+      vocab.instance_eval(&block)
+      @vocabularies[name] = vocab
     end
 
     def concept(name, &block)
@@ -57,7 +64,7 @@ module Onto
         Axioms::MinCardinality.new(prop, minimum)
       end
       mod.define_singleton_method(:property) do |prop, type: :object, multiple: nil, **options|
-        spec = Property.new(prop, type, multiple, **options)
+        spec = Property.new(prop, type, multiple, **options, schema: schema)
         old = schema.properties[prop]
         if old && old.signature != spec.signature
           raise ArgumentError, "プロパティ :#{prop} の宣言が一致しません"
@@ -66,6 +73,8 @@ module Onto
         meta.properties << prop
         define_method(prop) do
           raw = @snapshot.property_value(@id, prop)
+          next raw if spec.vocabulary
+
           if raw.is_a?(Array)
             raw.map { |v| @snapshot.resolve(v) }.freeze
           else
@@ -95,9 +104,13 @@ module Onto
     end
 
     def finalize!
+      @vocabularies.each_value { |vocab| vocab.link!(self) }
+      @vocabularies.each_value(&:finalize!)
+      @vocabularies.freeze
       wire_inverses!
       @concepts.each_key { |name| wire_inheritance!(name, Set.new) }
       @properties.each_value do |spec|
+        vocabulary(spec.vocabulary) if spec.vocabulary
         ancestors_of(spec.domain) if spec.domain
         ancestors_of(spec.range) if spec.range
       end

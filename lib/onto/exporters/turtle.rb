@@ -6,6 +6,8 @@ module Onto
   module Exporters
     module Turtle
       SKOS_PROPERTIES = { pref_label: "prefLabel", alt_label: "altLabel", definition: "definition" }.freeze
+      SKOS_LINKS = { broader: "broader", narrower: "narrower", related: "related",
+                     exact_match: "exactMatch", close_match: "closeMatch" }.freeze
 
       module_function
 
@@ -16,10 +18,12 @@ module Onto
           "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .",
           "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> ."
         ]
-        if schema.concepts.each_value.any? { |meta| !meta.annotations.empty? }
+        if !schema.vocabularies.empty? || schema.concepts.each_value.any? { |meta| !meta.annotations.empty? }
           lines << "@prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
         end
-        lines << "@prefix dcterms: <http://purl.org/dc/terms/> ." if schema.title
+        if schema.title || schema.vocabularies.values.any?(&:title)
+          lines << "@prefix dcterms: <http://purl.org/dc/terms/> ."
+        end
         lines << ""
         lines << ": a owl:Ontology ." if schema.title || schema.version
         lines << ": dcterms:title #{JSON.generate(schema.title)} ." if schema.title
@@ -36,14 +40,37 @@ module Onto
         end
         schema.concepts.each_value do |meta|
           lines.concat(meta.to_turtle)
-          meta.annotations.each do |entry|
-            literal = JSON.generate(entry.text)
-            literal << "@#{entry.lang}" if entry.lang
-            lines << ":#{meta.name} skos:#{SKOS_PROPERTIES.fetch(entry.kind)} #{literal} ."
-          end
+          lines.concat(annotations(":#{meta.name}", meta))
         end
+        schema.vocabularies.each_value { |vocab| lines.concat(vocabulary(schema, vocab)) }
         schema.disjoint_pairs.each { |a, b| lines << ":#{a} owl:disjointWith :#{b} ." }
         lines.join("\n")
+      end
+
+      def annotations(subject, meta)
+        meta.annotations.map do |entry|
+          literal = JSON.generate(entry.text)
+          literal << "@#{entry.lang}" if entry.lang
+          "#{subject} skos:#{SKOS_PROPERTIES.fetch(entry.kind)} #{literal} ."
+        end
+      end
+
+      def vocabulary(schema, vocab)
+        lines = ["<#{vocab.iri}> a skos:ConceptScheme ."]
+        lines << "<#{vocab.iri}> dcterms:title #{JSON.generate(vocab.title)} ." if vocab.title
+        vocab.terms.each_value do |term|
+          subject = "<#{term.iri}>"
+          lines << "#{subject} a skos:Concept ."
+          lines << "#{subject} skos:inScheme <#{vocab.iri}> ."
+          lines << "#{subject} skos:notation #{JSON.generate(term.code)} ." if term.code
+          lines << "#{subject} owl:deprecated true ." if term.deprecated?
+          lines.concat(annotations(subject, term))
+          term.links.each do |kind, scheme, name|
+            other = schema.vocabulary(scheme)[name]
+            lines << "#{subject} skos:#{SKOS_LINKS.fetch(kind)} <#{other.iri}> ."
+          end
+        end
+        lines
       end
 
       def individuals(snapshot)
@@ -54,7 +81,13 @@ module Onto
           rec.props.each do |prop, raw|
             spec = snapshot.schema.properties.fetch(prop)
             Array(raw).each do |v|
-              value = spec.object? ? ":#{v}" : JSON.generate(v)
+              value = if spec.vocabulary
+                        "<#{snapshot.schema.vocabulary(spec.vocabulary)[v].iri}>"
+                      elsif spec.object?
+                        ":#{v}"
+                      else
+                        JSON.generate(v)
+                      end
               lines << ":#{id} :#{prop} #{value} ."
             end
           end
