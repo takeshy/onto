@@ -8,12 +8,13 @@ module Onto
     attr_reader :schema, :records, :types_map, :different_pairs
 
     def initialize(schema, records, types_map, different_pairs = Set.new.freeze, relations: nil, exclusions: {}.freeze,
-                   identity: Identity.new, count_differences: {}.freeze)
+                   identity: Identity.new, count_differences: {}.freeze, unions: {}.freeze)
       @schema, @records, @types_map = schema, records, types_map
       @identity = identity
       @different_pairs = different_pairs
       @count_differences = count_differences
       @exclusions = exclusions
+      @unions = unions
       @relations = relations || Relations.new(schema, records, identity: identity)
       @universal_rules = {}
       schema.concepts.each do |type, meta|
@@ -85,8 +86,8 @@ module Onto
           # 型が不明な値は上限に残す。対象外だと証明できる値だけを引く。
           known = registered_alias(values.first) if qualifier
           facts << identity_evidence(values.first, known) if known && known != values.first
-          if known && disjoint_from?(known, qualifier)
-            facts << exclusion_evidence(known, qualifier)
+          if known && (exclusion = Axioms::Filler.exclusion(self, known, qualifier))
+            facts << exclusion
           else
             possible << (known || values.first)
           end
@@ -167,6 +168,17 @@ module Onto
       end
     end
 
+    def each_union(id, except: nil)
+      @unions[id]&.each_value { |rule, proof| yield rule, proof }
+      @types_map.fetch(id).each do |type|
+        next if type == except
+
+        @schema.concepts.fetch(type).requirements.each do |rule|
+          yield rule, evidence(id, type) if rule.is_a?(Axioms::UnionOf)
+        end
+      end
+    end
+
     def disjoint_from?(id, concept)
       ancestors = @schema.ancestors_of(concept)
       !disjoint_pair(@types_map.fetch(id), ancestors).nil? || !excluded_type(id, ancestors).nil?
@@ -190,7 +202,7 @@ module Onto
     private
 
     def covers_type?(general, specific)
-      !general || (specific && @schema.ancestors_of(specific).include?(general))
+      Axioms::Filler.covers?(@schema, general, specific)
     end
 
     def excluded_type(id, types)

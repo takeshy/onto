@@ -4,7 +4,7 @@ module Onto
   # 各前提はその時点ですでに成立した証拠を参照する。
   Evidence = Data.define(:kind, :subject, :predicate, :object, :premises) do
     def self.cardinality(kind, id, prop, count, qualifier, premises)
-      object = qualifier ? { count: count, is_a: qualifier }.freeze : count
+      object = qualifier ? { count: count, is_a: Axioms::Filler.key(qualifier) }.freeze : count
       new(kind, id, prop, object, premises)
     end
 
@@ -74,6 +74,10 @@ module Onto
         "プロパティ連鎖（#{path}）により :#{subject} の :#{predicate} に :#{object} が含まれます。"
       when :disjoint then ":#{subject} と :#{object} は排他的です。"
       when :union_of then ":#{subject} は #{object.map(&:inspect).join(' または ')} に属します。"
+      when :universal_union then "全称制約により :#{subject} は #{object.map(&:inspect).join(' または ')} に属します。"
+      when :required_union then "存在条件を満たせる個体は :#{subject} だけなので #{object.map(&:inspect).join(' または ')} に属します。"
+      when :required_exclusion then "存在条件を満たせる個体は :#{subject} だけなので :#{object} に属しません。"
+      when :not_union then ":#{subject} は #{object.map(&:inspect).join('、')} のどれにも属しません。"
       when :union_member then "和集合の候補が一つに絞られたため :#{subject} は :#{object} に属します。"
       when :union_ancestor then "和集合の残る候補に共通するため :#{subject} は :#{object} に属します。"
       when :union_excluded then "反例: 和集合の全候補が除外されたため :#{subject} は :#{object} に属しません。"
@@ -90,7 +94,7 @@ module Onto
       when :universal_conflict
         ":#{subject} の :#{predicate} に :#{object} は含められません。"
       when :required_type_conflict
-        ":#{subject} の :#{predicate} に含められるのは :#{object} の個体だけです。"
+        ":#{subject} の :#{predicate} に含められるのは #{Axioms::Filler.describe(object)} の個体だけです。"
       when :different
         reason = if premises.empty?
                    "明示"
@@ -102,9 +106,9 @@ module Onto
                    "型の排他性"
                  end
         ":#{subject} と :#{object} は別個体です（#{reason}）。"
-      when :some_values_from then ":#{subject} の :#{predicate} に :#{object} が存在します。"
+      when :some_values_from then ":#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が存在します。"
       when :all_values_from_not then ":#{subject} の :#{predicate} の全要素が :#{object} と排他的です。"
-      when :all_values_from then ":#{subject} の :#{predicate} の全要素が :#{object} に属します。"
+      when :all_values_from then ":#{subject} の :#{predicate} の全要素が #{Axioms::Filler.describe(object)} に属します。"
       when :qualified_value then ":#{subject} の :#{predicate} のうち :#{object} は :#{premises.last.object} に属します。"
       when :required_member then "必要数と候補数が一致するため :#{subject} は :#{object} に属します。"
       when :common_type then "同一個体の候補すべてが :#{object} に属するため :#{subject} も :#{object} に属します。"
@@ -122,6 +126,8 @@ module Onto
       when :same_as then ":#{subject} と :#{object} は同一個体です。"
       when :asserted_identity then ":#{subject} と :#{object} の同一性が明示されています。"
       when :same_type then "同一性により :#{subject} は :#{object} に属します。"
+      when :same_exclusion then "同一性により :#{subject} は :#{object} に属しません。"
+      when :same_union then "同一性により :#{subject} は #{object.map(&:inspect).join(' または ')} に属します。"
       when :same_value then "同一性により :#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
       when :different_alias then "同一性により :#{subject} と :#{object} は別個体です。"
       when :axiom then ":#{subject} は #{object} の条件を満たします。"
@@ -136,7 +142,7 @@ module Onto
 
     def counted_values
       scope = ":#{subject} の :#{predicate}"
-      object.is_a?(Hash) ? "#{scope} のうち :#{object.fetch(:is_a)} に属する値" : "#{scope} "
+      object.is_a?(Hash) ? "#{scope} のうち #{Axioms::Filler.describe(object.fetch(:is_a))} に属する値" : "#{scope} "
     end
 
     # 同じ導出を複数の条件で共有する場合も一度だけ展開する。

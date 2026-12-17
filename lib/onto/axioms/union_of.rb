@@ -52,17 +52,11 @@ module Onto
         return [ctx.evidence(id, member)] if member
 
         # より狭い和集合への所属だけで、どの枝かを決めずに証明できる。
-        ctx.types_map.fetch(id).each do |type|
-          next if type == except
+        ctx.each_union(id, except: except) do |rule, proof|
+          outside = rule.names.reject { |name| Filler.covers?(ctx.schema, self, name) }
+          next if outside.size == rule.names.size || !outside.all? { |name| ctx.disjoint_from?(id, name) }
 
-          ctx.schema.concepts.fetch(type).requirements.each do |rule|
-            next unless rule.is_a?(UnionOf)
-
-            outside = rule.names.reject { |name| @names.any? { |t| ctx.schema.ancestors_of(name).include?(t) } }
-            next if outside.size == rule.names.size || !outside.all? { |name| ctx.disjoint_from?(id, name) }
-
-            return [ctx.evidence(id, type), *outside.map { |name| ctx.exclusion_evidence(id, name) }]
-          end
+          return [proof, *outside.map { |name| ctx.exclusion_evidence(id, name) }]
         end
         nil
       end
@@ -74,7 +68,7 @@ module Onto
         Evidence.new(:union_excluded, id, :not_a, owner, facts)
       end
 
-      def require_true(ctx, id, membership)
+      public def require_true(ctx, id, membership)
         return if @names.any? { |name| ctx.instance_of?(id, name) }
 
         excluded, possible = @names.partition { |name| ctx.disjoint_from?(id, name) }

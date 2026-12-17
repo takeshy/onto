@@ -76,6 +76,7 @@ module Onto
       mod.define_singleton_method(:complement_of) { |name| Axioms::ComplementOf.new(name) }
       mod.define_singleton_method(:all_values_from) do |prop, **options|
         case options
+        in { is_a: Axioms::ComplementOf => expr, **nil } then Axioms::AllValuesFromNot.new(prop, expr.name)
         in { is_a: type, **nil } then Axioms::AllValuesFrom.new(prop, type)
         in { not_a: type, **nil } then Axioms::AllValuesFromNot.new(prop, type)
         else raise ArgumentError, "all_values_from には is_a: または not_a: の一方を指定してください"

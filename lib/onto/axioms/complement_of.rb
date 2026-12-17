@@ -3,6 +3,8 @@
 module Onto
   module Axioms
     class ComplementOf < ClassExpression
+      attr_reader :name
+
       def initialize(name)
         @name = Onto.name!(name)
         freeze

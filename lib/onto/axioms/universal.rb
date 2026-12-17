@@ -7,13 +7,13 @@ module Onto
 
       def initialize(prop, target)
         @prop = Onto.name!(prop)
-        @target = Onto.name!(target)
+        @target = is_a?(AllValuesFrom) && target.is_a?(UnionOf) ? target : Onto.name!(target)
         freeze
       end
 
       def validate!(schema)
         schema.object_property!(@prop)
-        schema.ancestors_of(@target)
+        Filler.validate!(schema, @target)
       end
 
       def type_dependencies
@@ -22,9 +22,17 @@ module Onto
 
       def excludes?(schema, concept)
         if is_a?(AllValuesFromNot)
-          schema.ancestors_of(concept).include?(@target)
+          Filler.covers?(schema, @target, concept)
         else
-          schema.concepts_disjoint?(concept, @target)
+          Filler.disjoint?(schema, concept, @target)
+        end
+      end
+
+      def implies?(schema, concept)
+        if is_a?(AllValuesFromNot)
+          concept.is_a?(ComplementOf) && schema.ancestors_of(concept.name).include?(@target)
+        else
+          Filler.covers?(schema, concept, @target)
         end
       end
 
@@ -39,7 +47,7 @@ module Onto
       end
 
       def schema_key
-        [kind, @prop, @target].freeze
+        [kind, @prop, Filler.key(@target)].freeze
       end
 
       def satisfied?(ctx, id)
@@ -61,7 +69,7 @@ module Onto
 
           premises << ctx.value_evidence(id, @prop, value, [value_proof(ctx, value)])
         end
-        Evidence.new(kind, id, @prop, @target, premises)
+        Evidence.new(kind, id, @prop, Filler.key(@target), premises)
       end
 
       def to_turtle_expr
@@ -70,7 +78,9 @@ module Onto
 
       def to_mermaid_lines(ctx, id, target)
         lines = Array(ctx.property_value(id, @prop)).map do |v|
-          %Q(  i_#{id} -->|":#{@prop}"| i_#{v}["#{v}"])
+          label = ":#{@prop}"
+          label += " (#{Filler.describe(@target.schema_key)})" if @target.is_a?(UnionOf)
+          %Q(  i_#{id} -->|"#{label}"| i_#{v}["#{v}"])
         end
         each_failure(ctx, id) do |source, message|
           lines << %Q(  i_#{source} -.->|"#{message}"| c_#{target})
@@ -83,7 +93,7 @@ module Onto
         return unless value
 
         facts = [ctx.evidence(owner, type), ctx.relation_evidence(other, @prop, value), counterexample_proof(ctx, value)]
-        Evidence.new(conflict_kind, owner, @prop, @target, facts)
+        Evidence.new(conflict_kind, owner, @prop, Filler.key(@target), facts)
       end
 
       private
