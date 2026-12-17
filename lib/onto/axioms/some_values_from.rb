@@ -79,9 +79,6 @@ module Onto
 
         limit = ctx.required_upper_bound(id, @prop, 0, qualifier: @required)
         return ["反例: #{limit.label}"] if limit
-        if @required.is_a?(UnionOf) && @required.names.all? { |name| ctx.required_upper_bound(id, @prop, 0, qualifier: name) }
-          return ["反例: :#{@prop} で #{description} の全候補が禁止されています。"]
-        end
 
         ctx.closed_lists(id, @prop).filter_map do |prop, candidates|
           if candidates.empty?
@@ -121,38 +118,7 @@ module Onto
       def description = Filler.describe(Filler.key(@required))
 
       def guaranteed_by(ctx, id, except = nil)
-        direct = ctx.minimum_source(id, @prop, 1, @required, except: except)
-        return [ctx.evidence(id, direct)] if direct
-
-        # 参照先の ID が不明でも、存在と全称条件を別々の型が保証できる。
-        exists = ctx.minimum_source(id, @prop, 1, nil, except: except)
-        return unless exists
-
-        supers = ctx.schema.super_properties_of(@prop)
-        all = ctx.requirement_source(id, except: except) do |rule|
-          rule.is_a?(Universal) && supers.include?(rule.prop) && rule.implies?(ctx.schema, @required)
-        end
-        return [exists, all].uniq.map { |type| ctx.evidence(id, type) } if all
-
-        narrowed_union(ctx, id, except)
-      end
-
-      def narrowed_union(ctx, id, except)
-        ctx.types_map.fetch(id).each do |type|
-          next if type == except
-
-          ctx.schema.concepts.fetch(type).requirements.each do |rule|
-            next unless rule.is_a?(SomeValuesFrom) && rule.required.is_a?(UnionOf)
-            next unless ctx.schema.super_properties_of(rule.prop).include?(@prop)
-
-            outside = rule.required.names.reject { |name| Filler.covers?(ctx.schema, @required, name) }
-            next if outside.size == rule.required.names.size
-
-            limits = outside.map { |name| ctx.required_upper_bound(id, rule.prop, 0, qualifier: name, except: except) }
-            return [ctx.evidence(id, type), *limits] if limits.all?
-          end
-        end
-        nil
+        ctx.minimum_evidence(id, @prop, 1, @required, except: except)
       end
 
       def values(ctx, id)

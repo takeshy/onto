@@ -24,7 +24,7 @@ module Onto
         lines = ["graph LR", %Q(  i_#{id}["#{id}"]), %Q(  c_#{name}(["#{name}"]))]
         if kind.nil? && (exclusion = snapshot.exclusion_proof(id, name))
           lines << %Q(  i_#{id} -.->|"#{escape(exclusion.label)}"| c_#{name})
-        elsif %i[union_member union_ancestor double_negation].include?(kind)
+        elsif %i[union_member union_ancestor double_negation limit_member].include?(kind)
           proof = snapshot.evidence(id, name)
           [proof, *proof.premises].each do |fact|
             lines << %Q(  i_#{id} -.->|"#{escape(fact.label)}"| c_#{name})

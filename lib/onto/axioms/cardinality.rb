@@ -8,20 +8,20 @@ module Onto
 
       def validate!(schema)
         schema.object_property!(@prop)
-        schema.ancestors_of(@qualifier) if @qualifier
+        Filler.validate!(schema, @qualifier) if @qualifier
       end
 
       def type_dependencies = [@prop]
 
       def schema_key
         key = [kind, @prop, count]
-        key << @qualifier if @qualifier
+        key << Filler.key(@qualifier) if @qualifier
         key.freeze
       end
 
       def to_turtle_expr
         predicate = @qualifier ? qualified_predicate : plain_predicate
-        filler = @qualifier ? " ; owl:onClass :#{@qualifier}" : ""
+        filler = @qualifier ? " ; owl:onClass #{Filler.turtle(@qualifier)}" : ""
         %Q([ a owl:Restriction ; owl:onProperty :#{@prop} ; owl:#{predicate} "#{count}"^^xsd:nonNegativeInteger#{filler} ])
       end
 
@@ -29,26 +29,28 @@ module Onto
         values = Array(ctx.property_value(id, @prop)).uniq
         return values unless @qualifier
 
-        values.select { |v| ctx.records.key?(v) && ctx.instance_of?(v, @qualifier) }
+        values.select { |v| ctx.records.key?(v) && Filler.matches?(ctx, v, @qualifier) }
       end
 
       def matching_evidence(ctx, id, value)
         edge = ctx.value_evidence(id, @prop, value)
         return edge unless @qualifier
 
-        Evidence.new(:qualified_value, id, @prop, value, [edge, ctx.evidence(value, @qualifier)])
+        Evidence.new(:qualified_value, id, @prop, value, [edge, Filler.proof(ctx, value, @qualifier)])
       end
 
       private
 
       def initialize_scope(prop, **options)
         @prop = Onto.name!(prop)
-        @qualifier = Onto.name!(options[:is_a]) if options.key?(:is_a)
+        @qualifier = Filler.normalize(options[:is_a]) if options.key?(:is_a)
         raise ArgumentError, "個数制約の型は is_a: で指定してください" unless (options.keys - [:is_a]).empty?
       end
 
+      def qualifier_label = Filler.describe(Filler.key(@qualifier))
+
       def description
-        @qualifier ? ":#{@prop} のうち :#{@qualifier} に属する値" : ":#{@prop}"
+        @qualifier ? ":#{@prop} のうち #{qualifier_label} に属する値" : ":#{@prop}"
       end
 
       def unknown_types(ctx, id)
@@ -56,9 +58,9 @@ module Onto
 
         Array(ctx.property_value(id, @prop)).uniq.filter_map do |value|
           known = ctx.registered_alias(value)
-          next if known && (ctx.instance_of?(known, @qualifier) || ctx.disjoint_from?(known, @qualifier))
+          next if known && (Filler.matches?(ctx, known, @qualifier) || Filler.exclusion(ctx, known, @qualifier))
 
-          ":#{value} が :#{@qualifier} に属するかは未確定です。"
+          ":#{value} が #{qualifier_label} に属するかは未確定です。"
         end
       end
 

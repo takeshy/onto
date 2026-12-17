@@ -159,13 +159,15 @@ module Onto
               case proof.kind
               when :required_union
                 next unless add_union(rule.required, proof)
-              when :excluded, :required_exclusion
+              when :count_union
+                next unless add_union(rule.qualifier, proof)
+              when :limit_exclusion, :count_exclusion, :required_exclusion
                 next if @exclusions[value]&.key?(target)
 
                 (@exclusions[value] ||= {})[target] = proof
               when :same_as
                 next unless @identity.connect(value, target, proof.premises)
-              when :required_member, :common_type
+              when :required_member, :limit_member, :common_type
                 next if @types_map.fetch(value).include?(target)
 
                 @proofs[value][target] = proof

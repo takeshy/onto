@@ -109,7 +109,17 @@ module Onto
       when :some_values_from then ":#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が存在します。"
       when :all_values_from_not then ":#{subject} の :#{predicate} の全要素が :#{object} と排他的です。"
       when :all_values_from then ":#{subject} の :#{predicate} の全要素が #{Axioms::Filler.describe(object)} に属します。"
-      when :qualified_value then ":#{subject} の :#{predicate} のうち :#{object} は :#{premises.last.object} に属します。"
+      when :qualified_value
+        fact = premises.last
+        key = case fact.kind
+              when :union_of, :complement_of then [fact.kind, fact.object]
+              else fact.object
+              end
+        ":#{subject} の :#{predicate} のうち :#{object} は #{Axioms::Filler.describe(key)} に属します。"
+      when :count_union then "必要数と候補数が一致するため :#{subject} は #{object.map(&:inspect).join(' または ')} に属します。"
+      when :count_exclusion then "必要数と候補数が一致するため :#{subject} は :#{object} に属しません。"
+      when :limit_exclusion then "個数の上限に達したため :#{subject} は :#{object} に属しません。"
+      when :limit_member then "補集合の個数が上限に達したため :#{subject} は :#{object} に属します。"
       when :required_member then "必要数と候補数が一致するため :#{subject} は :#{object} に属します。"
       when :common_type then "同一個体の候補すべてが :#{object} に属するため :#{subject} も :#{object} に属します。"
       when :count_difference then "必要数と候補数が一致するため :#{subject} と :#{object} は別個体です。"
@@ -119,6 +129,7 @@ module Onto
         "#{counted_values}には異なる値が #{number} 個以上あります。"
       when :max_cardinality then "#{counted_values}は #{number} 個以下です。"
       when :exact_cardinality then "#{counted_values}はちょうど #{number} 個です。"
+      when :union_upper_bound then "各候補の上限の合計から、#{counted_values}は最大 #{number} 個です。"
       when :upper_bound
         source = premises.first.kind == :closed ? "閉鎖" : ":#{premises.first.object} の制約"
         "#{source}により #{counted_values}は最大 #{number} 個です。"

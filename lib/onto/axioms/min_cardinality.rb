@@ -24,7 +24,7 @@ module Onto
       end
 
       def evidence(ctx, id)
-        witness_evidence(ctx, id, matching_values(ctx, id)) || proof_for(id, [ctx.evidence(id, guaranteed_by(ctx, id))])
+        witness_evidence(ctx, id, matching_values(ctx, id)) || proof_for(id, guaranteed_by(ctx, id))
       end
 
       # 上限に達したときの非所属の証明にも、同じ相異性検査を使う。
@@ -58,9 +58,14 @@ module Onto
 
           reasons = [proof_for(id, [membership]), limit]
           candidates.each do |value|
-            next unless ctx.records.key?(value) && !ctx.instance_of?(value, @qualifier)
+            next unless ctx.records.key?(value)
+            next if Filler.matches?(ctx, value, @qualifier)
 
-            yield Evidence.new(:required_member, value, :type, @qualifier, reasons)
+            case @qualifier
+            when UnionOf then yield Evidence.new(:count_union, value, :union, @qualifier.names, reasons)
+            when ComplementOf then yield Evidence.new(:count_exclusion, value, :not_a, @qualifier.name, reasons)
+            else yield Evidence.new(:required_member, value, :type, @qualifier, reasons)
+            end
           end
           candidates.combination(2) do |a, b|
             next if ctx.different?(a, b)
@@ -89,8 +94,14 @@ module Onto
           proof.values.combination(2) do |left, right|
             lines << %Q(  i_#{left} ---|"別個体"| i_#{right})
           end
-        elsif (source = guaranteed_by(ctx, id, target))
-          lines << %Q(  i_#{id} -->|"#{description} が #{@minimum} 個以上"| c_#{source}["#{source}"])
+        elsif (facts = guaranteed_by(ctx, id, target))
+          facts.each do |fact|
+            if fact.kind == :upper_bound
+              lines << %Q(  i_#{id} -.->|"#{Exporters::Mermaid.escape(fact.label)}"| c_#{target})
+            else
+              lines << %Q(  i_#{id} -->|"#{description} が #{@minimum} 個以上"| c_#{fact.object}["#{fact.object}"])
+            end
+          end
         else
           failure(ctx, id).each do |message|
             lines << %Q(  i_#{id} -.->|"#{message}"| c_#{target})
@@ -107,7 +118,7 @@ module Onto
       def qualified_predicate = "minQualifiedCardinality"
 
       def guaranteed_by(ctx, id, except = nil)
-        ctx.minimum_source(id, @prop, @minimum, @qualifier, except: except)
+        ctx.minimum_evidence(id, @prop, @minimum, @qualifier, except: except)
       end
 
       def failure(ctx, id)

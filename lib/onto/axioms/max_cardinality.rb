@@ -39,7 +39,7 @@ module Onto
 
         (Array(ctx.property_value(id, @prop)) - known).uniq.each do |value|
           next unless ctx.records.key?(value)
-          next if ctx.disjoint_from?(value, @qualifier)
+          next if Filler.exclusion(ctx, value, @qualifier)
 
           distinct = known.select { |other| ctx.different?(value, other) }
           full = @full.witness_evidence(ctx, id, distinct)
@@ -47,7 +47,17 @@ module Onto
 
           reasons = [proof_for(id, [membership]), ctx.value_evidence(id, @prop, value), full]
           distinct.each { |other| reasons << ctx.difference_evidence(value, other) }
-          yield Evidence.new(:excluded, value, :not_a, @qualifier, reasons)
+          # 和集合の外ならすべての枝の外、補集合の外なら元の型に属する。
+          case @qualifier
+          when UnionOf
+            @qualifier.names.each do |name|
+              yield Evidence.new(:limit_exclusion, value, :not_a, name, reasons) unless ctx.disjoint_from?(value, name)
+            end
+          when ComplementOf
+            yield Evidence.new(:limit_member, value, :type, @qualifier.name, reasons)
+          else
+            yield Evidence.new(:limit_exclusion, value, :not_a, @qualifier, reasons)
+          end
         end
       end
 
@@ -74,7 +84,7 @@ module Onto
       def to_mermaid_lines(ctx, id, target)
         if (bound = limit(ctx, id, except: target))
           label = @qualifier ? "#{description}は #{@maximum} 個以下。#{bound.label}" : bound.label
-          node = ["bound", id, @prop, @maximum, @qualifier].compact.join("_")
+          node = ["bound", id, @prop, @maximum, @qualifier && Filler.key(@qualifier)].compact.join("_")
           [%Q(  i_#{id} --> #{node}["#{label}"])]
         else
           explain_failure(ctx, id).map { |msg| %Q(  i_#{id} -.->|"#{msg}"| c_#{target}) }

@@ -100,40 +100,55 @@ module Onto
 
     # 上位のプロパティ・型に対する上限は、その部分集合にも適用できる。
     def required_upper_bound(id, prop, threshold, qualifier: nil, except: nil)
-      supers = @schema.super_properties_of(prop)
+      direct = tightest_bound(id, prop, threshold, qualifier, except)
+      return direct if direct || !qualifier.is_a?(Axioms::UnionOf)
+
+      # 枝が重なっていても上限の和は安全な上限になる。下限には使えない。
+      limits = qualifier.names.map { |name| tightest_bound(id, prop, threshold, name, except) }
+      return unless limits.all?
+
+      total = limits.sum { |limit| limit.object.fetch(:count) }
+      return if total > threshold
+
+      Evidence.cardinality(:union_upper_bound, id, prop, total, qualifier, limits)
+    end
+
+    # 存在条件と個数の下限は、参照先の ID が分からない場合も同じ根拠を使う。
+    def minimum_evidence(id, prop, minimum, qualifier, except: nil)
       @types_map.fetch(id).each do |type|
         next if type == except
 
         @schema.concepts.fetch(type).requirements.each do |rule|
           case rule
-          when Axioms::MaxCardinality, Axioms::ExactCardinality
-            next unless rule.maximum <= threshold && supers.include?(rule.prop)
-            next unless covers_type?(rule.qualifier, qualifier)
-
-            return Evidence.cardinality(:upper_bound, id, rule.prop, rule.maximum, rule.qualifier, [evidence(id, type)])
-          when Axioms::Universal
-            next unless qualifier && supers.include?(rule.prop) && rule.excludes?(@schema, qualifier)
-
-            return Evidence.cardinality(:upper_bound, id, rule.prop, 0, qualifier, [evidence(id, type)])
+          when Axioms::MinCardinality, Axioms::ExactCardinality
+            count, scope = rule.minimum, rule.qualifier
+          when Axioms::SomeValuesFrom
+            count, scope = 1, rule.required
+          else
+            next
           end
+          next if count < minimum
+
+          supers = @schema.super_properties_of(rule.prop)
+          next unless supers.include?(prop)
+          return [evidence(id, type)] if covers_type?(qualifier, scope)
+
+          # 全称条件は同じ参照先すべてに効くため、必要数を保ったまま範囲を絞れる。
+          all = requirement_source(id, except: except) do |constraint|
+            constraint.is_a?(Axioms::Universal) && supers.include?(constraint.prop) &&
+              constraint.implies?(@schema, qualifier)
+          end
+          return [type, all].uniq.map { |source| evidence(id, source) } if all
+          next unless scope.is_a?(Axioms::UnionOf)
+
+          outside = scope.names.reject { |name| covers_type?(qualifier, name) }
+          next if outside.size == scope.names.size
+
+          limits = outside.map { |name| required_upper_bound(id, rule.prop, 0, qualifier: name, except: except) }
+          return [evidence(id, type), *limits] if limits.all?
         end
       end
       nil
-    end
-
-    # 下限は逆に、下位プロパティや下位概念の存在を根拠にできる。
-    def minimum_source(id, prop, minimum, qualifier, except: nil)
-      requirement_source(id, except: except) do |rule|
-        case rule
-        when Axioms::MinCardinality, Axioms::ExactCardinality
-          count, type = rule.minimum, rule.qualifier
-        when Axioms::SomeValuesFrom
-          count, type = 1, rule.required
-        else
-          next false
-        end
-        count >= minimum && covers_type?(qualifier, type) && @schema.super_properties_of(rule.prop).include?(prop)
-      end
     end
 
     def inferred_properties(id)
@@ -200,6 +215,32 @@ module Onto
     end
 
     private
+
+    def tightest_bound(id, prop, threshold, qualifier, except)
+      supers = @schema.super_properties_of(prop)
+      best = nil
+      @types_map.fetch(id).each do |type|
+        next if type == except
+
+        @schema.concepts.fetch(type).requirements.each do |rule|
+          case rule
+          when Axioms::MaxCardinality, Axioms::ExactCardinality
+            next unless rule.maximum <= threshold && supers.include?(rule.prop)
+            next unless covers_type?(rule.qualifier, qualifier)
+
+            best = Evidence.cardinality(:upper_bound, id, rule.prop, rule.maximum, rule.qualifier, [evidence(id, type)])
+            return best if rule.maximum.zero?
+
+            threshold = rule.maximum - 1
+          when Axioms::Universal
+            next unless qualifier && supers.include?(rule.prop) && rule.excludes?(@schema, qualifier)
+
+            return Evidence.cardinality(:upper_bound, id, rule.prop, 0, qualifier, [evidence(id, type)])
+          end
+        end
+      end
+      best
+    end
 
     def covers_type?(general, specific)
       Axioms::Filler.covers?(@schema, general, specific)
