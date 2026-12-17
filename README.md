@@ -32,6 +32,7 @@ ruby -Ilib examples/conflicts.rb
 ruby -Ilib examples/conflicts.rb --mermaid > conflict.mmd
 ruby -Ilib examples/picks.rb
 ruby -Ilib examples/trays.rb
+ruby -Ilib examples/members.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -69,7 +70,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.26.0.gem
+gem install ./pkg/onto-0.27.0.gem
 ```
 
 ## 最小例
@@ -530,7 +531,7 @@ end
 | `impact` | 比較する項目の例 |
 | --- | --- |
 | `:storage` | 名前空間・版の変更、概念・プロパティ・語彙・語の削除、値の型や参照語彙の変更、単一値への制限 |
-| `:reasoning` | 親とその順序、公理、排他関係、逆関係、推移性、対称性、`functional`、プロパティ階層と連鎖、domain、range、語の上下関係 |
+| `:reasoning` | 親とその順序、公理、排他関係、逆関係、推移性、対称性、`functional`、`inverse_functional`、`has_key`、プロパティ階層と連鎖、domain、range、語の上下関係 |
 | `:api` | 公開メソッドの追加・削除・引数、プロパティの読み取りメソッド、配列への変換 |
 | `:metadata` | タイトル、ラベル、語彙コード、非推奨・後継語、関連語や他の語彙との対応 |
 
@@ -663,7 +664,7 @@ before[:kyoto].country_badge                     # => "国内"
 - 複数の参照先があり得る場合は `multiple: true` を推奨します。`multiple: false` で推論後に複数の ID があると `ArgumentError` になります。
 - 閉鎖した一覧が空なら、新たな参照は矛盾です。一覧が空でなければ、新しい ID が列挙済みの全候補と別個体だと証明できたときに `Onto::InconsistencyError` になります。ID の違いだけでは別個体とみなしません。候補が一つに確定しているときは、追加の参照先もその候補と同一だと推論します。
 
-Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitiveProperty` で表します。OWL 2 DL では連鎖の定義に正則性が必要です。推移プロパティや連鎖の結論など、非単純なプロパティには個数制約や `functional: true` を指定できません。Onto はこれらの [OWL 2 DL の制約](https://www.w3.org/TR/owl2-syntax/#Global_Restrictions_on_Axioms_in_OWL_2_DL)を検査しません。
+Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitiveProperty` で表します。OWL 2 DL では連鎖の定義に正則性が必要です。推移プロパティや連鎖の結論など、非単純なプロパティには個数制約、`functional: true`、`inverse_functional: true` を指定できません。Onto はこれらの [OWL 2 DL の制約](https://www.w3.org/TR/owl2-syntax/#Global_Restrictions_on_Axioms_in_OWL_2_DL)を検査しません。
 
 ## 推論と編集
 
@@ -1359,6 +1360,40 @@ before.diff(after).removed_identity_pairs # => Set[[:online, :store]]
 - 再推論で同一性の根拠が消えれば、共有されていたメソッドも新しい結果から外れます。保存と Turtle 出力には明示した事実だけを使います。推論込みの SPARQL では別名間の `owl:sameAs` も検索できます。
 - 上限 2 以上で同一性の候補の組み合わせを網羅する推論には対応していません。`same_as?` と `different?` が両方とも偽なら、同一か別個体かは未確定です。
 
+### 店舗と会員番号で同じ会員を見つける
+
+0.27 から、同じ参照先を持つ個体を `inverse_functional: true` で、特定の概念に属してキーを共有する個体を `has_key` で同一と推論できます。[会員照合の例](examples/members.rb) では、まず店舗の登録先から二つの店舗 ID が同じ店舗だと分かります。その店舗で会員番号が一致するため、アプリと店頭の ID も同じ会員だと分かります。
+
+```ruby
+require_relative "examples/members"
+
+world = MembersDemo.new_world
+before = world.reason
+before.same_as?(:east, :west)            # => true
+before.same_as?(:app, :store)            # => true
+before[:store].gold_badge                # => "ゴールド会員"
+puts before.identity_evidence(:app, :store).to_text
+
+world[:store].number = "B"
+after = world.reason
+after.same_as?(:app, :store)             # => false
+after.different?(:app, :store)           # => false
+after[:store].respond_to?(:gold_badge)   # => false
+before[:store].gold_badge                # => "ゴールド会員"
+```
+
+| 宣言 | 同一性を推論できる条件 |
+| --- | --- |
+| `property :registry, inverse_functional: true` | 2 個体が同じ登録先を指す。始点の型は問わない |
+| `concept(:Member) { has_key :shop, :number }` | 両者が `Member` に属し、店舗と会員番号の両方に共通の値がある |
+| `concept(:Member) { has_key :number; has_key :email }` | 両者が `Member` に属し、会員番号かメールアドレスのどちらかに共通の値がある |
+
+[OWL 2 のキーの意味論](https://www.w3.org/TR/owl2-direct-semantics/#Keys) に従い、多値なら各項目で一つずつ共通の値があれば十分です。たとえば店舗がそれぞれ `[:east, :west]` と `[:west]`、番号が `["A"]` と `["A", "B"]` なら、共通の店舗 `:west` と番号 `"A"` を根拠にできます。閉鎖は不要です。値の欠落や不一致だけでは相異性を導きません。キーの値から対象の型への所属を推論することもありません。
+
+- キー照合の対象は登録済みの個体で、推論した型や値、参照先の別名も使えます。項目には個体参照、リテラル、語彙の語を指定できます。語は同じ語彙内の同じ語で照合します。
+- 逆機能性は個体参照専用です。逆関係の上限 1 も証明できます。始点が明示した相異性や排他的な型などから直接別個体と分かる場合、参照先にも 1 段先まで相異性を伝えます。
+- Turtle には `owl:InverseFunctionalProperty` と `owl:hasKey` を出力します。推論による同一性は保存せず、明示した相異性と衝突すれば `reason` が `Onto::InconsistencyError` を送出します。
+
 ### 同一人物の ID を明示して撤回する
 
 0.14 から `world.assert_same!(a, b)` で、二つの ID が同じ個体を指すと宣言できます。[会員の例](examples/accounts.rb)ではオンライン、アプリ、店頭の 3 ID が同一人物を指します。オンライン ID にだけ会員の型を登録すると、店頭で発行したレシートにもポイントが付きます。
@@ -1388,7 +1423,7 @@ after[:receipt].respond_to?(:points)         # => false
 before[:receipt].points                      # => 10
 ```
 
-宣言の順序は問いません。同じ組を何度登録しても 1 件として扱います。撤回は指定した組の宣言だけを取り消します。他の宣言をたどれる場合や `functional` で同一性が導かれる場合は、撤回後も同一です。`assert_different!` や排他的な型と矛盾する場合は `reason` が `Onto::InconsistencyError` を送出します。
+宣言の順序は問いません。同じ組を何度登録しても 1 件として扱います。撤回は指定した組の宣言だけを取り消します。他の宣言をたどれる場合や `functional`、`inverse_functional`、`has_key` で同一性が導かれる場合は、撤回後も同一です。`assert_different!` や排他的な型と矛盾する場合は `reason` が `Onto::InconsistencyError` を送出します。
 
 `asserted_identity_pairs` は直接宣言した組を返し、`snapshot.identity_pairs` は推論も含めた異なる ID の組を返します。上の例で `before.facts_to_turtle` に出力する `owl:sameAs` は 2 件です。オンラインと店頭の組は再推論で復元できます。同じ ID 同士の宣言も保存できます。
 
@@ -1449,15 +1484,15 @@ bundle exec rake build
 
 ### W3C の OWL 2 テスト
 
-`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 60 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 68 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
 
-含意 44 件、非含意 2 件、不整合 12 件、整合性 2 件を検査します。対象は型の継承、積集合・和集合・補集合、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from`、入れ子の存在制約、整数の範囲制約です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+含意 49 件、非含意 3 件、不整合 13 件、整合性 3 件を検査します。対象は型の継承、積集合・和集合・補集合、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1・逆機能性・キーから導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from`、入れ子の存在制約、整数の範囲制約です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意や、複数の商品に共通する材料などの固定例 83 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイの例を各 64 件生成します（合計 1,043 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意や、複数の商品に共通する材料などの固定例 86 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合の例を各 64 件生成します（合計 1,110 件）。`COUNT` はそれぞれの生成件数です。
 
 推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイの各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。これを `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 

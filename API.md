@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.26 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.27 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -14,6 +14,10 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.27 から `property :registry, inverse_functional: true` で同じ対象を参照する個体の同一性を、概念内の `has_key :shop, :number` で各項目の値を共有する所属個体の同一性を推論できます。複数のキー宣言は独立して適用します。どちらもスキーマ差分では `:reasoning` です。既存の保存形式は変わりません。
+- `identity_evidence` から `:inverse_functional` と `:has_key` の根拠をたどれます。`:has_key` の `subject` は概念名、`object` は項目名の配列です。前提には両者の所属と各項目の共通値の証拠が入ります。逆機能性から得た参照先の相異性の根拠は `:inverse_difference` です。
+- 同一性の追加で別名の値も見えるため、`multiple: false` で複数の値が生じると `ArgumentError` になります。既存の明示した相異性との衝突は、適用前にスキーマ差分の `preview` で調べられます。
 
 - 0.26 から `min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` に `some_values_from`、`all_values_from`、3 種の個数制約を指定できます。条件は参照先ごとに検査します。各段階のプロパティは個体参照専用です。内側の条件や経路の変更はスキーマ差分で `:reasoning` になります。
 - 例として `min_cardinality(:cups, 2, is_a: some_values_from(:ingredients, is_a: :Coffee))` の根拠の `object` は `{ count: 2, is_a: [:some_values_from, :ingredients, :Coffee] }` です。`:qualified_value` の前提から参照と内側の証明をたどれます。
