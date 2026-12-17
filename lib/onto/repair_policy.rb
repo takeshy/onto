@@ -4,7 +4,7 @@ module Onto
   class Repairs
     # 信頼度と業務上の損失は候補の優先順位にだけ使い、推論の前提にはしない。
     class Policy
-      attr_reader :profiles
+      attr_reader :profiles, :source_ids, :options
 
       def initialize(world, records, protect_sources: [], prefer_retracting: [], source_weights: {},
                      baseline: nil, validate: nil)
@@ -16,13 +16,18 @@ module Onto
           raise ArgumentError, "出典は配列、重みは非負の整数を値に持つ Hash で指定してください"
         end
         sources = world.sources
-        (protect_sources | prefer_retracting | source_weights.keys).each do |source|
+        @source_ids = (protect_sources | prefer_retracting | source_weights.keys).freeze
+        @source_ids.each do |source|
           raise ArgumentError, "未登録の出典 #{source.inspect}" unless sources.key?(source)
         end
 
-        @protected, @preferred, @weights = protect_sources, prefer_retracting, source_weights
+        @protected = protect_sources.dup.freeze
+        @preferred = prefer_retracting.dup.freeze
+        @weights = source_weights.dup.freeze
         @records, @baseline = records, baseline
         @profiles = Validation.profiles(world.schema, validate)
+        @options = { protect_sources: @protected, prefer_retracting: @preferred, source_weights: @weights,
+                     baseline: @baseline, validate: @profiles }.freeze
       end
 
       def ranked?

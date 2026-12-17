@@ -29,8 +29,14 @@ if $PROGRAM_NAME == __FILE__
                         protect_sources: [:registry], prefer_retracting: [:staff])
   choice = report.candidates.first
   puts choice.explain
-  fixed = report.apply_to(shop, choice, strict_methods: true)
+  # 候補の検討中に別の編集が入った場合は、価格を残して矛盾を修正する。
+  shop[:coffee].price = 650
+  puts "stale repair rejected = #{report.apply_to(shop, choice).stale?}"
+  check = report.recheck(shop, choice)
+  puts check.explain
+  abort "Review another repair" unless check.matched? && check.candidate.violations.empty?
+  fixed = check.apply_to(shop, strict_methods: true)
   abort "Repair failed" unless fixed.committed?
   puts "restored points = #{shop.reason[:order].points}"
-  puts "stale repair rejected = #{report.apply_to(shop, choice).stale?}"
+  puts "retained price = #{shop[:coffee].price}"
 end

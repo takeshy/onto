@@ -101,6 +101,8 @@ module Onto
 
       policy = Policy.new(world, records, **options)
       @profiles = policy.profiles
+      @source_ids = policy.source_ids
+      @options = policy.options.merge(max_changes: max_changes, limit: limit, max_trials: max_trials).freeze
       @trials = 0
       @truncated = false
       @candidates = []
@@ -121,18 +123,19 @@ module Onto
 
     def truncated? = @truncated
 
-    def apply_to(world, candidate, validate: nil, strict_methods: false)
-      unless candidates.any? { |item| item.equal?(candidate) }
-        raise ArgumentError, "この探索結果から修正候補を選んでください"
-      end
-      unless world.is_a?(World) && world.schema.equal?(@input.schema)
-        raise ArgumentError, "同じスキーマの World が必要です"
-      end
+    def recheck(world, candidate)
+      check_selection!(world, candidate)
+      missing = @source_ids - world.sources.keys
+      current = world.repairs(**@options) if missing.empty?
+      Recheck.new(candidate, current, missing)
+    end
 
+    def apply_to(world, candidate, validate: nil, strict_methods: false)
+      check_selection!(world, candidate)
       profiles = @profiles | Validation.profiles(world.schema, validate)
       world.transaction(validate: profiles, strict_methods: strict_methods) do |draft|
         unless draft.same_facts?(@input)
-          error = StaleWorldError.new("修正候補の探索後に World が変更されました。候補を再探索してください")
+          error = StaleWorldError.new("修正候補の探索後に World が変更されました。候補を再確認してください")
           return TransactionResult.new(nil, [].freeze, error)
         end
         candidate.edits.each { |edit| edit.apply(draft) }
@@ -140,6 +143,15 @@ module Onto
     end
 
     private
+
+    def check_selection!(world, candidate)
+      unless candidates.any? { |item| item.equal?(candidate) }
+        raise ArgumentError, "この探索結果から修正候補を選んでください"
+      end
+      unless world.is_a?(World) && world.schema.equal?(@input.schema)
+        raise ArgumentError, "同じスキーマの World が必要です"
+      end
+    end
 
     def conflicts_in(world)
       world.reason

@@ -54,7 +54,7 @@ Dir.mktmpdir("onto-gem-") do |dir|
     ["provenance", nil, "[:menu, :supplier]"],
     ["combinations", nil, "special"],
     ["shop", nil, "valid = true"],
-    ["audit", nil, "stale repair rejected = true"],
+    ["audit", nil, "retained price = 650"],
     ["library", nil, "BookList"],
     ["latte", nil, "house_shot"],
     ["origins", nil, "derived_from"],

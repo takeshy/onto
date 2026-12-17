@@ -74,7 +74,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.46.0.gem
+gem install ./pkg/onto-0.47.0.gem
 ```
 
 ## 商品・顧客・注文の定義を再利用する
@@ -746,8 +746,52 @@ retry_result.committed?          # => false
 ```
 
 - 同じ `report.candidates` の要素を一つ渡します。別の探索結果の候補や異なるスキーマの World を渡すと `ArgumentError` になります。
-- 探索時の入力と適用先を `world.same_facts?(other)` で照合します。不整合な World 同士でも比較でき、個体の登録順、明示型の順序、値の並びと重複、閉鎖、否定、同一性、相異性、出典の登録と引用を確認します。無関係な価格変更でも適用を止めます。`result.stale?` が真なら `error` は `Onto::StaleWorldError` です。最新の World で候補を再探索してください。
+- 探索時の入力と適用先を `world.same_facts?(other)` で照合します。不整合な World 同士でも比較でき、個体の登録順、明示型の順序、値の並びと重複、閉鎖、否定、同一性、相異性、出典の登録と引用を確認します。無関係な価格変更でも適用を止めます。`result.stale?` が真なら `error` は `Onto::StaleWorldError` です。最新の World で候補を再探索するか、次の `recheck` を使います。
 - 候補の撤回操作をまとめて編集用コピーに適用し、再推論してから確定します。探索時の `validate:` は適用時にも有効です。`apply_to` の `validate:` でプロファイルを追加できます。検証や `strict_methods: true` の検査に失敗すると、`transaction` と同じく変更を反映せず `violations` や `method_conflicts` を返します。
+
+### 編集が入った後に同じ修正案を再確認する
+
+0.47 から `report.recheck(world, candidate)` で、以前選んだ修正案が最新のデータでも使えるかを調べられます。[監査の例](examples/audit.rb) では、会員情報の修正案を検討中にコーヒーの価格が変わります。
+
+```ruby
+require_relative "examples/shop"
+
+shop = ShopDemo.world
+shop[:order].pickup = "12:00"
+shop.source(:registry, name: "Registry")
+shop[:aya].assert_type!(:Member, source: :registry)
+shop.assert_not_type!(:aya, :Member)
+report = shop.repairs(protect_sources: [:registry], validate: ShopDemo::Checkout)
+choice = report.candidates.first
+
+shop[:coffee].price = 650
+report.apply_to(shop, choice).stale? # => true
+check = report.recheck(shop, choice)
+check.status                         # => :matched
+check.diff[:coffee].changed_properties # => {price: [500, 650]}
+puts check.explain
+
+if check.matched? && check.candidate.violations.empty?
+  result = check.apply_to(shop, strict_methods: true)
+  result.committed?                  # => true
+  shop.reason[:order].points         # => 10
+  shop[:coffee].price                # => 650
+end
+```
+
+再確認は元の探索条件で `world.repairs` を再実行します。出典の保護・優先順位・重み、基準の Snapshot、検証プロファイル、撤回数・候補数・試行数の上限を引き継ぎます。順位や撤回の列挙順が変わっても、撤回対象の事実がすべて一致する案を探します。再確認だけでは World を編集しません。
+
+| `check.status` | 意味 |
+| --- | --- |
+| `:matched` | 同じ撤回操作の組が見つかった。新しい業務違反があれば `check.candidate.violations` に入る |
+| `:resolved` | 最新の World に不整合がない |
+| `:not_found` | 指定の撤回数と保護条件の範囲で探索を終え、同じ案がなかった |
+| `:truncated` | 候補数または試行数の上限に達し、同じ案を確認できなかった |
+| `:missing_sources` | 探索条件で指定した出典が未登録。対象は `check.missing_sources` に入り、再探索は行わない |
+
+`check.previous` は以前の候補、`check.report` は新しい探索結果です。未登録の出典で探索を中止した場合は `report` が nil になります。`matched?` が真のときだけ新しい `candidate` と、以前と今回の修正後の Snapshot を比べた `diff` が得られます。撤回した事実の出典の変化は `check.explain` でも確認できます。
+
+`check.apply_to(shop)` は一致した候補だけに使えます。不一致の場合は `ArgumentError` になり、別の候補に自動で切り替わることはありません。適用時は業務ルールを再検証し、再確認後に編集が入れば `result.stale?` が真になります。追加の `validate:` や `strict_methods:` は適用のたびに指定してください。
 
 ### 変更案を分岐させる
 
@@ -817,7 +861,7 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.46 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。0.47 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
 | 形式 | 保存する条件 | 読み込み |
 | --- | --- | --- |

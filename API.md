@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.46 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.47 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -8,6 +8,7 @@
 | 差分推論 | `world.reason(previous: snapshot)`、`snapshot.incremental?`、`snapshot.recomputed_ids` |
 | 修正候補 | `world.repairs`、結果の `conflicts`、`candidates`、`truncated?`、`trials` |
 | 修正案の適用 | `report.apply_to(world, candidate, validate: nil, strict_methods: false)`、`world.same_facts?(other)`、`Onto::StaleWorldError` |
+| 修正案の再確認 | `report.recheck(world, candidate)`、`Onto::Repairs::Recheck` の `status`、`matched?`、`previous`、`report`、`candidate`、`diff`、`missing_sources`、`explain`、`apply_to` |
 | 修正の優先順位 | `protect_sources:`、`prefer_retracting:`、`source_weights:`、`baseline:`、`validate:`、候補の `rank`、`sources`、`affected_ids`、`lost_types`、`lost_methods`、`violations` |
 | 入力検証の規則 | `required`、`required_if`、`min_value`、`max_value`、`min_length`、`max_length`、`pattern`、`min_count`、`max_count`、`closed`、`registered`、`current_terms`、`allowed_terms` |
 | 定義の検査 | `schema.unsatisfiable_concepts`、`explain_unsatisfiable`、`Onto.spec`、`Onto::SpecFailure` |
@@ -28,6 +29,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.47 から `report.recheck(world, candidate)` で元の探索条件を使い、同じ撤回操作の組を再確認できます。適用には `check.apply_to(world)` を使います。
 
 - 0.46 から `report.apply_to(world, candidate)` で候補を再検証して確定できます。探索後やトランザクション中に元の明示事実が変わった場合は `result.stale?` が真になり、編集用コピーは反映されません。
 
