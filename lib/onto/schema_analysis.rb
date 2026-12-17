@@ -49,6 +49,9 @@ module Onto
       end
       constraints = rules.select { |rule| Filler.restriction?(rule) || rule.is_a?(Axioms::ClassExpression) }
       constraints.each do |rule|
+        if rule.is_a?(Axioms::IntersectionOf) && rule.incompatibility(@schema)
+          return "必要な積集合の#{Filler.describe(rule.schema_key)}に排他的な条件があります。"
+        end
         if rule.is_a?(Axioms::ClassExpression) && Filler.disjoint?(@schema, name, rule)
           return ":#{name} と必要条件の#{Filler.describe(rule.schema_key)}は排他的です。"
         end

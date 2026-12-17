@@ -13,9 +13,11 @@ class SchemaAnalysisTest < Minitest::Test
         sub_class_of :Dairy
       end
       concept(:Plant) { disjoint_with :Dairy }
+      concept(:Both) { equivalent_to intersection_of(:Plant, :Dairy) }
       concept(:Dairy) { property :items }
     end
-    assert_equal %i[Drink Impossible Order], schema.unsatisfiable_concepts
+    assert_equal %i[Both Drink Impossible Order], schema.unsatisfiable_concepts
+    assert_includes schema.explain_unsatisfiable(:Both), ":Dairy"
     assert_includes schema.explain_unsatisfiable(:Impossible), ":Plant"
     assert_includes schema.explain_unsatisfiable(:Order), ":Drink"
     assert_nil schema.explain_unsatisfiable(:EmptyOK)
