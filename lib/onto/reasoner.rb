@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 module Onto
+  class ProjectionError < ArgumentError; end
+
   # 1 回の推論だけで使う。祖先を含む既知の型集合に、確定した型だけを追加する。
   class Reasoner < Context
     include Consistency
@@ -689,7 +691,7 @@ module Onto
         inferred_properties(id).each_key do |prop|
           next unless @schema.property!(prop).multiple == false && property_value(id, prop).is_a?(Array)
 
-          raise ArgumentError, ":#{id} の :#{prop} の推論結果が複数あります。multiple: true を指定してください"
+          raise ProjectionError, ":#{id} の :#{prop} の推論結果が複数あります。multiple: true を指定してください"
         end
       end
     end

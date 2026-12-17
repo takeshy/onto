@@ -79,6 +79,10 @@ module Onto
       strict_methods ? snapshot.check_method_conflicts! : snapshot
     end
 
+    def repairs(**options)
+      Repairs.new(self, @records, @different_pairs, **options)
+    end
+
     def what_if(&edit)
       raise ArgumentError, "what_if に編集ブロックが必要です" unless edit
 
