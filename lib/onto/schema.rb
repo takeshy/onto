@@ -61,7 +61,7 @@ module Onto
       end
       mod.define_singleton_method(:sub_class_of) do |parent|
         case parent
-        when Axioms::Universal, Axioms::SomeValuesFrom, Axioms::HasValue,
+        when Axioms::Universal, Axioms::SomeValuesFrom, Axioms::HasValue, Axioms::DataValuesFrom,
              Axioms::MinCardinality, Axioms::MaxCardinality, Axioms::ExactCardinality
           meta.restrictions << parent
         else
@@ -81,6 +81,12 @@ module Onto
       end
       mod.define_singleton_method(:some_values_from) do |prop, is_a:|
         Axioms::SomeValuesFrom.new(prop, is_a)
+      end
+      mod.define_singleton_method(:data_some_values_from) do |prop, **options|
+        Axioms::DataValuesFrom.new(:some, prop, **options)
+      end
+      mod.define_singleton_method(:data_all_values_from) do |prop, **options|
+        Axioms::DataValuesFrom.new(:all, prop, **options)
       end
       mod.define_singleton_method(:has_value) do |prop, value, include_narrower: false|
         Axioms::HasValue.new(prop, value, include_narrower: include_narrower)

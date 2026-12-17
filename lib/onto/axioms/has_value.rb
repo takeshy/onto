@@ -60,6 +60,12 @@ module Onto
       end
 
       def contradictions(ctx, id)
+        if %i[integer string].include?(@match.property.type)
+          source = ctx.requirement_source(id) do |rule|
+            rule.is_a?(DataValuesFrom) && !rule.some? && rule.prop == @prop && !rule.range.include?(@value)
+          end
+          return ["反例: :#{source} の全称制約により :#{@prop} に #{@value.inspect} を含められません。"] if source
+        end
         return [] unless @match.property.object?
 
         limit = ctx.required_upper_bound(id, @prop, 0)

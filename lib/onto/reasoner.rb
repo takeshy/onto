@@ -23,10 +23,15 @@ module Onto
     def run
       share_types
       value_rules = {}
+      data_domains = {}
       single_rules = {}
       qualified_counts = {}
       @schema.concepts.each do |type, meta|
         rules = meta.requirements.grep(Axioms::HasValue)
+        data = meta.requirements.grep(Axioms::DataValuesFrom).select(&:some?)
+        rules.concat(data)
+        with_domain = data.select { |rule| @schema.property!(rule.prop).domain }
+        data_domains[type] = with_domain unless with_domain.empty?
         value_rules[type] = rules unless rules.empty?
         counts = meta.requirements.grep(Axioms::Cardinality)
         singles = counts.select { |rule| rule.respond_to?(:maximum) && rule.maximum == 1 }
@@ -42,12 +47,13 @@ module Onto
         infer_property_types
         propagate_universals(@records.each_key)
         classify
+        domain_added = infer_data_domains(data_domains)
         counted = propagate_counts(qualified_counts)
         merged = infer_identity(single_rules)
         shared = share_types
         additions = value_rules.empty? ? [] : required_values(value_rules)
         refresh = merged || counted || !additions.empty?
-        break unless refresh || shared
+        break unless refresh || shared || domain_added
 
         required.concat(additions)
       end
@@ -74,6 +80,25 @@ module Onto
     end
 
     private
+
+    # 価格そのものが不明でも、価格の存在が保証されれば domain は確定する。
+    def infer_data_domains(rules)
+      return false if rules.empty?
+
+      changed = false
+      @types_map.each do |id, types|
+        types.to_a.each do |type|
+          rules[type]&.each do |rule|
+            domain = @schema.property!(rule.prop).domain
+            next if types.include?(domain)
+
+            add_property_type(id, domain, :domain, rule.prop, rule.requirement(evidence(id, type)))
+            changed = true
+          end
+        end
+      end
+      changed
+    end
 
     def propagate_counts(counts)
       return false if counts.empty?
