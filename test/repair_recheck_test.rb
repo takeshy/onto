@@ -20,7 +20,9 @@ class RepairRecheckTest < CafeTest
 
   def test_price_edit_is_preserved_and_previous_result_stays_stale
     @shop[:coffee].price = 650
-    assert @report.apply_to(@shop, @choice).stale?
+    rejected = @report.apply_to(@shop, @choice)
+    assert rejected.stale?
+    assert_equal [500, 650], rejected.input_diff[:coffee].changed_properties[:price]
     check = @report.recheck(@shop, @choice)
     assert check.frozen?
     assert check.matched?
@@ -30,7 +32,8 @@ class RepairRecheckTest < CafeTest
     assert_equal [:coffee], check.diff.changed_ids
     assert_equal [500, 650], check.diff[:coffee].changed_properties[:price]
     assert_equal [:coffee], check.candidate.affected_ids
-    assert_includes check.explain, "500 → 650"
+    assert_equal 1, check.explain.scan("500 → 650").size
+    assert_equal rejected.input_diff.explain, check.input_diff.explain
     assert_equal 500, @choice.snapshot[:coffee].price
     assert_raises(Onto::InconsistencyError) { @shop.reason }
     result = check.apply_to(@shop, strict_methods: true)
@@ -44,6 +47,7 @@ class RepairRecheckTest < CafeTest
   def test_subsequent_change_requires_fresh_review
     check = @report.recheck(@shop, @choice)
     assert check.diff.empty?
+    assert check.input_diff.empty?
     @shop[:coffee].price = 610
     assert check.apply_to(@shop).stale?
     assert_raises(Onto::InconsistencyError) { @shop.reason }
@@ -88,6 +92,8 @@ class RepairRecheckTest < CafeTest
     @shop.assert_not_type!(:aya, :Member, source: :registry)
     check = @report.recheck(@shop, @choice)
     assert_equal :not_found, check.status
+    assert_equal [[:staff], %i[registry staff]], check.input_diff[:aya].changed_fact_sources[[:not_a, :Member, nil]]
+    assert_includes check.explain, "registry"
     refute check.matched?
     assert_empty check.report.candidates
     assert_nil check.candidate
@@ -100,6 +106,8 @@ class RepairRecheckTest < CafeTest
     @shop.retract_source!(:registry)
     check = @report.recheck(@shop, @choice)
     assert_equal :missing_sources, check.status
+    assert_equal [:registry], check.input_diff.changed_sources
+    assert_equal [:Member], check.input_diff[:aya].removed_assertions
     assert_equal [:registry], check.missing_sources
     assert check.missing_sources.frozen?
     assert_nil check.report
@@ -111,6 +119,9 @@ class RepairRecheckTest < CafeTest
     @shop.retract_not_type!(:aya, :Member)
     check = @report.recheck(@shop, @choice)
     assert_equal :resolved, check.status
+    assert_nil check.diff
+    assert_equal [:Member], check.input_diff[:aya].removed_negative_types
+    assert_includes check.explain, "非所属を撤回した型"
     assert_empty check.report.conflicts
     assert_raises(ArgumentError) { check.apply_to(@shop) }
     assert @baseline.diff(@shop.reason).empty?
@@ -138,6 +149,7 @@ class RepairRecheckTest < CafeTest
     check = report.recheck(@shop, original)
     assert_equal :truncated, check.status
     assert_equal 1, check.report.trials
+    assert_equal [:Coffee], check.input_diff[:coffee].added_negative_types
     assert_empty check.report.candidates
   end
 
@@ -154,6 +166,18 @@ class RepairRecheckTest < CafeTest
     assert check.matched?
     assert_equal original.edits.reverse, check.candidate.edits
     assert check.apply_to(reversed).committed?
+  end
+
+  def test_citation_on_the_retracted_fact_is_only_in_the_input_diff
+    @shop.source(:lab, name: "Lab")
+    report = @shop.repairs(protect_sources: [:registry])
+    @shop.assert_not_type!(:aya, :Member, source: :lab)
+    check = report.recheck(@shop, report.candidates.first)
+    assert check.matched?
+    assert check.diff.empty?
+    assert_equal [[:staff], %i[lab staff]], check.input_diff[:aya].changed_fact_sources[[:not_a, :Member, nil]]
+    @shop.retract_source!(:lab)
+    assert_includes check.explain, "[:not_a, :Member, nil]"
   end
 
   def test_rejects_unrelated_schema_and_foreign_candidates

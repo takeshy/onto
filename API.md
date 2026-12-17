@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.47 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.48 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -8,7 +8,7 @@
 | 差分推論 | `world.reason(previous: snapshot)`、`snapshot.incremental?`、`snapshot.recomputed_ids` |
 | 修正候補 | `world.repairs`、結果の `conflicts`、`candidates`、`truncated?`、`trials` |
 | 修正案の適用 | `report.apply_to(world, candidate, validate: nil, strict_methods: false)`、`world.same_facts?(other)`、`Onto::StaleWorldError` |
-| 修正案の再確認 | `report.recheck(world, candidate)`、`Onto::Repairs::Recheck` の `status`、`matched?`、`previous`、`report`、`candidate`、`diff`、`missing_sources`、`explain`、`apply_to` |
+| 修正案の再確認 | `report.recheck(world, candidate)`、`Onto::Repairs::Recheck` の `status`、`matched?`、`previous`、`report`、`candidate`、`input_diff`、`diff`、`missing_sources`、`explain`、`apply_to` |
 | 修正の優先順位 | `protect_sources:`、`prefer_retracting:`、`source_weights:`、`baseline:`、`validate:`、候補の `rank`、`sources`、`affected_ids`、`lost_types`、`lost_methods`、`violations` |
 | 入力検証の規則 | `required`、`required_if`、`min_value`、`max_value`、`min_length`、`max_length`、`pattern`、`min_count`、`max_count`、`closed`、`registered`、`current_terms`、`allowed_terms` |
 | 定義の検査 | `schema.unsatisfiable_concepts`、`explain_unsatisfiable`、`Onto.spec`、`Onto::SpecFailure` |
@@ -16,9 +16,10 @@
 | 出典 | `world.source`、`world.sources`、`snapshot.sources`、Record の `set!` と `fact_sources`、`Evidence#sources` |
 | 証明・出典の監査 | `snapshot.proofs`、`facts_from`、`depends_on`、`essential_sources`、`without_source`、`world.retract_source!` |
 | 差分 | `diff.changed_sources`、個体別の `changed_classifications`、`newly_refuted_types`、`no_longer_refuted_types`、`added_negative_types`、`removed_negative_types`、`changed_fact_sources`、`changed_evidence`、`changed_type_sources`、`changed_method_sources` |
+| 入力差分 | `world.fact_diff(other)`、`Onto::FactDiff` の `changed_ids`、`[]`、`source_changes`、`registration_order`、`empty?`、`explain`、未設定を示す `Onto::FactDiff::UNSET` |
 | スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`super_properties_of`、`property_chains`、`to_turtle` |
 | 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、`assert_same!`、`retract_same!`、`assert_not!`、`retract_not!`、閉鎖・解除 |
-| 検証付き編集 | `world.transaction`、`Onto::TransactionResult` の `committed?`、`stale?`、`snapshot`、`violations`、`error`、`conflicts`、`method_conflicts` |
+| 検証付き編集 | `world.transaction`、`Onto::TransactionResult` の `committed?`、`stale?`、`input_diff`、`snapshot`、`violations`、`error`、`conflicts`、`method_conflicts` |
 | 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`classify`、`classification`、`classify_value`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
 | 仮編集 | `world.what_if`、`snapshot.what_if`、`snapshot.to_world`、`Onto::Preview` の `before`、`after`（`snapshot`）、`diff`、`success?`、`issues`、`conflicts`、`explain` |
 | メソッドの競合 | `method_providers`、`method_conflicts`、`check_method_conflicts!`、`world.reason(strict_methods: true)`、`Onto::MethodConflictError` |
@@ -29,6 +30,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.48 から 同じスキーマの World の明示事実を `fact_diff` で比較できます。`recheck` の全結果と `stale?` が真の適用・編集結果には `input_diff` が入ります。
 
 - 0.47 から `report.recheck(world, candidate)` で元の探索条件を使い、同じ撤回操作の組を再確認できます。適用には `check.apply_to(world)` を使います。
 

@@ -4,10 +4,11 @@ module Onto
   class Repairs
     # 順位や列挙順が変わっても、撤回する明示事実の組が同じ候補だけを照合する。
     class Recheck
-      attr_reader :previous, :report, :candidate, :status, :diff, :missing_sources
+      attr_reader :previous, :report, :candidate, :status, :diff, :missing_sources, :input_diff
 
-      def initialize(previous, report, missing_sources)
+      def initialize(previous, report, missing_sources, input_diff)
         @previous, @report = previous, report
+        @input_diff = input_diff
         @missing_sources = missing_sources.sort.freeze
         @status = match
         @diff = previous.snapshot.diff(candidate.snapshot) if matched?
@@ -23,6 +24,17 @@ module Onto
       end
 
       def explain
+        lines = [summary]
+        input = input_diff.explain
+        output = diff&.explain
+        lines << "探索時からの入力の変更\n#{input}" unless input.empty?
+        lines << "修正後の差分\n#{output}" if output && !output.empty? && output != input
+        lines.join("\n")
+      end
+
+      private
+
+      def summary
         case status
         when :missing_sources then "探索条件の出典が未登録です。#{missing_sources.inspect}"
         when :resolved then "現在の World に不整合はありません。"
@@ -33,12 +45,9 @@ module Onto
           if previous.sources != candidate.sources
             lines << "撤回する事実の出典  #{previous.sources.inspect} → #{candidate.sources.inspect}"
           end
-          lines << diff.explain unless diff.empty?
           lines.concat(candidate.violations.map(&:message)).join("\n")
         end
       end
-
-      private
 
       def match
         return :missing_sources unless missing_sources.empty?

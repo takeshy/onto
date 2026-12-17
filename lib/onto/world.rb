@@ -1,11 +1,19 @@
 # frozen_string_literal: true
 
 module Onto
-  class StaleWorldError < StandardError; end
+  class StaleWorldError < StandardError
+    attr_reader :input_diff
+
+    def initialize(message = nil, input_diff: nil)
+      @input_diff = input_diff
+      super(message)
+    end
+  end
 
   TransactionResult = Data.define(:snapshot, :violations, :error) do
     def committed? = !snapshot.nil?
     def stale? = error.is_a?(StaleWorldError)
+    def input_diff = stale? ? error.input_diff : nil
     def conflicts = error.is_a?(InconsistencyError) ? error.conflicts : [].freeze
     def method_conflicts = error.is_a?(MethodConflictError) ? error.conflicts : {}.freeze
   end
@@ -103,6 +111,16 @@ module Onto
         @records.all? { |id, record| Record.same_facts?(record, other[id]) }
     end
 
+    def fact_diff(other)
+      unless other.is_a?(World) && @schema.equal?(other.schema)
+        raise ArgumentError, "同じスキーマの World が必要です"
+      end
+
+      FactDiff.new(records: [@records, other.records], sources: [@sources, other.sources],
+                   different_pairs: [@different_pairs, other.different_pairs],
+                   identity_pairs: [@asserted_identity_pairs, other.asserted_identity_pairs])
+    end
+
     def transaction(validate: nil, strict_methods: false)
       raise ArgumentError, "transaction に編集ブロックが必要です" unless block_given?
       raise ArgumentError, "同じ World の transaction は入れ子にできません" if @editing
@@ -182,7 +200,7 @@ module Onto
       violations = Validation.violations(profiles, candidate)
       return TransactionResult.new(nil, violations, nil) unless violations.empty?
       unless same_facts?(original)
-        error = StaleWorldError.new("編集中に元の World が変更されました")
+        error = StaleWorldError.new("編集中に元の World が変更されました", input_diff: original.fact_diff(self))
         return TransactionResult.new(nil, [].freeze, error)
       end
 

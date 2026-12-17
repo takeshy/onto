@@ -16,6 +16,7 @@ class TransactionTest < CafeTest
     end
     refute result.committed?
     assert_equal [:pickup], result.violations.map(&:property)
+    assert_nil result.input_diff
     assert_nil result.snapshot
     assert_same old, w[:order]
     assert before.diff(w.reason).empty?
@@ -29,6 +30,7 @@ class TransactionTest < CafeTest
       draft.assert_same!(:aya, :alias)
     end
     assert result.committed?
+    assert_nil result.input_diff
     assert_empty result.violations
     leaked[:order].pickup = "14:00"
     old.pickup = "11:00"
@@ -84,6 +86,9 @@ class TransactionTest < CafeTest
     end
     assert result.stale?
     refute result.committed?
+    assert_equal [:coffee], result.input_diff.changed_ids
+    assert_equal [500, 650], result.input_diff[:coffee].changed_properties[:price]
+    assert_same result.input_diff, result.error.input_diff
     assert_nil w[:order].pickup
     assert_equal 650, w[:coffee].price
     assert w.transaction { |draft| draft[:order].pickup = "11:30" }.committed?

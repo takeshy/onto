@@ -74,7 +74,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.47.0.gem
+gem install ./pkg/onto-0.48.0.gem
 ```
 
 ## 商品・顧客・注文の定義を再利用する
@@ -765,7 +765,9 @@ report = shop.repairs(protect_sources: [:registry], validate: ShopDemo::Checkout
 choice = report.candidates.first
 
 shop[:coffee].price = 650
-report.apply_to(shop, choice).stale? # => true
+rejected = report.apply_to(shop, choice)
+rejected.stale?                      # => true
+rejected.input_diff[:coffee].changed_properties # => {price: [500, 650]}
 check = report.recheck(shop, choice)
 check.status                         # => :matched
 check.diff[:coffee].changed_properties # => {price: [500, 650]}
@@ -792,6 +794,39 @@ end
 `check.previous` は以前の候補、`check.report` は新しい探索結果です。未登録の出典で探索を中止した場合は `report` が nil になります。`matched?` が真のときだけ新しい `candidate` と、以前と今回の修正後の Snapshot を比べた `diff` が得られます。撤回した事実の出典の変化は `check.explain` でも確認できます。
 
 `check.apply_to(shop)` は一致した候補だけに使えます。不一致の場合は `ArgumentError` になり、別の候補に自動で切り替わることはありません。適用時は業務ルールを再検証し、再確認後に編集が入れば `result.stale?` が真になります。追加の `validate:` や `strict_methods:` は適用のたびに指定してください。
+
+### 矛盾がある World の入力差分を調べる
+
+0.48 から `before.fact_diff(after)` は同じスキーマの二つの World が持つ明示事実を比較します。推論も Ruby 個体の投影も行わないため、どちらか一方、または両方に矛盾がある場合も使えます。
+
+```ruby
+require_relative "examples/shop"
+
+shop = ShopDemo.world
+shop.assert_not_type!(:aya, :Member)
+report = shop.repairs
+choice = report.candidates.find { |c| c.edits.first.kind == :not_a }
+before = shop.dup
+
+shop.retract_not_type!(:aya, :Member)
+input = before.fact_diff(shop)
+input.changed_ids                     # => [:aya]
+input[:aya].removed_negative_types    # => [:Member]
+
+check = report.recheck(shop, choice)
+check.status                          # => :resolved
+check.input_diff[:aya].removed_negative_types # => [:Member]
+check.diff                            # => nil
+puts check.explain
+```
+
+`check.input_diff` は探索時から再確認時までの入力差分で、どのステータスでも取得できます。`check.diff` は同じ候補が見つかったときの修正後の Snapshot 同士の差分です。たとえば撤回する事実に出典が追加された場合、修正後にはその事実が消えます。追加の記録は `check.input_diff[id].changed_fact_sources` に残ります。
+
+候補の適用や `transaction` が入力の変更で止まった場合、`result.input_diff` と `result.error.input_diff` に同じ差分が入ります。トランザクションでは開始時と確定直前の元の World を比較し、破棄した編集用コピーの変更は含めません。`stale?` が偽のとき `result.input_diff` は nil です。
+
+- `input.changed_ids` は追加・削除・変更された個体の ID です。`input[id]` の `status`、`added_assertions`、`removed_assertions`、`changed_properties`、`opened_properties` などで内容を確認できます。値の変更は変更前と変更後の組で、未設定は `Onto::FactDiff::UNSET`、明示した nil は nil です。
+- 登録済み個体の相対的な順序が変わったときは `input.registration_order`、明示型の相対的な順序が変わったときは `input[id].assertion_order` に前後の配列が入ります。
+- 出典登録の変更は `source_changes`、同一性は `added_asserted_identity_pairs` と `removed_asserted_identity_pairs`、相異性は `added_different_pairs` と `removed_different_pairs` に入ります。これらや個体の登録順だけの変更では `changed_ids` が空になるため、差分全体の有無には `input.empty?` を使います。
 
 ### 変更案を分岐させる
 
@@ -861,7 +896,7 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.47 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。0.48 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
 | 形式 | 保存する条件 | 読み込み |
 | --- | --- | --- |

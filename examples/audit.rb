@@ -31,7 +31,9 @@ if $PROGRAM_NAME == __FILE__
   puts choice.explain
   # 候補の検討中に別の編集が入った場合は、価格を残して矛盾を修正する。
   shop[:coffee].price = 650
-  puts "stale repair rejected = #{report.apply_to(shop, choice).stale?}"
+  stale = report.apply_to(shop, choice)
+  puts "stale repair rejected = #{stale.stale?}"
+  puts "input price change = #{stale.input_diff[:coffee].changed_properties[:price].inspect}"
   check = report.recheck(shop, choice)
   puts check.explain
   abort "Review another repair" unless check.matched? && check.candidate.violations.empty?

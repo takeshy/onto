@@ -102,34 +102,22 @@ module Onto
     end
 
     class IndividualChange
-      attr_reader :changed_fact_sources
+      include FactDiff::RecordChanges
+
       attr_reader :changed_evidence, :changed_type_sources, :changed_method_sources
-      attr_reader :added_negative_types, :removed_negative_types
       attr_reader :changed_classifications, :newly_refuted_types, :no_longer_refuted_types
-      attr_reader :status, :added_types, :removed_types, :retained_types,
-                  :added_methods, :removed_methods, :changed_method_owners, :changed_method_conflicts,
-                  :changed_properties, :changed_inferred_properties, :added_assertions, :removed_assertions,
-                  :closed_properties, :opened_properties, :added_negatives, :removed_negatives
+      attr_reader :added_types, :removed_types, :retained_types, :added_methods, :removed_methods,
+                  :changed_method_owners, :changed_method_conflicts, :changed_inferred_properties
 
       def initialize(before, after, id, index = EvidenceIndex.new)
         old_record = before.records[id]
         new_record = after.records[id]
-        @changed_fact_sources = changed_values(old_record&.fact_sources || {}, new_record&.fact_sources || {})
+        compare_records(old_record, new_record)
         old_types = before.types_map[id].to_a
         new_types = after.types_map[id].to_a
         @added_types = (new_types - old_types).freeze
         @removed_types = (old_types - new_types).freeze
         @retained_types = (old_types & new_types).freeze
-        old_negatives, new_negatives = old_record&.negative_assertions.to_a, new_record&.negative_assertions.to_a
-        @added_negatives = (new_negatives - old_negatives).freeze
-        @removed_negatives = (old_negatives - new_negatives).freeze
-        @added_assertions = (new_record&.asserted_types.to_a - old_record&.asserted_types.to_a).freeze
-        @removed_assertions = (old_record&.asserted_types.to_a - new_record&.asserted_types.to_a).freeze
-        @added_negative_types = (new_record&.negative_types.to_a - old_record&.negative_types.to_a).freeze
-        @removed_negative_types = (old_record&.negative_types.to_a - new_record&.negative_types.to_a).freeze
-        @closed_properties = (new_record&.closed_properties.to_a - old_record&.closed_properties.to_a).freeze
-        @opened_properties = (old_record&.closed_properties.to_a - new_record&.closed_properties.to_a).freeze
-        @changed_properties = changed_values(old_record&.props || {}, new_record&.props || {})
         @changed_inferred_properties = changed_values(before.inferred_properties(id), after.inferred_properties(id))
 
         @changed_evidence = []
@@ -144,18 +132,11 @@ module Onto
         freeze
       end
 
-      def changed?
-        status != :unchanged
-      end
-
       def deltas
-        {
-          "明示した型" => added_assertions, "明示を撤回した型" => removed_assertions,
-          "非所属を明示した型" => added_negative_types, "非所属を撤回した型" => removed_negative_types,
-          "閉鎖" => closed_properties, "閉鎖を解除" => opened_properties,
+        super.merge(
           "追加された型" => added_types, "失われた型" => removed_types,
           "追加されたメソッド" => added_methods, "失われたメソッド" => removed_methods
-        }
+        )
       end
 
       private
@@ -210,12 +191,6 @@ module Onto
       def resolution(snapshot, id)
         item = snapshot.individuals[id]
         MethodResolution.new(item, snapshot.schema) if item
-      end
-
-      def changed_values(before, after, keys = before.keys | after.keys)
-        keys.each_with_object({}) do |key, changes|
-          changes[key] = [before[key], after[key]].freeze unless before[key] == after[key]
-        end.freeze
       end
 
       def status_for(old_record, new_record)

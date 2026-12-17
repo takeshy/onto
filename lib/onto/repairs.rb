@@ -125,9 +125,10 @@ module Onto
 
     def recheck(world, candidate)
       check_selection!(world, candidate)
+      input_diff = @input.fact_diff(world)
       missing = @source_ids - world.sources.keys
       current = world.repairs(**@options) if missing.empty?
-      Recheck.new(candidate, current, missing)
+      Recheck.new(candidate, current, missing, input_diff)
     end
 
     def apply_to(world, candidate, validate: nil, strict_methods: false)
@@ -135,7 +136,8 @@ module Onto
       profiles = @profiles | Validation.profiles(world.schema, validate)
       world.transaction(validate: profiles, strict_methods: strict_methods) do |draft|
         unless draft.same_facts?(@input)
-          error = StaleWorldError.new("修正候補の探索後に World が変更されました。候補を再確認してください")
+          error = StaleWorldError.new("修正候補の探索後に World が変更されました。候補を再確認してください",
+                                      input_diff: @input.fact_diff(draft))
           return TransactionResult.new(nil, [].freeze, error)
         end
         candidate.edits.each { |edit| edit.apply(draft) }
