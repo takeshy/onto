@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.33 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.34 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -16,6 +16,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.34 から `Onto.spec(schema)` の各 `scenario` で `entails`、`refutes`、`unknown`、`responds_to` または `inconsistent` を検査できます。不一致は `Onto::SpecFailure`、成功時は `scenarios` と `assertions` を持つ結果を返します。
 
 - 0.33 から `world.assert_not_type!(id, type)` と `retract_not_type!` で非所属を明示・撤回できます。Record では ID を省きます。`negative_types` は明示分だけです。JSON は非所属の明示がある場合に `onto/world/4`、Turtle は `owl:complementOf` への所属を使います。
 
