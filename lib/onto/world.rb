@@ -36,7 +36,34 @@ module Onto
       Storage.save(path, @schema, @records, @different_pairs)
     end
 
+    # 語の置換は明示的に依頼されたときだけ行い、比較用に元の World を残す。
+    def with_term_replacements
+      copy = dup
+      @records.each do |id, record|
+        record.props.each do |prop, raw|
+          next if raw.nil?
+
+          vocabulary = @schema.property!(prop).vocabulary
+          next unless vocabulary
+
+          replacements = @schema.vocabulary(vocabulary).replacements
+          next if replacements.empty?
+
+          values = Array(raw).map { |name| replacements[name]&.name || name }
+          value = raw.is_a?(Array) ? values : values.first
+          copy[id].public_send("#{prop}=", value) unless value == raw
+        end
+      end
+      copy
+    end
+
     private
+
+    def initialize_copy(other)
+      super
+      # Record の値、閉鎖状態、相異性は凍結済みで、編集時に差し替えられる。
+      @records = @records.transform_values(&:dup)
+    end
 
     def different_pair(left, right)
       pair = [Onto.name!(left), Onto.name!(right)].sort.freeze

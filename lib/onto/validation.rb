@@ -80,6 +80,25 @@ module Onto
       end
     end
 
+    # 許可した語の集合を Ruby の検査と SHACL の sh:in で共有する。
+    TermRule = Data.define(:kind, :property, :terms) do
+      def check(record, snapshot, issues)
+        vocab = snapshot.schema.vocabulary(snapshot.schema.property!(property).vocabulary)
+        Array(record.props[property]).each do |value|
+          term = vocab[value]
+          next if terms.include?(term)
+
+          if kind == :current_terms
+            message = ":#{property} の :#{value} は非推奨です。"
+            message += "後継語は :#{term.replacement.name} です。" if term.replacement
+          else
+            message = ":#{property} では :#{value} を使用できません。"
+          end
+          issues << Violation.new(record.id, property, kind, value, message.freeze)
+        end
+      end
+    end
+
     class Rules
       def initialize(schema, rules)
         @schema, @rules = schema, rules
@@ -106,6 +125,31 @@ module Onto
       def closed(property)
         @schema.object_property!(property)
         @rules << Rule.new(:closed, property, nil)
+      end
+
+      def current_terms(property)
+        terms = vocabulary_for(property).terms.values.reject(&:deprecated?)
+        @rules << TermRule.new(:current_terms, property, terms.to_set.freeze)
+      end
+
+      def allowed_terms(property, *values, include_narrower: false)
+        vocab = vocabulary_for(property)
+        raise ArgumentError, "許可する語を一つ以上指定してください" if values.empty?
+
+        terms = values.flat_map do |value|
+          match = ValueMatch.new(@schema, property, value, include_narrower: include_narrower)
+          match.candidates.map { |name| vocab[name] }
+        end
+        @rules << TermRule.new(:allowed_terms, property, terms.to_set.freeze)
+      end
+
+      private
+
+      def vocabulary_for(property)
+        name = @schema.property!(property).vocabulary
+        raise ArgumentError, ":#{property} は語彙プロパティではありません" unless name
+
+        @schema.vocabulary(name)
       end
     end
   end

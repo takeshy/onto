@@ -39,7 +39,7 @@ module CatalogDemo
       end
       term(:Beverage) { pref_label "飲料", lang: :ja }
       term(:Roasting) { pref_label "焙煎", lang: :ja }
-      term :OldCoffee, deprecated: true
+      term :OldCoffee, deprecated: true, replaced_by: :Coffee
     end
 
     vocabulary :Vendor do
@@ -51,6 +51,7 @@ module CatalogDemo
   Profile = Onto.profile(Catalog) do
     target :Product do
       required :category
+      current_terms :category
     end
   end
 
@@ -73,6 +74,18 @@ if $PROGRAM_NAME == __FILE__
   when "--turtle" then puts snapshot.to_turtle
   when "--shacl" then puts CatalogDemo::Profile.to_shacl(snapshot: snapshot)
   when "--mermaid" then puts schema.taxonomy_to_mermaid
+  when "--replace"
+    world = CatalogDemo.new_world
+    world[:latte].category = :OldCoffee
+    before = world.reason
+    report = CatalogDemo::Profile.validate(before)
+    report.violations.each { |issue| puts ":#{issue.id}  #{issue.message}" }
+    updated = world.with_term_replacements
+    after = updated.reason
+    puts before.diff(after).explain
+    puts "置換後の検証結果  #{CatalogDemo::Profile.validate(after).valid?}"
+    puts "元の分類語  #{world[:latte].category}"
+    puts "置換後のラベル  #{after[:latte].coffee_label}"
   else
     puts "珈琲の優先語  #{terms.lookup("珈琲").first.label(:ja)}"
     puts "上位語  #{terms.by_code("C01").ancestors.map { |t| t.label(:ja) }.join(' → ')}"

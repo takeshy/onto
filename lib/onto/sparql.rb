@@ -17,7 +17,8 @@ module Onto
       raise ArgumentError, "クエリは文字列で指定してください" unless text.is_a?(String)
 
       prefixes = { nil => RDF::URI(snapshot.schema.prefix), rdf: RDF.to_uri, rdfs: RDF::RDFS.to_uri,
-                   owl: RDF::OWL.to_uri, xsd: RDF::XSD.to_uri, skos: RDF::URI("http://www.w3.org/2004/02/skos/core#") }
+                   owl: RDF::OWL.to_uri, xsd: RDF::XSD.to_uri, skos: RDF::URI("http://www.w3.org/2004/02/skos/core#"),
+                   dcterms: RDF::URI("http://purl.org/dc/terms/") }
       query = SPARQL.parse(text, prefixes: prefixes, validate: true, logger: false)
       check_operator!(query)
       query.descendants { |node| check_operator!(node) } if query.respond_to?(:descendants)

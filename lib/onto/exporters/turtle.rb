@@ -21,7 +21,7 @@ module Onto
         if !schema.vocabularies.empty? || schema.concepts.each_value.any? { |meta| !meta.annotations.empty? }
           lines << "@prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
         end
-        if schema.title || schema.vocabularies.values.any?(&:title)
+        if schema.title || schema.vocabularies.values.any? { |v| v.title || v.terms.values.any?(&:replaced_by) }
           lines << "@prefix dcterms: <http://purl.org/dc/terms/> ."
         end
         lines << ""
@@ -64,6 +64,7 @@ module Onto
           lines << "#{subject} skos:inScheme <#{vocab.iri}> ."
           lines << "#{subject} skos:notation #{JSON.generate(term.code)} ." if term.code
           lines << "#{subject} owl:deprecated true ." if term.deprecated?
+          lines << "#{subject} dcterms:isReplacedBy <#{term.replaced_by.iri}> ." if term.replaced_by
           lines.concat(annotations(subject, term))
           term.links.each do |kind, scheme, name|
             other = schema.vocabulary(scheme)[name]
