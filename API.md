@@ -1,12 +1,13 @@
 # Onto の公開 API
 
-0.45 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.46 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
 | 合成 | `Onto.fragment`、`Onto.define(prefix:, fragments:)`、`import`、`schema.fragments` |
 | 差分推論 | `world.reason(previous: snapshot)`、`snapshot.incremental?`、`snapshot.recomputed_ids` |
 | 修正候補 | `world.repairs`、結果の `conflicts`、`candidates`、`truncated?`、`trials` |
+| 修正案の適用 | `report.apply_to(world, candidate, validate: nil, strict_methods: false)`、`world.same_facts?(other)`、`Onto::StaleWorldError` |
 | 修正の優先順位 | `protect_sources:`、`prefer_retracting:`、`source_weights:`、`baseline:`、`validate:`、候補の `rank`、`sources`、`affected_ids`、`lost_types`、`lost_methods`、`violations` |
 | 入力検証の規則 | `required`、`required_if`、`min_value`、`max_value`、`min_length`、`max_length`、`pattern`、`min_count`、`max_count`、`closed`、`registered`、`current_terms`、`allowed_terms` |
 | 定義の検査 | `schema.unsatisfiable_concepts`、`explain_unsatisfiable`、`Onto.spec`、`Onto::SpecFailure` |
@@ -16,7 +17,7 @@
 | 差分 | `diff.changed_sources`、個体別の `changed_classifications`、`newly_refuted_types`、`no_longer_refuted_types`、`added_negative_types`、`removed_negative_types`、`changed_fact_sources`、`changed_evidence`、`changed_type_sources`、`changed_method_sources` |
 | スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`super_properties_of`、`property_chains`、`to_turtle` |
 | 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、`assert_same!`、`retract_same!`、`assert_not!`、`retract_not!`、閉鎖・解除 |
-| 検証付き編集 | `world.transaction`、`Onto::TransactionResult` の `committed?`、`snapshot`、`violations`、`error`、`conflicts`、`method_conflicts` |
+| 検証付き編集 | `world.transaction`、`Onto::TransactionResult` の `committed?`、`stale?`、`snapshot`、`violations`、`error`、`conflicts`、`method_conflicts` |
 | 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`classify`、`classification`、`classify_value`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
 | 仮編集 | `world.what_if`、`snapshot.what_if`、`snapshot.to_world`、`Onto::Preview` の `before`、`after`（`snapshot`）、`diff`、`success?`、`issues`、`conflicts`、`explain` |
 | メソッドの競合 | `method_providers`、`method_conflicts`、`check_method_conflicts!`、`world.reason(strict_methods: true)`、`Onto::MethodConflictError` |
@@ -27,6 +28,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.46 から `report.apply_to(world, candidate)` で候補を再検証して確定できます。探索後やトランザクション中に元の明示事実が変わった場合は `result.stale?` が真になり、編集用コピーは反映されません。
 
 - 0.45 から `world.repairs` で出典の保護、優先順位、業務違反と正常時からの影響を指定できます。順位付け時は探索した候補を比較した後に `limit` を適用します。
 

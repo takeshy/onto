@@ -11,6 +11,13 @@ module Onto
 
     attr_reader :id, :props, :asserted_types, :closed_properties, :negative_assertions, :negative_types
 
+    # 差分推論と編集の競合検査で同じ明示事実を比較する。
+    def self.same_facts?(a, b)
+      a && b && a.id == b.id && a.props == b.props && a.asserted_types.to_a == b.asserted_types.to_a &&
+        a.closed_properties == b.closed_properties && a.negative_types == b.negative_types &&
+        a.negative_assertions == b.negative_assertions && a.fact_sources == b.fact_sources
+    end
+
     def initialize(id:, schema:, asserted_types: [], registry: {}.freeze)
       @registry = registry
       @fact_sources = {}.freeze

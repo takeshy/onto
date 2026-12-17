@@ -74,7 +74,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.45.0.gem
+gem install ./pkg/onto-0.46.0.gem
 ```
 
 ## 商品・顧客・注文の定義を再利用する
@@ -706,7 +706,7 @@ w[:order].pickup                  # => "12:00"
 
 0.44 の `transaction` ではブロック引数のコピーだけを編集します。推論、投影、任意のメソッド競合検査とプロファイル検証に成功すると、明示した事実を元の World に反映し、`result.snapshot` に推論結果が入ります。成功後は Record を `w[id]` で取り直します。`validate:` には同じスキーマのプロファイルを一つまたは配列で渡します。
 
-失敗時の `snapshot` は nil です。業務上の違反は `violations`、推論や投影のエラーは `error`、矛盾と競合の詳細は `conflicts` と `method_conflicts` で取得できます。編集ブロックの例外は呼び出し元へ伝えます。元の World への直接代入、外部への書き込み、並行編集の排他制御は対象外です。
+失敗時の `snapshot` は nil です。業務上の違反は `violations`、推論や投影のエラーは `error`、矛盾と競合の詳細は `conflicts` と `method_conflicts` で取得できます。編集ブロックの例外は呼び出し元へ伝えます。0.46 から、確定直前に元の World の明示事実が開始時から変わっていれば、変更を上書きせず `result.stale?` が真になります。ブロックが元の World に直接行った変更や外部への書き込みは取り消せません。スレッド間の排他制御は呼び出し側で行ってください。
 
 ### 出典の信頼度と業務への影響で修正候補を並べる
 
@@ -727,6 +727,27 @@ report.candidates.first.lost_methods # => {}
 順位付けを指定した場合、試行範囲内の成功案を、業務違反数、撤回数、出典ごとの重みの合計、`prefer_retracting:` に該当する出典数（多い順）、失うメソッド数、失う型数、影響する個体数の順に比較し、最後に `limit` を適用します。同点なら探索順です。`candidate.rank` はこの比較に使う配列です。業務違反のある案も `violations` 付きで残ります。試行上限までに見つかった案の順位です。
 
 `baseline:` には同じスキーマの正常時の Snapshot を渡します。`affected_ids`、`lost_types`、`lost_methods` はその時点からの差です。省略時の `affected_ids` は直接編集する ID のみで、失う型とメソッドは nil です。
+
+### 選んだ修正案を元の World に適用する
+
+0.46 から、上の例で選んだ候補を `report.apply_to` で適用できます。[監査の実行例](examples/audit.rb) では、会員登録を保護し、誤って入力した非会員の宣言を撤回してポイントを復元します。
+
+```ruby
+choice = report.candidates.first
+result = report.apply_to(w, choice, strict_methods: true)
+result.committed?                # => true
+result.snapshot[:order].points   # => 10
+w.reason[:order].points          # => 10
+
+# 適用済みの候補をもう一度使うと、探索時との違いを検出する
+retry_result = report.apply_to(w, choice)
+retry_result.stale?              # => true
+retry_result.committed?          # => false
+```
+
+- 同じ `report.candidates` の要素を一つ渡します。別の探索結果の候補や異なるスキーマの World を渡すと `ArgumentError` になります。
+- 探索時の入力と適用先を `world.same_facts?(other)` で照合します。不整合な World 同士でも比較でき、個体の登録順、明示型の順序、値の並びと重複、閉鎖、否定、同一性、相異性、出典の登録と引用を確認します。無関係な価格変更でも適用を止めます。`result.stale?` が真なら `error` は `Onto::StaleWorldError` です。最新の World で候補を再探索してください。
+- 候補の撤回操作をまとめて編集用コピーに適用し、再推論してから確定します。探索時の `validate:` は適用時にも有効です。`apply_to` の `validate:` でプロファイルを追加できます。検証や `strict_methods: true` の検査に失敗すると、`transaction` と同じく変更を反映せず `violations` や `method_conflicts` を返します。
 
 ### 変更案を分岐させる
 
@@ -796,7 +817,7 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.45 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。0.46 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
 | 形式 | 保存する条件 | 読み込み |
 | --- | --- | --- |

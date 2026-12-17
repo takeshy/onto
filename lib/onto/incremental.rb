@@ -61,16 +61,10 @@ module Onto
       end
     end
 
-    def same_facts?(a, b)
-      a && b && a.props == b.props && a.asserted_types.to_a == b.asserted_types.to_a &&
-        a.closed_properties == b.closed_properties && a.negative_types == b.negative_types &&
-        a.negative_assertions == b.negative_assertions && a.fact_sources == b.fact_sources
-    end
-
     # 削除された辺の元の参照先と追加された辺の新しい参照先を両方含める。
     def affected_ids
       old = @previous.records
-      changed = (@records.keys | old.keys).reject { |id| same_facts?(old[id], @records[id]) }.to_set
+      changed = (@records.keys | old.keys).reject { |id| Record.same_facts?(old[id], @records[id]) }.to_set
       (@different ^ @previous.different_pairs).each { |pair| changed.merge(pair) }
       return changed if changed.empty?
 

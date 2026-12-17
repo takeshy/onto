@@ -29,5 +29,8 @@ if $PROGRAM_NAME == __FILE__
                         protect_sources: [:registry], prefer_retracting: [:staff])
   choice = report.candidates.first
   puts choice.explain
-  puts "restored points = #{choice.snapshot[:order].points}"
+  fixed = report.apply_to(shop, choice, strict_methods: true)
+  abort "Repair failed" unless fixed.committed?
+  puts "restored points = #{shop.reason[:order].points}"
+  puts "stale repair rejected = #{report.apply_to(shop, choice).stale?}"
 end

@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 module Onto
+  class StaleWorldError < StandardError; end
+
   TransactionResult = Data.define(:snapshot, :violations, :error) do
     def committed? = !snapshot.nil?
+    def stale? = error.is_a?(StaleWorldError)
     def conflicts = error.is_a?(InconsistencyError) ? error.conflicts : [].freeze
     def method_conflicts = error.is_a?(MethodConflictError) ? error.conflicts : {}.freeze
   end
@@ -91,17 +94,27 @@ module Onto
       strict_methods ? snapshot.check_method_conflicts! : snapshot
     end
 
+    # 不整合で reason できない World も比較できる。推論結果は使わない。
+    def same_facts?(other)
+      other.is_a?(World) && @schema.equal?(other.schema) &&
+        @sources == other.sources && @different_pairs == other.different_pairs &&
+        @asserted_identity_pairs == other.asserted_identity_pairs &&
+        @records.keys == other.records.keys &&
+        @records.all? { |id, record| Record.same_facts?(record, other[id]) }
+    end
+
     def transaction(validate: nil, strict_methods: false)
       raise ArgumentError, "transaction に編集ブロックが必要です" unless block_given?
       raise ArgumentError, "同じ World の transaction は入れ子にできません" if @editing
       raise ArgumentError, "strict_methods は真偽値で指定してください" unless [true, false].include?(strict_methods)
 
       profiles = Validation.profiles(@schema, validate)
-      draft = dup
+      original = dup
+      draft = original.dup
       @editing = true
       begin
         yield draft
-        commit_draft(draft, profiles, strict_methods)
+        commit_draft(draft, profiles, strict_methods, original)
       ensure
         @editing = false
       end
@@ -158,12 +171,20 @@ module Onto
       copy
     end
 
+    protected
+
+    attr_reader :records, :different_pairs
+
     private
 
-    def commit_draft(draft, profiles, strict_methods)
+    def commit_draft(draft, profiles, strict_methods, original)
       candidate = draft.reason(strict_methods: strict_methods)
       violations = Validation.violations(profiles, candidate)
       return TransactionResult.new(nil, violations, nil) unless violations.empty?
+      unless same_facts?(original)
+        error = StaleWorldError.new("編集中に元の World が変更されました")
+        return TransactionResult.new(nil, [].freeze, error)
+      end
 
       restore(candidate)
       TransactionResult.new(candidate, violations, nil)

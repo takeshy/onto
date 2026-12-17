@@ -4,6 +4,8 @@ module Onto
   class Repairs
     # 信頼度と業務上の損失は候補の優先順位にだけ使い、推論の前提にはしない。
     class Policy
+      attr_reader :profiles
+
       def initialize(world, records, protect_sources: [], prefer_retracting: [], source_weights: {},
                      baseline: nil, validate: nil)
         unless baseline.nil? || (baseline.is_a?(Snapshot) && baseline.schema.equal?(world.schema))

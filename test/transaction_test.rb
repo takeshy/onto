@@ -76,6 +76,19 @@ class TransactionTest < CafeTest
     assert w.transaction { |d| d[:a].assert_type!(:B) }.committed?
   end
 
+  def test_changes_to_original_during_edit_are_not_lost
+    w = ShopDemo.world
+    result = w.transaction do |draft|
+      draft[:order].pickup = "11:00"
+      w[:coffee].price = 650
+    end
+    assert result.stale?
+    refute result.committed?
+    assert_nil w[:order].pickup
+    assert_equal 650, w[:coffee].price
+    assert w.transaction { |draft| draft[:order].pickup = "11:30" }.committed?
+  end
+
   def test_errors_in_block_propagate_and_release_guard
     w = ShopDemo.world
     assert_raises(ArgumentError) { w.transaction }

@@ -100,13 +100,15 @@ module Onto
       end
 
       policy = Policy.new(world, records, **options)
+      @profiles = policy.profiles
       @trials = 0
       @truncated = false
       @candidates = []
       @conflicts = conflicts_in(world)
       unless @conflicts.empty?
+        @input = world.dup
         edits = withdrawals(records, differences, world.asserted_identity_pairs)
-        search(world, policy.eligible(edits), max_changes, limit, max_trials, policy)
+        search(@input, policy.eligible(edits), max_changes, limit, max_trials, policy)
         if policy.ranked?
           ordered = @candidates.each_with_index.sort_by { |candidate, i| [candidate.rank, i] }
           @truncated = true if ordered.size > limit
@@ -118,6 +120,24 @@ module Onto
     end
 
     def truncated? = @truncated
+
+    def apply_to(world, candidate, validate: nil, strict_methods: false)
+      unless candidates.any? { |item| item.equal?(candidate) }
+        raise ArgumentError, "この探索結果から修正候補を選んでください"
+      end
+      unless world.is_a?(World) && world.schema.equal?(@input.schema)
+        raise ArgumentError, "同じスキーマの World が必要です"
+      end
+
+      profiles = @profiles | Validation.profiles(world.schema, validate)
+      world.transaction(validate: profiles, strict_methods: strict_methods) do |draft|
+        unless draft.same_facts?(@input)
+          error = StaleWorldError.new("修正候補の探索後に World が変更されました。候補を再探索してください")
+          return TransactionResult.new(nil, [].freeze, error)
+        end
+        candidate.edits.each { |edit| edit.apply(draft) }
+      end
+    end
 
     private
 
