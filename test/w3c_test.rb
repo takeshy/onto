@@ -18,6 +18,7 @@ class W3CTest < Minitest::Test
       in "ConsistencyTest"
         snapshot = world.reason
         assert snapshot.disjoint_from?(:witness, :Class_a)
+        assert_equal :refuted, snapshot.classify(:witness, :Class_a)
         assert_empty Array(snapshot.property_value(:witness, :invR))
         # 同じスキーマで具体的な経路からも分類できることを別途確認する。
         rows = data.fetch("premise").reject { |row| row.first == "witness" }
@@ -83,9 +84,11 @@ class W3CTest < Minitest::Test
       end
 
       assert snapshot.instance_of?(s, type), snapshot.explain_not(s, type)
+      assert_equal :entailed, snapshot.classify(s, type)
     when "notType"
       # 補集合への所属には非所属の証明が必要。型が見つからないだけでは通さない。
       assert snapshot.disjoint_from?(s, type), "Missing exclusion of #{object} for #{subject}"
+      assert_equal :refuted, snapshot.classify(s, type)
     when "owl:differentFrom"
       assert snapshot.different?(s, o), "Missing difference between #{subject} and #{object}"
     when "owl:sameAs"

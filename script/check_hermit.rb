@@ -15,6 +15,7 @@ require_relative "../examples/flights"
 require_relative "../examples/roasts"
 require_relative "../examples/pantry"
 require_relative "../examples/bundles"
+require_relative "../examples/review"
 
 module HermitComparison
   module_function
@@ -221,6 +222,20 @@ module HermitComparison
     world
   end
 
+  def generate_review(random)
+    world = ReviewDemo::Cafe.new_world
+    order = world.individual(:order, type: :Order)
+    order.items = %i[latte tea].sample(random.rand(3), random: random)
+    order.close_property!(:items) if random.rand(2).zero?
+    %i[latte tea].shuffle(random: random).each do |id|
+      drink = world.individual(id, type: %i[Drink Drink DairyFree].sample(random: random))
+      drink.ingredients = %i[x y].sample(random.rand(3), random: random)
+      drink.close_property!(:ingredients) if random.rand(2).zero?
+    end
+    %i[x y].each { |id| world.individual(id, type: [[], :Plant, :Dairy].sample(random: random)) }
+    world
+  end
+
   def selection
     schema = Onto.define(prefix: "https://example.org/selection#") do
       concept(:OtherBox) { equivalent_to all_values_from(:items, is_a: union_of(:A, :B, :C)) }
@@ -241,10 +256,13 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return ReviewDemo::Cafe.concepts.keys if name.start_with?("review-")
+    return CafeDemo::CafeOntology.concepts.keys if name.start_with?("random-") || name == "regression"
     return ServiceDemo::Cafe.concepts.keys if name.start_with?("service-")
     return %i[Coffee Tea Drink Sweet] if name.start_with?("flight-")
-    return %i[Plant Dairy] if name.start_with?("pantry-")
-    return %i[Drink Snack] if name.start_with?("bundles-")
+    return PantryDemo::Cafe.concepts.keys if name.start_with?("pantry-")
+    return BundlesDemo::Cafe.concepts.keys if name.start_with?("bundles-")
+    return RoastsDemo::Cafe.concepts.keys if name.start_with?("roasts-")
 
     []
   end
@@ -256,7 +274,7 @@ module HermitComparison
     rows = snap.types_map.flat_map { |id, types| types.map { |type| "#{id} #{type}" } }
     unless exclusions.empty?
       snap.records.each_key do |id|
-        exclusions.each { |type| rows << "#{id} not #{type}" if snap.disjoint_from?(id, type) }
+        exclusions.each { |type| rows << "#{id} not #{type}" if snap.classify(id, type) == :refuted }
       end
     end
     snap.identity_pairs.each { |a, b| rows << "#{a} sameAs #{b}" }
@@ -462,6 +480,14 @@ module HermitComparison
     steps.individual(:y, type: :Drink)
     steps.individual(:z, type: :Drink)
     steps.assert_different!(:x, :z)
+    cases["review-open"] = ReviewDemo.new_world
+    cases["review-milk"] = ReviewDemo.new_world
+    cases["review-milk"][:latte].ingredients = [:milk]
+    cases["review-conflict"] = cases["review-milk"].dup
+    cases["review-conflict"][:latte].assert_type!(:DairyFree)
+    closed = cases["review-closed"] = ReviewDemo.new_world
+    closed[:latte].close_property!(:ingredients)
+    closed[:order].close_property!(:items)
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -486,6 +512,8 @@ module HermitComparison
     count.times { |i| cases["pantry-#{i}"] = generate_pantry(pantry) }
     bundles = Random.new(seed)
     count.times { |i| cases["bundles-#{i}"] = generate_bundles(bundles) }
+    review = Random.new(seed)
+    count.times { |i| cases["review-#{i}"] = generate_review(review) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each do |name, world|
@@ -512,7 +540,7 @@ module HermitComparison
         "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
       end
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
-           "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} bundles=#{count} total=#{cases.size} " \
+           "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} bundles=#{count} review=#{count} total=#{cases.size} " \
            "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")
