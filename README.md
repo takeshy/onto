@@ -49,7 +49,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.6.0.gem
+gem install ./pkg/onto-0.7.0.gem
 ```
 
 ## 最小例
@@ -136,11 +136,12 @@ Turtle では概念の注釈を `skos:prefLabel`、`skos:altLabel`、`skos:defin
 
 ## 統制語彙・シソーラスと商品メタデータ
 
-[商品カタログの例](examples/catalog.rb)では、商品に付ける分類語を `vocabulary` にまとめます。語を表す `term` と、個体に型やメソッドを与える `concept` は独立しています。たとえば「ラテ」の上位語を「コーヒー」にしても、商品に Ruby のメソッドは追加されません。
+[商品カタログの例](examples/catalog.rb)では、商品に付ける分類語を `vocabulary` にまとめます。語を表す `term` と、個体に型やメソッドを与える `concept` は独立しています。語の上下関係を型の判定に使いたいときは、`has_value` で条件を指定します。
 
 ```ruby
 vocabulary :MenuTerms do
   title "メニュー用語集"
+  term(:Latte) { broader :Coffee }
   term :Coffee, code: "C00" do
     pref_label "コーヒー", lang: :ja
     alt_label "珈琲", lang: :ja
@@ -156,6 +157,13 @@ concept :Product do
   property :made_by, domain: :Product, range: :Supplier
 end
 concept :Supplier
+
+concept :CoffeeProduct do
+  sub_class_of :Product
+  equivalent_to has_value(:category, :Coffee, include_narrower: true)
+
+  def coffee_label = "コーヒー商品"
+end
 ```
 
 次の例はリポジトリのルートで `ruby -Ilib` を使って実行できます。
@@ -175,16 +183,25 @@ coffee.exact_matches.first.vocabulary.name   # => :Vendor
 world = CatalogDemo.new_world
 snapshot = world.reason
 snapshot.subjects(:category, :Latte).map(&:id)  # => [:latte]
+snapshot.subjects(:category, :Coffee)           # => []
+snapshot.subjects(:category, coffee, include_narrower: true).map(&:id) # => [:latte]
+snapshot[:latte].coffee_label                   # => "コーヒー商品"
+puts snapshot.explain_method(:latte, :coffee_label)
 snapshot[:latte].made_by.supplier_label         # => "仕入先 cafe"
 snapshot.shortest_path(:latte, :cafe).map(&:predicate) # => [:made_by]
-catalog.children_of(:Product)                   # => [:Drink]
+catalog.children_of(:Product)                   # => [:CoffeeProduct, :Drink]
 puts catalog.taxonomy_to_mermaid
+
+world[:latte].category = :Roasting
+snapshot.diff(world.reason)[:latte].removed_methods # => [:coffee_label]
+snapshot[:latte].coffee_label                       # => "コーヒー商品"
 ```
 
 - 語の名前と文字列の `code` は語彙ごとに一意です。`deprecated: true` は非推奨を示し、過去の値の参照や代入も許可します。語彙の `lookup` は優先名と別名を検索し、スキーマの `lookup` は概念を検索します。
 - `broader` と `narrower` は直接の上下関係です。片方を定義すると逆向きにも検索できます。`ancestors` と `descendants` は間接的な関係もたどり、語自身を除きます。`related` は双方向です。Onto では上下関係の循環と、上下関係にある語同士の関連語指定を拒否します。
 - 別の語彙との対応は `exact_match :Vendor, :Coffee` と `close_match :Vendor, :MilkCoffee` で宣言します。`exact_matches` は双方向に推移し、`close_matches` は直接の近似対応と完全一致を返します。Turtle に書き出す対応関係は明示したものに限ります。[SKOS のマッピング関係](https://www.w3.org/TR/skos-reference/#mapping)に沿った部分実装です。
-- 語彙プロパティには Symbol または同じ語彙の語を代入でき、読み取りは Symbol です。配列には `multiple: true` を指定します。未定義語と別語彙の語は代入時に拒否します。語彙プロパティは個体参照用の閉鎖・公理・逆関係・推移関係の対象外です。
+- 語彙プロパティには Symbol または同じ語彙の語を代入でき、読み取りは Symbol です。配列には `multiple: true` を指定します。未定義語と別語彙の語は代入時に拒否します。語彙プロパティは個体参照用の閉鎖・逆関係・推移関係の対象外です。
+- `subjects` と `has_value` は既定で完全一致です。語彙プロパティで `include_narrower: true` を指定すると、指定した語とそのすべての下位語が対象になります。関連語や別の語彙との対応はたどりません。説明には実際に一致した語から指定した語までの最短経路を一つ表示します。
 - Turtle は語彙を `skos:ConceptScheme`、各語を `skos:Concept` として表し、語彙ごとの IRI で同名の語や個体と区別します。`profile.to_shacl` は全語彙プロパティに `sh:targetSubjectsOf` と `sh:in` を出力します。未入力も検出したい項目には `required` を指定します。
 
 ### 型の階層と知識グラフ
@@ -408,6 +425,29 @@ Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitivePrope
 - `world.reason` は新しい型が増えなくなるまで推論し、毎回独立した `Snapshot` を返します。`snapshot[:latte]` から他の個体への参照も同じスナップショット内で解決されます。
 - 投影では、所属する型のうち、ほかの所属型の親や祖先にあたらない概念を名前順で優先します。たとえば独立した `Alpha` と `Zeta` が同じメソッドを定義すると、両方に属する個体では `Alpha` が先です。親のメソッド探索には Ruby の `include` 順が使われます。複数の親を宣言した場合は、Ruby では後から `include` した親を先に探索します。
 - 排他な型が同じ個体に成立した場合や、すでに所属する概念の制約に既知の反例がある場合、`world.reason` は `Onto::InconsistencyError` を送出します。最後に成功したスナップショットは引き続き使えます。
+
+### 指定した値を持つ条件
+
+`has_value` は既知の値に指定した値が一つでも含まれれば成立します。個体参照では逆関係・推移関係で判明した参照も使います。たとえば、次の概念は試供品の価格と課金フラグの両方を確認します。
+
+```ruby
+concept :Product do
+  property :price, type: :integer
+  property :paid, type: :boolean
+end
+
+concept :FreeSample do
+  sub_class_of :Product
+  equivalent_to has_value(:price, 0)
+  equivalent_to has_value(:paid, false)
+end
+```
+
+整数、文字列、真偽値、個体 ID、語彙の語を指定できます。`false` と `0` は値として扱います。`nil` や配列を条件の値には指定できません。条件に合う値が見つからないときは原則として未確定です。`multiple: false` は Ruby 側の入力形式を指定するため、別の値が一つあっても反例にはなりません。
+
+`has_value(:source, :farm)` では参照先の型が未登録でも、参照自体が分かれば成立します。`source` を閉じてあり、一覧が空か、列挙したすべての候補が `:farm` と別個体だと証明できる場合は反例です。すでにその概念に所属する個体では `Onto::InconsistencyError` になります。型の所属から値を追加する逆向きの推論は行いません。
+
+Turtle は一致候補が一つなら `owl:hasValue` を使います。下位語を含めて複数の候補があるときは、スキーマ定義時の語を `owl:oneOf` で列挙し、`owl:someValuesFrom` で表します。
 
 ### 存在制約
 
