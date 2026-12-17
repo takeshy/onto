@@ -14,6 +14,10 @@ ruby -Ilib examples/cafe.rb --mermaid > cafe.mmd
 ruby -Ilib examples/cafe.rb --mermaid ContainsCoffee > coffee.mmd
 ruby -Ilib examples/cafe.rb --mermaid Blend > blend.mmd
 ruby -Ilib examples/regions.rb
+ruby -Ilib examples/catalog.rb
+ruby -Ilib examples/catalog.rb --turtle
+ruby -Ilib examples/catalog.rb --shacl
+ruby -Ilib examples/catalog.rb --mermaid
 ```
 
 [カフェの例](examples/cafe.rb)では、飲み物を先に登録し、あとで登録した原料からオーツミルク、ラテの順に分類します。`--turtle` と `--mermaid` は閉鎖後の状態を使います。`--mermaid` の概念名を省略すると `DairyFree` の図を出力します。`--shacl` はメニュー掲載用の検証規則を出力します。
@@ -43,7 +47,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.4.0.gem
+gem install ./pkg/onto-0.5.0.gem
 ```
 
 ## 最小例
@@ -127,6 +131,67 @@ Menu::Drink.meta.definition            # => "メニューに掲載する飲み�
 `meta.label`、`meta.alt_labels`、`meta.definition` で言語を省くと、言語タグのない値を取得します。言語タグは `:ja` や `"en-US"` のように指定し、タグの大文字・小文字は区別しません。優先名と定義はそれぞれ言語ごとに一つ、別名は複数指定できます。同じ概念の同じ言語で優先名と別名を兼ねることはできません。
 
 Turtle では概念の注釈を `skos:prefLabel`、`skos:altLabel`、`skos:definition` で表します。スキーマのタイトルと版は名前空間の IRI に `dcterms:title` と `owl:versionInfo` で付与します。注釈は型の推論条件に含めません。
+
+## 統制語彙・シソーラスと商品メタデータ
+
+[商品カタログの例](examples/catalog.rb)では、商品に付ける分類語を `vocabulary` にまとめます。語を表す `term` と、個体に型やメソッドを与える `concept` は独立しています。たとえば「ラテ」の上位語を「コーヒー」にしても、商品に Ruby のメソッドは追加されません。
+
+```ruby
+vocabulary :MenuTerms do
+  title "メニュー用語集"
+  term :Coffee, code: "C00" do
+    pref_label "コーヒー", lang: :ja
+    alt_label "珈琲", lang: :ja
+    broader :Beverage
+    related :Roasting
+  end
+  term :Beverage
+  term :Roasting
+end
+
+concept :Product do
+  property :category, vocabulary: :MenuTerms, domain: :Product
+  property :made_by, domain: :Product, range: :Supplier
+end
+concept :Supplier
+```
+
+次の例はリポジトリのルートで `ruby -Ilib` を使って実行できます。
+
+```ruby
+require_relative "examples/catalog"
+
+catalog = CatalogDemo::Catalog
+terms = catalog.vocabulary(:MenuTerms)
+coffee = terms.lookup("珈琲", lang: :ja).first
+coffee.label(:ja)                            # => "コーヒー"
+coffee.related.map(&:name)                   # => [:Roasting]
+coffee.narrower.map(&:name)                  # => [:Latte]
+terms.by_code("C01").ancestors.map(&:name)   # => [:Coffee, :Beverage]
+coffee.exact_matches.first.vocabulary.name   # => :Vendor
+
+world = CatalogDemo.new_world
+snapshot = world.reason
+snapshot.subjects(:category, :Latte).map(&:id)  # => [:latte]
+snapshot[:latte].made_by.supplier_label         # => "仕入先 cafe"
+snapshot.shortest_path(:latte, :cafe).map(&:predicate) # => [:made_by]
+catalog.children_of(:Product)                   # => [:Drink]
+puts catalog.taxonomy_to_mermaid
+```
+
+- 語の名前と文字列の `code` は語彙ごとに一意です。`deprecated: true` は非推奨を示し、過去の値の参照や代入も許可します。語彙の `lookup` は優先名と別名を検索し、スキーマの `lookup` は概念を検索します。
+- `broader` と `narrower` は直接の上下関係です。片方を定義すると逆向きにも検索できます。`ancestors` と `descendants` は間接的な関係もたどり、語自身を除きます。`related` は双方向です。Onto では上下関係の循環と、上下関係にある語同士の関連語指定を拒否します。
+- 別の語彙との対応は `exact_match :Vendor, :Coffee` と `close_match :Vendor, :MilkCoffee` で宣言します。`exact_matches` は双方向に推移し、`close_matches` は直接の近似対応と完全一致を返します。Turtle に書き出す対応関係は明示したものに限ります。[SKOS のマッピング関係](https://www.w3.org/TR/skos-reference/#mapping)に沿った部分実装です。
+- 語彙プロパティには Symbol または同じ語彙の語を代入でき、読み取りは Symbol です。配列には `multiple: true` を指定します。未定義語と別語彙の語は代入時に拒否します。語彙プロパティは個体参照用の閉鎖・公理・逆関係・推移関係の対象外です。
+- Turtle は語彙を `skos:ConceptScheme`、各語を `skos:Concept` として表し、語彙ごとの IRI で同名の語や個体と区別します。`profile.to_shacl` は全語彙プロパティに `sh:targetSubjectsOf` と `sh:in` を出力します。未入力も検出したい項目には `required` を指定します。
+
+### 型の階層と知識グラフ
+
+`world.individual(:latte)` のように初期型を省略できます。値があると `domain` が参照元、`range` が登録済みの参照先に型を与えます。逆関係・推移関係を展開してからこれらの型と祖先を加え、続いて概念の定義を評価します。リテラルと語彙値には `domain` のみ指定できます。`false` は値として扱い、`nil` や空配列から型は導出しません。型の根拠は `evidence` の `:domain`、`:range` で確認できます。
+
+`children_of` は直下の型、`descendants_of` は自分を除いた全子孫を名前順で返します。`taxonomy_to_mermaid` は親から子への継承関係を描きます。
+
+`snapshot.shortest_path(:latte, :cafe, via: [:made_by], inferred: false)` は明示した個体参照を順方向にたどり、最短経路を各辺の `Evidence` の配列で返します。既定では推論した辺も一歩に数え、すべての個体参照が対象です。到達できない場合は `nil`、始点と終点が同じ場合は空配列です。未登録の ID は終点にできます。
 
 ## スナップショットの活用
 
@@ -340,7 +405,24 @@ end
 | `after.closure_to_turtle` | 明示した事実と閉鎖公理の Turtle 断片 |
 | `after.to_turtle` | 接頭辞、スキーマ、事実、閉鎖公理を含む Turtle 文書 |
 
-Turtle には推論した型や関係を事実として書き戻しません。閉鎖した値は `owl:oneOf`、空なら `owl:Nothing` を使います。Ruby のメソッドは出力対象外です。Onto の推論は上記の規則による前向き推論に限られ、OWL 2 全体の推論や Turtle の読み込みは対象外です。
+Turtle には推論した型や関係を事実として書き戻しません。閉鎖した値は `owl:oneOf`、空なら `owl:Nothing` を使います。Ruby のメソッドは出力対象外です。Onto の推論は上記の規則による前向き推論に限られ、OWL 2 全体の推論は対象外です。
+
+### Turtle で事実を受け渡す
+
+読み込みを使うアプリケーションでは Gemfile に `gem "rdf-turtle", "~> 3.3"` を追加してください。ソースの開発環境には含まれています。
+
+```ruby
+require_relative "examples/catalog"
+
+snapshot = CatalogDemo.new_world.reason
+facts = snapshot.facts_to_turtle
+restored = CatalogDemo::Catalog.world_from_turtle(facts)
+snapshot.diff(restored.reason).empty?   # => true
+```
+
+`world_from_turtle` は文字列を受け取り、既存のスキーマで新しい World を作ります。入力は `facts_to_turtle` が生成する明示した型、プロパティ値、相異性、閉鎖公理に対応します。スキーマを含む `to_turtle` 全体や任意の OWL 文書の読み込みには対応していません。未定義の型やプロパティ、明示値と異なる閉鎖一覧は拒否します。
+
+RDF のトリプル集合では配列の順序、重複、未設定と空配列の区別は保存されません。一要素でも必ず配列として復元したいプロパティには `multiple: true` を指定してください。空の閉鎖は復元されます。
 
 ## 開発
 
