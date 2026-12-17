@@ -194,13 +194,13 @@ module Onto
       copy
     end
 
-    protected
-
-    attr_reader :records, :different_pairs
-
     def frozen_facts
       FactState.new(@schema, @records, @sources, @different_pairs, @asserted_identity_pairs)
     end
+
+    protected
+
+    attr_reader :records, :different_pairs
 
     private
 

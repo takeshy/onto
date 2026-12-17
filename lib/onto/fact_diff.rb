@@ -57,8 +57,8 @@ module Onto
 
     def reverse = self.class.new(after, before)
 
-    def save(path)
-      Storage.save_fact_diff(path, self)
+    def save(path, compact: false)
+      Storage.save_fact_diff(path, self, compact: compact)
     end
 
     def apply_to(world, validate: nil, strict_methods: false, ensure_contract: nil)

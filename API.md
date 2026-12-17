@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.53 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.54 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -32,6 +32,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.54 から `changes.save(path, compact: true)` で変更した項目と前後の照合値を保存し、`schema.load_fact_diff(path, base: world)` で復元できます。既定の保存形式は従来どおりです。
 
 - 0.53 から `Onto.contract(schema)` で型判定・公開メソッドの期待を定義し、`ensure_contract:` で取引、入力差分、修正候補の探索・再確認・適用を検査できます。
 

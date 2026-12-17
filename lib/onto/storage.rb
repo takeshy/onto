@@ -23,12 +23,17 @@ module Onto
       restore_world(schema, read_json(path))
     end
 
-    def save_fact_diff(path, diff)
+    def save_fact_diff(path, diff, compact: false)
+      raise ArgumentError, "compact は真偽値で指定してください" unless [true, false].include?(compact)
+      return write_json(path, CompactDiff.dump(diff)) if compact
+
       write_json(path, { format: FACT_DIFF_FORMAT, before: state_data(diff.before), after: state_data(diff.after) })
     end
 
-    def load_fact_diff(schema, path)
+    def load_fact_diff(schema, path, base: nil)
       data = read_json(path)
+      return CompactDiff.load(schema, data, base) if data.is_a?(Hash) && data["format"] == CompactDiff::FORMAT
+
       fields!(data, %w[format before after])
       raise ArgumentError, "未対応の入力差分の保存形式です" unless data["format"] == FACT_DIFF_FORMAT
 
@@ -37,6 +42,9 @@ module Onto
         restore_world(schema, data.fetch(side))
       rescue ArgumentError => e
         raise ArgumentError, "入力差分の #{side} が不正です: #{e.message}"
+      end
+      unless base.nil? || before.same_facts?(base)
+        raise ArgumentError, "入力差分の基準が一致しません"
       end
       before.fact_diff(after)
     end
