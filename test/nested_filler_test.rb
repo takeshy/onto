@@ -289,7 +289,7 @@ class NestedFillerTest < Minitest::Test
       end
     end
     assert make.call(:old, :object, :A).diff(make.call(:new, :object, :A)).empty?
-    assert_raises(ArgumentError) { make.call(:deep, :object) }
+    assert_includes make.call(:deep, :object).to_turtle, "owl:someValuesFrom [ a owl:Restriction"
     assert_raises(ArgumentError) { make.call(:invalid, :object, :A, :B) }
     [:some_values_from, :all_values_from].each do |mode|
       assert_raises(ArgumentError) { make.call(mode, :object, :A, :Missing) }

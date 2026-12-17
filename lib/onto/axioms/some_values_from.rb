@@ -7,7 +7,7 @@ module Onto
 
       def initialize(prop, required)
         @prop = Onto.name!(prop)
-        @required = Filler.normalize(required)
+        @required = required.is_a?(SomeValuesFrom) ? required : Filler.normalize(required)
         freeze
       end
 
@@ -18,6 +18,10 @@ module Onto
 
       def type_dependencies
         [@prop]
+      end
+
+      def dependency_path
+        @required.is_a?(SomeValuesFrom) ? [@prop, *@required.dependency_path] : [@prop]
       end
 
       def schema_key
@@ -38,6 +42,20 @@ module Onto
         Evidence.new(:some_values_from, id, @prop, Filler.key(@required), facts)
       end
 
+      def requirement(membership)
+        Evidence.new(:some_values_from, membership.subject, @prop, Filler.key(@required), [membership])
+      end
+
+      def imposed_on(value, facts)
+        Evidence.new(:nested_some, value, @prop, Filler.key(@required), facts)
+      end
+
+      # 既知の値が条件に合わないだけでは反例にならない。
+      def refutation(ctx, id)
+        limit = ctx.upper_bound(id, @prop, 0, qualifier: @required)
+        Evidence.new(:impossible_some, id, @prop, Filler.key(@required), [limit]) if limit
+      end
+
       # 閉鎖された候補のうち、存在条件を満たせる個体が一つに限られる場合。
       def each_consequence(ctx, id, membership)
         return if witness(ctx, id)
@@ -48,8 +66,9 @@ module Onto
           value = candidates.first
           next if Filler.matches?(ctx, value, @required)
 
-          facts = [Evidence.new(:some_values_from, id, @prop, Filler.key(@required), [membership]), bound]
+          facts = [requirement(membership), bound]
           case @required
+          when SomeValuesFrom then yield @required.imposed_on(value, facts)
           when UnionOf then yield Evidence.new(:required_union, value, :union, @required.names, facts)
           when ComplementOf then yield Evidence.new(:required_exclusion, value, :not_a, @required.name, facts)
           else yield Evidence.new(:required_member, value, :type, @required, facts)
@@ -63,7 +82,15 @@ module Onto
         reasons = contradictions(ctx, id)
         return reasons unless reasons.empty?
 
-        [":#{@prop} に #{description} に属する既知の値がありません。"]
+        return [":#{@prop} に #{description} に属する既知の値がありません。"] unless @required.is_a?(SomeValuesFrom)
+
+        details = values(ctx, id).uniq.map do |value|
+          next ":#{value} は未登録です。" unless ctx.records.key?(value)
+
+          failed = @required.refutation(ctx, value)
+          failed ? failed.label : ":#{value} について #{description} は未確定です。"
+        end
+        [":#{@prop} で #{description} を満たす参照先があるかは未確定です。", *details]
       end
 
       def contradictions(ctx, id)
@@ -83,6 +110,11 @@ module Onto
         ctx.closed_lists(id, @prop).filter_map do |prop, candidates|
           if candidates.empty?
             "反例: :#{prop} は空の値集合で閉鎖されています。"
+          elsif @required.is_a?(SomeValuesFrom)
+            failures = candidates.map { |value| (known = ctx.registered_alias(value)) && @required.refutation(ctx, known) }
+            if failures.all?
+              "反例: 閉鎖された :#{prop} の全候補で存在条件が成立しません。#{failures.map(&:label).join}"
+            end
           elsif candidates.all? { |value| (known = ctx.registered_alias(value)) && Filler.exclusion(ctx, known, @required) }
             "反例: 閉鎖された :#{prop} のすべての値が #{description} と排他的です。"
           end
@@ -95,12 +127,21 @@ module Onto
 
       def to_mermaid_lines(ctx, id, target)
         lines = values(ctx, id).map do |value|
-          label = witness?(ctx, value) ? ":#{@prop} (所属: #{description})" : ":#{@prop}"
+          label = !@required.is_a?(SomeValuesFrom) && witness?(ctx, value) ? ":#{@prop} (所属: #{description})" : ":#{@prop}"
           %Q(  i_#{id} -->|"#{label}"| i_#{value}["#{value}"])
+        end
+        if @required.is_a?(SomeValuesFrom)
+          satisfied = satisfied?(ctx, id)
+          values(ctx, id).uniq.each do |value|
+            next unless ctx.records.key?(value)
+            next if satisfied && !witness?(ctx, value)
+
+            lines.concat(@required.to_mermaid_lines(ctx, value, target))
+          end
         end
         if !witness(ctx, id) && (facts = guaranteed_by(ctx, id, target))
           facts.each do |fact|
-            if fact.kind == :upper_bound
+            if %i[upper_bound nested_some same_some].include?(fact.kind)
               lines << %Q(  i_#{id} -.->|"#{Exporters::Mermaid.escape(fact.label)}"| c_#{target})
             else
               lines << %Q(  i_#{id} -->|":#{@prop} の存在条件の根拠"| c_#{fact.object}["#{fact.object}"])

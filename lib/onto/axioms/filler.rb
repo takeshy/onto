@@ -20,6 +20,9 @@ module Onto
 
       def describe(key)
         case key
+        in [:some_values_from, prop, [:some_values_from, *] => inner]
+          "「:#{prop} に#{describe(inner)}を満たす個体が存在する」という条件"
+        in [:some_values_from, prop, required] then "「:#{prop} に #{describe(required)} が存在する」という条件"
         in [:union_of, names] then names.map(&:inspect).join(" または ")
         in [:complement_of, name] then ":#{name} の補集合"
         else ":#{key}"
@@ -40,6 +43,7 @@ module Onto
 
       def exclusion(ctx, id, type)
         case type
+        when SomeValuesFrom then type.refutation(ctx, id)
         when UnionOf
           return unless type.names.all? { |name| ctx.disjoint_from?(id, name) }
 
@@ -56,6 +60,11 @@ module Onto
       def covers?(schema, general, specific)
         return true unless general
         return false unless specific
+        if general.is_a?(SomeValuesFrom) || specific.is_a?(SomeValuesFrom)
+          return general.is_a?(SomeValuesFrom) && specific.is_a?(SomeValuesFrom) &&
+                 schema.super_properties_of(specific.prop).include?(general.prop) &&
+                 covers?(schema, general.required, specific.required)
+        end
         if specific.is_a?(UnionOf)
           return specific.names.all? { |name| covers?(schema, general, name) }
         end
@@ -71,6 +80,9 @@ module Onto
       end
 
       def disjoint?(schema, left, right)
+        # 存在条件は別々の値で満たせる。終点の排他性だけでは矛盾しない。
+        return false if left.is_a?(SomeValuesFrom) || right.is_a?(SomeValuesFrom)
+
         return left.names.all? { |name| disjoint?(schema, name, right) } if left.is_a?(UnionOf)
         return right.names.all? { |name| disjoint?(schema, left, name) } if right.is_a?(UnionOf)
         return covers?(schema, left.name, right) if left.is_a?(ComplementOf)

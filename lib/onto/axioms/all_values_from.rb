@@ -4,7 +4,7 @@ module Onto
   module Axioms
     class AllValuesFrom < Universal
       def contradictions(ctx, id)
-        return [] unless @target.is_a?(UnionOf)
+        return [] if @target.is_a?(Symbol)
 
         counterexamples(ctx, id).map { |value| failure(value, true) }
       end
@@ -22,6 +22,7 @@ module Onto
 
       # 参照先に型を追加するので、矛盾は不動点での排他性・禁止条件の検査で分かる。
       def consequence(value, premises)
+        return @target.imposed_on(value, premises) if @target.is_a?(SomeValuesFrom)
         return Evidence.new(:universal_union, value, :union, @target.names, premises) if @target.is_a?(UnionOf)
 
         Evidence.new(:universal_type, value, :type, @target, premises)
@@ -29,6 +30,9 @@ module Onto
 
       def failure(value, refuted)
         label = Filler.describe(Filler.key(@target))
+        if @target.is_a?(SomeValuesFrom)
+          return refuted ? "反例: :#{value} は#{label}を満たせません。" : ":#{value} が#{label}を満たすかは未確定です。"
+        end
         return "反例: :#{value} は #{label} に属しません。" if refuted
 
         ":#{value} の #{label} への所属が未確定です。"

@@ -8,13 +8,14 @@ module Onto
     attr_reader :schema, :records, :types_map, :different_pairs
 
     def initialize(schema, records, types_map, different_pairs = Set.new.freeze, relations: nil, exclusions: {}.freeze,
-                   identity: Identity.new, count_differences: {}.freeze, unions: {}.freeze)
+                   identity: Identity.new, count_differences: {}.freeze, unions: {}.freeze, existentials: {}.freeze)
       @schema, @records, @types_map = schema, records, types_map
       @identity = identity
       @different_pairs = different_pairs
       @count_differences = count_differences
       @exclusions = exclusions
       @unions = unions
+      @existentials = existentials
       @relations = relations || Relations.new(schema, records, identity: identity)
       @universal_rules = {}
       schema.concepts.each do |type, meta|
@@ -115,38 +116,29 @@ module Onto
 
     # 存在条件と個数の下限は、参照先の ID が分からない場合も同じ根拠を使う。
     def minimum_evidence(id, prop, minimum, qualifier, except: nil)
-      @types_map.fetch(id).each do |type|
-        next if type == except
+      each_minimum(id, except) do |rule, source, count, scope|
+        next if count < minimum
 
-        @schema.concepts.fetch(type).requirements.each do |rule|
-          case rule
-          when Axioms::MinCardinality, Axioms::ExactCardinality
-            count, scope = rule.minimum, rule.qualifier
-          when Axioms::SomeValuesFrom
-            count, scope = 1, rule.required
-          else
-            next
-          end
-          next if count < minimum
+        supers = @schema.super_properties_of(rule.prop)
+        next unless supers.include?(prop)
+        return [source] if covers_type?(qualifier, scope)
 
-          supers = @schema.super_properties_of(rule.prop)
-          next unless supers.include?(prop)
-          return [evidence(id, type)] if covers_type?(qualifier, scope)
-
-          # 全称条件は同じ参照先すべてに効くため、必要数を保ったまま範囲を絞れる。
-          all = requirement_source(id, except: except) do |constraint|
-            constraint.is_a?(Axioms::Universal) && supers.include?(constraint.prop) &&
-              constraint.implies?(@schema, qualifier)
-          end
-          return [type, all].uniq.map { |source| evidence(id, source) } if all
-          next unless scope.is_a?(Axioms::UnionOf)
-
-          outside = scope.names.reject { |name| covers_type?(qualifier, name) }
-          next if outside.size == scope.names.size
-
-          limits = outside.map { |name| required_upper_bound(id, rule.prop, 0, qualifier: name, except: except) }
-          return [evidence(id, type), *limits] if limits.all?
+        # 全称条件は同じ参照先すべてに効くため、必要数を保ったまま範囲を絞れる。
+        all = requirement_source(id, except: except) do |constraint|
+          constraint.is_a?(Axioms::Universal) && supers.include?(constraint.prop) &&
+            constraint.implies?(@schema, qualifier)
         end
+        if all
+          proof = evidence(id, all)
+          return proof.equal?(source) ? [source] : [source, proof]
+        end
+        next unless scope.is_a?(Axioms::UnionOf)
+
+        outside = scope.names.reject { |name| covers_type?(qualifier, name) }
+        next if outside.size == scope.names.size
+
+        limits = outside.map { |name| required_upper_bound(id, rule.prop, 0, qualifier: name, except: except) }
+        return [source, *limits] if limits.all?
       end
       nil
     end
@@ -160,14 +152,14 @@ module Onto
       value_evidence(id, prop, value)
     end
 
-    def value_evidence(id, prop, value)
+    def value_evidence(id, prop, value, premises = [])
       @schema.property!(prop)
       record = @records.fetch(id)
       proof = @relations.proof(id, prop, value)
-      return proof if proof
-      return unless Array(record.props[prop]).include?(value)
+      return proof if proof && premises.empty?
+      return unless proof || Array(record.props[prop]).include?(value)
 
-      Evidence.new(:value, id, prop, value)
+      Evidence.new(:value, id, prop, value, proof ? [proof, *premises] : premises)
     end
 
     def instance_of?(id, concept = nil)
@@ -215,6 +207,22 @@ module Onto
     end
 
     private
+
+    def each_minimum(id, except)
+      @existentials[id]&.each_value { |rule, proof| yield rule, proof, 1, rule.required }
+      @types_map.fetch(id).each do |type|
+        next if type == except
+
+        @schema.concepts.fetch(type).requirements.each do |rule|
+          case rule
+          when Axioms::MinCardinality, Axioms::ExactCardinality
+            yield rule, evidence(id, type), rule.minimum, rule.qualifier
+          when Axioms::SomeValuesFrom
+            yield rule, evidence(id, type), 1, rule.required
+          end
+        end
+      end
+    end
 
     def tightest_bound(id, prop, threshold, qualifier, except)
       supers = @schema.super_properties_of(prop)

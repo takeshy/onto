@@ -106,9 +106,22 @@ module Onto
                    "型の排他性"
                  end
         ":#{subject} と :#{object} は別個体です（#{reason}）。"
-      when :some_values_from then ":#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が存在します。"
+      when :some_values_from
+        if object.is_a?(Array) && object.first == :some_values_from
+          ":#{subject} の :#{predicate} に#{Axioms::Filler.describe(object)}を満たす個体が存在します。"
+        else
+          ":#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が存在します。"
+        end
+      when :nested_some then "参照先 :#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が必要です。"
+      when :same_some then "同一性により :#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が必要です。"
+      when :impossible_some then ":#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} は存在できません。"
       when :all_values_from_not then ":#{subject} の :#{predicate} の全要素が :#{object} と排他的です。"
-      when :all_values_from then ":#{subject} の :#{predicate} の全要素が #{Axioms::Filler.describe(object)} に属します。"
+      when :all_values_from
+        if object.is_a?(Array) && object.first == :some_values_from
+          ":#{subject} の :#{predicate} の全要素が#{Axioms::Filler.describe(object)}を満たします。"
+        else
+          ":#{subject} の :#{predicate} の全要素が #{Axioms::Filler.describe(object)} に属します。"
+        end
       when :qualified_value
         fact = premises.last
         key = case fact.kind

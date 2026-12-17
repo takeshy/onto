@@ -7,7 +7,11 @@ module Onto
 
       def initialize(prop, target)
         @prop = Onto.name!(prop)
-        @target = is_a?(AllValuesFrom) && target.is_a?(UnionOf) ? target : Onto.name!(target)
+        @target = if is_a?(AllValuesFrom) && (target.is_a?(UnionOf) || target.is_a?(SomeValuesFrom))
+                    target
+                  else
+                    Onto.name!(target)
+                  end
         freeze
       end
 
@@ -18,6 +22,10 @@ module Onto
 
       def type_dependencies
         [@prop]
+      end
+
+      def dependency_path
+        @target.is_a?(SomeValuesFrom) ? [@prop, *@target.dependency_path] : [@prop]
       end
 
       def excludes?(schema, concept)
@@ -84,6 +92,11 @@ module Onto
         end
         each_failure(ctx, id) do |source, message|
           lines << %Q(  i_#{source} -.->|"#{message}"| c_#{target})
+        end
+        if @target.is_a?(SomeValuesFrom)
+          Array(ctx.property_value(id, @prop)).uniq.each do |value|
+            lines.concat(@target.to_mermaid_lines(ctx, value, target)) if ctx.records.key?(value)
+          end
         end
         lines
       end
