@@ -13,6 +13,7 @@ ruby -Ilib examples/cafe.rb --shacl > menu.shacl.ttl
 ruby -Ilib examples/cafe.rb --mermaid > cafe.mmd
 ruby -Ilib examples/cafe.rb --mermaid ContainsCoffee > coffee.mmd
 ruby -Ilib examples/cafe.rb --mermaid Blend > blend.mmd
+ruby -Ilib examples/library.rb
 ruby -Ilib examples/regions.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
@@ -51,7 +52,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.9.1.gem
+gem install ./pkg/onto-0.10.0.gem
 ```
 
 ## 最小例
@@ -521,7 +522,35 @@ Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitivePrope
 - 投影では、所属する型のうち、ほかの所属型の親や祖先にあたらない概念を名前順で優先します。たとえば独立した `Alpha` と `Zeta` が同じメソッドを定義すると、両方に属する個体では `Alpha` が先です。親のメソッド探索には Ruby の `include` 順が使われます。複数の親を宣言した場合は、Ruby では後から `include` した親を先に探索します。
 - 排他な型が同じ個体に成立した場合や、すでに所属する概念の制約に既知の反例がある場合、`world.reason` は `Onto::InconsistencyError` を送出します。最後に成功したスナップショットは引き続き使えます。
 
-### 全称制約を所属から逆向きに使う
+### 全称制約で参照先の型を推論する
+
+0.10 から `all_values_from` に `is_a:` を指定できます。[図書リストの例](examples/library.rb) では、`BookList` を「項目がすべて書籍であるコレクション」と定義します。
+
+```ruby
+require_relative "examples/library"
+
+world = LibraryDemo.new_world
+before = world.reason
+puts before[:work].citation                    # 『銀河鉄道の夜』
+p before[:featured].is_a?(LibraryDemo::Library::BookList)  # true
+puts before.explain(:featured, :BookList)
+
+world[:books].items = []
+after = world.reason
+p after[:work].respond_to?(:citation)          # false
+p after[:books].is_a?(LibraryDemo::Library::HasBook)  # false
+puts before[:work].citation                    # 『銀河鉄道の夜』
+```
+
+| 分かっていること | 導けること |
+| --- | --- |
+| `books` は `BookList` で、`items` に `work` を含む | 未閉鎖でも `work` は `Book`。書籍のメソッドが使える |
+| `featured` は `Collection` で、閉鎖した `items` の全要素が `Book` | `featured` は `BookList`。閉鎖リストが空でも成立する |
+| `books` は `BookList` で、既知の項目がない | 書籍が存在するかは未確定。書籍を一つ以上含む `HasBook` は導けない |
+
+定義は `equivalent_to all_values_from(:items, is_a: :Book)` です。逆向きの推論では登録済みの個体にだけ型とその祖先を追加します。`Book` と排他的な `Film` が既知の項目なら、明示した `BookList` の制約と矛盾します。推論した型は保存や Turtle の明示事実には含まれません。
+
+### 全称制約で参照先の非所属を推論する
 
 すでに `DairyFree` に属するラテでは、材料の列挙が未完でも、既知の材料が `Dairy` に属さないと分かります。この証拠を、同じ材料を原料に使う別の個体の分類に利用できます。
 
@@ -543,7 +572,7 @@ puts result.explain_not(:x, :Dairy)
 
 `x` 自身の原料は不明なので、`x` に `NonDairyIngredient` は付きません。`y` の原料を開くか、`latte` の明示型を撤回すると、次の推論で `y` からもこの型が外れます。`x` を `Dairy` と明示すると、材料の閉鎖に関係なく矛盾になります。
 
-この逆向きの規則は `all_values_from(..., not_a: ...)` の登録済みの参照先に適用します。存在制約から未知の個体を生成する機能や一般の OWL 2 推論には対応していません。
+`all_values_from` には `is_a:` と `not_a:` のどちらか一方を指定します。対象はオブジェクトプロパティです。存在制約から未知の個体を生成する機能や一般の OWL 2 推論には対応していません。
 
 ### 指定した値を持つ条件
 
@@ -665,15 +694,15 @@ bundle exec rake build
 
 ### W3C の OWL 2 テスト
 
-`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 18 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 21 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
 
-検査するのは、前提が整合し指定の結論をすべて導ける 15 件と、前提が不整合になる 3 件です。対象は型の継承、排他性、個体の相異性、逆関係・対称性・推移性、domain・range、`has_value` と `some_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+含意 17 件、非含意 1 件、不整合 3 件を検査します。対象は型の継承、排他性、個体の相異性、逆関係・対称性・推移性、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-カフェの固定例 2 件と、既定では乱数シード 1729 で生成した 64 件を検査します。登録順、型、参照、閉鎖、相異性を変え、推論前の `world.to_turtle` を HermiT に読み込ませます。不整合の有無と、整合している場合は全個体の名前付きの型を比較します。差があれば最初の入力を Turtle で表示して失敗します。カフェの範囲での回帰検査であり、OWL 2 全体の完全性を保証するものではありません。
+カフェと図書リストの固定例 5 件に加え、既定では乱数シード 1729 でカフェの例を 64 件生成します。登録順、型、参照、閉鎖、相異性を変え、推論前の `world.to_turtle` を HermiT に読み込ませます。不整合の有無と、整合している場合は全個体の名前付きの型を比較します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300
