@@ -30,6 +30,11 @@ class W3CTest < Minitest::Test
   private
 
   def assert_non_entailment(world, query)
+    if query in [property, "rdf:type", "owl:TransitiveProperty"]
+      refute_includes transitivity_probe(world, property.to_sym), :probe_end
+      return
+    end
+
     query => [subject, "someValuesFrom", property, filler]
     id, prop = subject.to_sym, property.to_sym
     exists = Onto::Axioms::SomeValuesFrom.new(prop, W3C::WorldBuilder.concept_name(filler))
@@ -47,11 +52,25 @@ class W3CTest < Minitest::Test
     assert exists.satisfied?(world.reason, id)
   end
 
+  def transitivity_probe(world, prop)
+    world.individual(:probe_start).public_send("#{prop}=", [:probe_middle])
+    world.individual(:probe_middle).public_send("#{prop}=", [:probe_end])
+    world.individual(:probe_end)
+    targets = Array(world.reason.property_value(:probe_start, prop))
+    assert_includes targets, :probe_middle
+    targets
+  end
+
   def assert_entails(snapshot, subject, predicate, object)
     s, o = subject.to_sym, object.to_sym
     type = W3C::WorldBuilder.concept_name(o)
     case predicate
     when "rdf:type"
+      if object == "owl:TransitiveProperty"
+        assert_includes transitivity_probe(snapshot.schema.new_world, s), :probe_end
+        return
+      end
+
       assert snapshot.instance_of?(s, type), snapshot.explain_not(s, type)
     when "notType"
       # 補集合への所属には非所属の証明が必要。型が見つからないだけでは通さない。
@@ -60,6 +79,11 @@ class W3CTest < Minitest::Test
       assert snapshot.different?(s, o), "Missing difference between #{subject} and #{object}"
     when "rdfs:subClassOf"
       assert_includes snapshot.schema.ancestors_of(W3C::WorldBuilder.concept_name(s)), type
+    when "rdfs:subPropertyOf"
+      probe = snapshot.schema.new_world
+      probe.individual(:source).public_send("#{s}=", [:target])
+      probe.individual(:target)
+      assert_includes Array(probe.reason.property_value(:source, o)), :target
     when "rdfs:domain", "rdfs:range"
       # 任意の新しい辺に対し、主語・目的語の該当側に上位型が付くか検査する。
       probe = snapshot.schema.new_world
@@ -67,7 +91,7 @@ class W3CTest < Minitest::Test
       probe.individual(:target)
       endpoint = predicate == "rdfs:domain" ? :source : :target
       assert probe.reason.instance_of?(endpoint, type), "Missing #{predicate} #{object} for #{subject}"
-    when "p", "q"
+    when "p", "q", "p2", "hasAunt"
       assert_includes Array(snapshot.property_value(s, predicate.to_sym)), o
     else
       flunk "Unsupported conclusion predicate #{predicate}"

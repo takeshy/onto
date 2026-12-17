@@ -13,6 +13,7 @@ module W3C
       @types = Hash.new { |h, name| h[name] = [] }
       @edges = Hash.new { |h, pair| h[pair] = [] }
       @different = []
+      @chains = []
     end
 
     def build(premise)
@@ -33,12 +34,19 @@ module W3C
     end
 
     def register(subject, predicate, object, filler = nil)
+      if predicate == "owl:propertyChainAxiom"
+        path = object.map(&:to_sym)
+        (path + [subject.to_sym]).each { |prop| @properties[prop] }
+        @chains << [path, subject.to_sym]
+        return
+      end
+
       s, o = subject.to_sym, object.to_sym
       case predicate
       when "rdf:type"
         case object
         when "owl:TransitiveProperty" then @properties[s][:transitive] = true
-        when "owl:SymmetricProperty" then @properties[s][:inverse_of] = s
+        when "owl:SymmetricProperty" then @properties[s][:symmetric] = true
         when /:/ then raise "Unsupported rdf:type #{object}"
         else @types[s] << declare(o)
         end
@@ -50,6 +58,9 @@ module W3C
         @different << [s, o]
       when "owl:inverseOf"
         @properties[s][:inverse_of] = o
+        @properties[o]
+      when "rdfs:subPropertyOf"
+        (@properties[s][:sub_property_of] ||= []) << o
         @properties[o]
       when "rdfs:domain", "rdfs:range"
         @properties[s][predicate.delete_prefix("rdfs:").to_sym] = declare(o)
@@ -64,7 +75,7 @@ module W3C
       when "owl:hasValue"
         @types[o]
         @classes[declare(s)] << [predicate, o]
-      when "p", "q"
+      when "p", "q", "p1", "p2", "hasMother", "hasSister"
         @types[s]
         @types[o]
         @properties[predicate.to_sym]
@@ -75,8 +86,9 @@ module W3C
     end
 
     def schema
-      classes, properties = @classes, @properties
+      classes, properties, chains = @classes, @properties, @chains
       Onto.define(prefix: "urn:onto:w3c:") do
+        chains.each { |path, result| property_chain path, implies: result }
         # property の定義場所だけを用意する。個体の型や domain は追加しない。
         concept :Properties do
           properties.each { |prop, options| property prop, multiple: true, **options }

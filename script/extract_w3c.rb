@@ -72,9 +72,13 @@ module W3C
       graph
     end
 
-    # WebOnt-allValuesFrom-002 の空白ノードは「ある C が p の値」という存在量化。
     def non_entailment(xml)
       graph = logical_graph(xml)
+      if graph.count == 1 && graph.first.predicate == RDF.type && graph.first.object == RDF::OWL.TransitiveProperty
+        return { notEntailed: [name(graph.first.subject), "rdf:type", "owl:TransitiveProperty"] }
+      end
+
+      # WebOnt-allValuesFrom-002 の空白ノードは「ある C が p の値」という存在量化。
       edge = graph.find { |st| st.subject.uri? && st.object.node? }
       type = graph.first_object([edge.object, RDF.type, nil]) if edge
       raise "Unsupported non-conclusion" unless graph.count == 2 && type&.uri?
@@ -104,7 +108,12 @@ module W3C
         next if p == RDF.type && o == RDF::OWL.AllDisjointClasses
         next if [RDF.first, RDF.rest, RDF::OWL.complementOf].include?(p)
 
-        if p == RDF::OWL.members && graph.has_statement?(RDF::Statement(s, RDF.type, RDF::OWL.AllDisjointClasses))
+        if p == RDF::OWL.propertyChainAxiom
+          path = RDF::List.new(subject: o, graph: graph).map { |step| name(step) }
+          raise "Invalid property chain" if path.size < 2
+
+          rows << [name(s), name(p), path]
+        elsif p == RDF::OWL.members && graph.has_statement?(RDF::Statement(s, RDF.type, RDF::OWL.AllDisjointClasses))
           members = RDF::List.new(subject: o, graph: graph).map { |item| name(item) }
           raise "Empty AllDisjointClasses" if members.size < 2
 

@@ -5,9 +5,14 @@ module W3C
   SHA256 = "f3590e0f99d9110b3bd33cc257c81ae03b68f7d1a0b63bc1c1b4f34ed54e5574"
   FIXTURE = File.expand_path("cases.json", __dir__)
   IDS = %w[
+    chain2trans1
     DisjointClasses-001
     DisjointClasses-002
     DisjointClasses-003
+    New-Feature-ObjectPropertyChain-001
+    New-Feature-ObjectPropertyChain-BJP-003
+    New-Feature-ObjectPropertyChain-BJP-004
+    rdfbased-sem-chain-def
     rdfbased-sem-char-symmetric-inst
     rdfbased-sem-char-transitive-inst
     rdfbased-sem-eqdis-disclass-inst
@@ -17,7 +22,11 @@ module W3C
     rdfbased-sem-rdfs-range-cond
     rdfbased-sem-rdfs-subclass-cond
     rdfbased-sem-rdfs-subclass-trans
+    rdfbased-sem-rdfs-subprop-cond
+    rdfbased-sem-rdfs-subprop-trans
+    rdfbased-sem-rdfsext-domain-subprop
     rdfbased-sem-rdfsext-domain-superclass
+    rdfbased-sem-rdfsext-range-subprop
     rdfbased-sem-rdfsext-range-superclass
     rdfbased-sem-restrict-allvalues-inst-obj
     rdfbased-sem-restrict-hasvalue-inst-obj

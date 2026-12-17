@@ -4,6 +4,7 @@ require "tmpdir"
 require_relative "../examples/cafe"
 require_relative "../examples/library"
 require_relative "../examples/latte"
+require_relative "../examples/origins"
 
 module HermitComparison
   module_function
@@ -44,6 +45,21 @@ module HermitComparison
     world
   end
 
+  # 下位プロパティと上位プロパティの混在、対称辺、循環、連鎖と逆辺を検査する。
+  def generate_origins(random)
+    world = OriginsDemo::Menu.new_world
+    ids = %i[a b c d e f]
+    ids.shuffle(random: random).each do |id|
+      item = world.individual(id, type: id == :f ? :Oat : [])
+      %i[main_ingredients ingredients made_from pairs_with source_for].each do |prop|
+        next unless random.rand(3).zero?
+
+        item.public_send("#{prop}=", ids.sample(random.rand(1..2), random: random))
+      end
+    end
+    world
+  end
+
   def classify(world)
     snap = world.reason
     raise "Turtle differs from original facts" unless snap.to_turtle == world.to_turtle
@@ -80,7 +96,13 @@ module HermitComparison
     cases["latte-no-named-shot"][:special].assert_type!(:Latte)
     cases["latte-closed-empty"] = LatteDemo.new_world
     cases["latte-closed-empty"][:special].close_property!(:ingredients)
+    cases["origins"] = OriginsDemo.new_world
+    cases["origins-closed-empty"] = OriginsDemo.new_world
+    cases["origins-closed-empty"][:latte].close_property!(:ingredients)
     count.times { |i| cases["random-#{i}"] = generate(random) }
+    # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
+    origins = Random.new(seed)
+    count.times { |i| cases["origins-#{i}"] = generate_origins(origins) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each { |name, world| File.binwrite(File.join(dir, "#{name}.ttl"), world.to_turtle) }
@@ -101,7 +123,7 @@ module HermitComparison
         end
         "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
       end
-      puts "HermiT seed=#{seed} random=#{count} total=#{cases.size} inconsistent=#{conflicts} mismatches=#{failures.size}"
+      puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} total=#{cases.size} inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")
         warn cases.fetch(failures.first.split(':').first).to_turtle
