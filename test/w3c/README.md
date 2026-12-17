@@ -1,6 +1,6 @@
 # W3C OWL 2 の回帰テスト
 
-[OWL 2 Conformance 第3節](https://www.w3.org/TR/owl2-test/#Test_Cases) に基づき、[W3C のアーカイブ](https://www.w3.org/2009/11/owl-test/approved/semantics-direct.rdf) のうち `Approved` かつ `DIRECT` のテストから、前提と結論を Onto で検査できるものを選んでいます。対象は [manifest.rb](manifest.rb) に明記した 49 件です。未選択のケースについては合否を判定しません。
+[OWL 2 Conformance 第3節](https://www.w3.org/TR/owl2-test/#Test_Cases) に基づき、[W3C のアーカイブ](https://www.w3.org/2009/11/owl-test/approved/semantics-direct.rdf) のうち `Approved` かつ `DIRECT` のテストから、前提と結論を Onto で検査できるものを選んでいます。対象は [manifest.rb](manifest.rb) に明記した 51 件です。未選択のケースについては合否を判定しません。
 
 | 検査する内容 | 件数 | Onto での扱い |
 | --- | ---: | --- |
@@ -11,14 +11,19 @@
 | domain・range・継承 | 6 | 型と祖先を検査。上位クラスへの domain・range の含意は、新しい主語と目的語を持つ任意の辺で検査 |
 | 値制約・存在制約 | 3 | 名前を持つ制約を `equivalent_to` で表し、主語の型と `has_value` から導出した参照を検査 |
 | 全称制約 | 3 | 参照先の型の含意 2 件と、参照先の存在を含意しない 1 件を検査 |
+| 整数の範囲制約 | 2 | 必要な値の範囲と全称制約の衝突を検査 |
 | 相異性 | 2 | `different?` で対称性と排他的な型に基づく相異性を検査 |
 | 同一性 | 6 | 反射性・対称性・推移性と、`differentFrom` または `AllDifferent` との衝突を検査 |
 | 個数制約・機能性 | 8 | `functional`・上限 1 による同一性、上限 0・2 の違反、厳密個数と上下限の相互含意を検査 |
 | 型を指定した個数制約 | 4 | 型と相異性による下限、上限から導く非所属と同一性、上限 0 の違反を検査 |
 
-[抽出処理](../../script/extract_w3c.rb) は RDF/XML の前提と結論を読み、IRI をケース内で一意なローカル名に短縮します。元の識別子と作成者は [cases.json](cases.json) に収録しています。クラス名には Ruby の定数名にするため接頭辞を付けます。テスト用の変換処理は gem に含まれません。
+[抽出処理](../../script/extract_w3c.rb) は整数の 2 件を除いて RDF/XML の前提と結論を読み、IRI をケース内で一意なローカル名に短縮します。元の識別子と作成者は [cases.json](cases.json) に収録しています。クラス名には Ruby の定数名にするため接頭辞を付けます。テスト用の変換処理は gem に含まれません。
 
 [実行時](../w3c_test.rb) は前提だけで World を作ります。含意テストでは推論に成功し、結論の全項目が成立する必要があります。不整合テストでは `world.reason` からの `Onto::InconsistencyError` だけを成功とします。テスト用の抽出処理では `owl:AllDifferent` の `owl:members` と `owl:distinctMembers` を各ペアの相異性に展開します。製品の Turtle 読み込みが対象とするのは個体間の `owl:sameAs` と `owl:differentFrom` です。プロパティ名の置換やプロファイル判定は扱いません。
+
+### 整数の範囲制約
+
+`Contradicting datatype Restrictions` と `datatype-restriction-min-max-inconsistency` は Functional Syntax の前提を使います。この 2 件に必要な宣言、型の表明と `SubClassOf` の整数制約だけを読み、未対応の式があれば抽出を中止します。`DataOneOf` は連続する整数 2 個に限り、同じ値集合を表す閉区間に変換します。
 
 ### 個数制約と同一性
 

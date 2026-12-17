@@ -6,6 +6,8 @@ module W3C
   FIXTURE = File.expand_path("cases.json", __dir__)
   IDS = %w[
     chain2trans1
+    Contradicting\ datatype\ Restrictions
+    datatype-restriction-min-max-inconsistency
     DisjointClasses-001
     DisjointClasses-002
     DisjointClasses-003

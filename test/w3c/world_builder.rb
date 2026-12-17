@@ -72,6 +72,9 @@ module W3C
       when "subClassOfAll"
         @properties[o]
         @classes[declare(s)] << [predicate, o, declare(filler)]
+      when "dataSomeValuesFrom", "dataAllValuesFrom"
+        @properties[o][:type] = :integer
+        @classes[declare(s)] << [predicate, o, filler.transform_keys(&:to_sym)]
       when "owl:onProperty"
         @properties[o]
         @classes[declare(s)] << [predicate, o]
@@ -110,6 +113,8 @@ module W3C
               case predicate
               when "rdfs:subClassOf" then sub_class_of other
               when "subClassOfAll" then sub_class_of all_values_from(other, is_a: filler)
+              when "dataSomeValuesFrom" then sub_class_of data_some_values_from(other, **filler)
+              when "dataAllValuesFrom" then sub_class_of data_all_values_from(other, **filler)
               when "owl:disjointWith" then disjoint_with other
               when "owl:someValuesFrom" then equivalent_to some_values_from(on_property, is_a: other)
               when "owl:allValuesFrom" then equivalent_to all_values_from(on_property, is_a: other)

@@ -8,6 +8,7 @@ require_relative "../examples/origins"
 require_relative "../examples/orders"
 require_relative "../examples/accounts"
 require_relative "../examples/sets"
+require_relative "../examples/prices"
 
 module HermitComparison
   module_function
@@ -107,6 +108,17 @@ module HermitComparison
     world
   end
 
+  def generate_prices(random)
+    world = PricesDemo::Menu.new_world
+    %i[a b c].each do |id|
+      type = [[], :Product, :BudgetMenu, :FixedOffer, :Cheap, :LunchOffer, :LowPricesOnly].sample(random: random)
+      item = world.individual(id, type: type)
+      item.price = [-1, 0, 299, 300, 498, 499, 500, 501].sample(random.rand(3), random: random)
+      item.label = [nil, "", "茶", "アイス茶", "長い商品名"].sample(random: random)
+    end
+    world
+  end
+
   def classify(world)
     snap = world.reason
     raise "Turtle differs from original facts" unless snap.to_turtle == world.to_turtle
@@ -187,6 +199,12 @@ module HermitComparison
     cases["sets-common-type"] = common
     cases["sets-forced-identity"] = common.dup
     cases["sets-forced-identity"].assert_different!(:cake, :tea)
+    cases["prices"] = PricesDemo.new_world
+    cases["prices-conflict"] = PricesDemo.new_world
+    cases["prices-conflict"][:latte].assert_type!(:BudgetMenu)
+    cases["prices-existence"] = PricesDemo::Menu.new_world
+    cases["prices-existence"].individual(:a, type: :LunchOffer)
+    cases["prices-existence"].individual(:b, type: :BudgetMenu)
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -197,6 +215,8 @@ module HermitComparison
     count.times { |i| cases["accounts-#{i}"] = generate_accounts(accounts) }
     sets = Random.new(seed)
     count.times { |i| cases["sets-#{i}"] = generate_set(sets) }
+    prices = Random.new(seed)
+    count.times { |i| cases["prices-#{i}"] = generate_prices(prices) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each { |name, world| File.binwrite(File.join(dir, "#{name}.ttl"), world.to_turtle) }
@@ -218,7 +238,7 @@ module HermitComparison
         "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
       end
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
-           "total=#{cases.size} inconsistent=#{conflicts} mismatches=#{failures.size}"
+           "prices=#{count} total=#{cases.size} inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")
         warn cases.fetch(failures.first.split(':').first).to_turtle

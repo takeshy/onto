@@ -1,5 +1,7 @@
 {
   "chain2trans1": {"creator":"Bijan Parsia","premise":[["p","owl:propertyChainAxiom",["p","p"]]],"expected":[["p","rdf:type","owl:TransitiveProperty"]]},
+  "Contradicting datatype Restrictions": {"creator":"Birte Glimm","premise":[["A","dataAllValuesFrom","dp",{"gte":3,"lte":4}],["A","dataAllValuesFrom","dp",{"gte":2,"lte":3}],["A","dataSomeValuesFrom","dp",{"gte":4}],["a","rdf:type","A"]],"expected":"InconsistencyTest"},
+  "datatype-restriction-min-max-inconsistency": {"creator":"Birte Glimm","premise":[["A","dataSomeValuesFrom","dp",{"gte":18}],["A","dataAllValuesFrom","dp",{"lte":10}],["a","rdf:type","A"]],"expected":"InconsistencyTest"},
   "DisjointClasses-001": {"creator":"Mike Smith","premise":[["Boy","owl:disjointWith","Girl"],["Stewie","rdf:type","Boy"]],"expected":[["Stewie","notType","Girl"]]},
   "DisjointClasses-002": {"creator":"Mike Smith","premise":[["Boy","owl:disjointWith","Girl"],["Stewie","rdf:type","Boy"],["Stewie","rdf:type","Girl"]],"expected":"InconsistencyTest"},
   "DisjointClasses-003": {"creator":"Mike Smith","premise":[["Boy","owl:disjointWith","Dog"],["Boy","owl:disjointWith","Girl"],["Girl","owl:disjointWith","Dog"],["Stewie","rdf:type","Boy"]],"expected":[["Stewie","notType","Dog"],["Stewie","notType","Girl"]]},

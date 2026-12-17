@@ -4,6 +4,7 @@ require "digest"
 require "json"
 require "rdf/rdfxml"
 require "rexml/document"
+require "strscan"
 require_relative "../test/w3c/manifest"
 
 # 開発時だけ使う。固定した W3C アーカイブの選択済みケースに限る。
@@ -26,7 +27,8 @@ module W3C
 
         @names = {}
         types = resources(test, "rdf:type")
-        premise = triples(test.elements["test:rdfXmlPremiseOntology"].text)
+        xml = test.elements["test:rdfXmlPremiseOntology"]
+        premise = xml ? triples(xml.text) : integer_premise(test.elements["test:fsPremiseOntology"].text)
         expected = if types.include?("#{TEST}InconsistencyTest")
                      "InconsistencyTest"
                    elsif types.include?("#{TEST}PositiveEntailmentTest") && types.include?("#{TEST}ConsistencyTest")
@@ -43,6 +45,46 @@ module W3C
     end
 
     private
+
+    # 整数の 2 件は Functional Syntax のみ。未対応の式を読み飛ばさずに検査する。
+    def integer_premise(text)
+      scanner = StringScanner.new(text)
+      scanner.skip(/\s*Prefix\(:=<http:\/\/example\.org\/>\)\s*Prefix\(xsd:=<http:\/\/www\.w3\.org\/2001\/XMLSchema#>\)\s*Ontology\(/) ||
+        raise("Unexpected integer premise")
+      rows = []
+      loop do
+        scanner.skip(/\s*/)
+        break if scanner.skip(/\)\s*\z/)
+        next if scanner.skip(/Declaration\((?:NamedIndividual|DataProperty|Class)\(:\w+\)\)/)
+
+        if scanner.scan(/ClassAssertion\(:(\w+)\s+:(\w+)\)/)
+          rows << [scanner[2], "rdf:type", scanner[1]]
+        elsif scanner.scan(/SubClassOf\(:(\w+)\s+Data(Some|All)ValuesFrom\(:(\w+)\s+/)
+          owner, quantifier, prop = scanner.captures
+          facets = integer_facets(scanner)
+          raise "Unclosed data restriction" unless scanner.skip(/\s*\)\s*\)/)
+
+          rows << [owner, "data#{quantifier}ValuesFrom", prop, facets]
+        else
+          raise "Unsupported expression: #{scanner.peek(60)}"
+        end
+      end
+      rows
+    end
+
+    def integer_facets(scanner)
+      if scanner.scan(/DatatypeRestriction\(xsd:integer\s+xsd:(min|max)Inclusive\s+"(\d+)"\^\^xsd:integer\s*\)/)
+        { (scanner[1] == "min" ? "gte" : "lte") => Integer(scanner[2]) }
+      elsif scanner.scan(/DataOneOf\("(\d+)"\^\^xsd:integer\s+"(\d+)"\^\^xsd:integer\)/)
+        # 連続した整数 2 値だけは、同じ値集合を閉区間で表せる。
+        low, high = scanner.captures.map(&:to_i).sort
+        raise "Noncontiguous integer enumeration" unless high == low + 1
+
+        { "gte" => low, "lte" => high }
+      else
+        raise "Unsupported integer range"
+      end
+    end
 
     def resources(test, name)
       test.elements.to_a(name).map { |element| element.attributes["rdf:resource"] }
