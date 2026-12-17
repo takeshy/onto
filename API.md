@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.48 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.49 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -17,6 +17,7 @@
 | 証明・出典の監査 | `snapshot.proofs`、`facts_from`、`depends_on`、`essential_sources`、`without_source`、`world.retract_source!` |
 | 差分 | `diff.changed_sources`、個体別の `changed_classifications`、`newly_refuted_types`、`no_longer_refuted_types`、`added_negative_types`、`removed_negative_types`、`changed_fact_sources`、`changed_evidence`、`changed_type_sources`、`changed_method_sources` |
 | 入力差分 | `world.fact_diff(other)`、`Onto::FactDiff` の `changed_ids`、`[]`、`source_changes`、`registration_order`、`empty?`、`explain`、未設定を示す `Onto::FactDiff::UNSET` |
+| 入力差分の適用・取り消し | `changes.apply_to(world, validate: nil, strict_methods: false)`、`changes.reverse`、`world.transaction(changes: changes)` |
 | スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`super_properties_of`、`property_chains`、`to_turtle` |
 | 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、`assert_same!`、`retract_same!`、`assert_not!`、`retract_not!`、閉鎖・解除 |
 | 検証付き編集 | `world.transaction`、`Onto::TransactionResult` の `committed?`、`stale?`、`input_diff`、`snapshot`、`violations`、`error`、`conflicts`、`method_conflicts` |
@@ -30,6 +31,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.49 から `world.fact_diff(other)` は比較時点の両方の明示事実を保持します。`changes.apply_to(world)` で適用し、`changes.reverse.apply_to(world)` で取り消せます。いずれも適用前に入力の一致を確認して再推論します。
 
 - 0.48 から 同じスキーマの World の明示事実を `fact_diff` で比較できます。`recheck` の全結果と `stale?` が真の適用・編集結果には `input_diff` が入ります。
 

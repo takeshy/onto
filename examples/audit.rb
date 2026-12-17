@@ -41,4 +41,13 @@ if $PROGRAM_NAME == __FILE__
   abort "Repair failed" unless fixed.committed?
   puts "restored points = #{shop.reason[:order].points}"
   puts "retained price = #{shop[:coffee].price}"
+
+  proposed = shop.dup
+  proposed[:coffee].price = 700
+  price_change = shop.fact_diff(proposed)
+  updated = price_change.apply_to(shop, validate: ShopDemo::Checkout)
+  abort "Price update failed" unless updated.committed?
+  restored = price_change.reverse.apply_to(shop, validate: ShopDemo::Checkout)
+  abort "Undo failed" unless restored.committed?
+  puts "price after update and undo = #{updated.snapshot[:coffee].price} -> #{shop[:coffee].price}"
 end

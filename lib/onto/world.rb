@@ -92,23 +92,12 @@ module Onto
     def reason(strict_methods: false, previous: nil)
       raise ArgumentError, "strict_methods は真偽値で指定してください" unless [true, false].include?(strict_methods)
 
-      registry = sources
-      records = @records.transform_values { |r| r.dup_frozen(registry) }.freeze
-      unless previous.nil?
-        snapshot = Incremental.new(previous, @schema, records, @different_pairs, @asserted_identity_pairs, registry).run
-      end
-      snapshot ||= Reasoner.new(@schema, records, @different_pairs, sources: registry,
-                               asserted_identity_pairs: @asserted_identity_pairs).run
-      strict_methods ? snapshot.check_method_conflicts! : snapshot
+      reason_from(frozen_facts, strict_methods, previous)
     end
 
     # 不整合で reason できない World も比較できる。推論結果は使わない。
     def same_facts?(other)
-      other.is_a?(World) && @schema.equal?(other.schema) &&
-        @sources == other.sources && @different_pairs == other.different_pairs &&
-        @asserted_identity_pairs == other.asserted_identity_pairs &&
-        @records.keys == other.records.keys &&
-        @records.all? { |id, record| Record.same_facts?(record, other[id]) }
+      other.is_a?(World) && matches_input?(other)
     end
 
     def fact_diff(other)
@@ -116,23 +105,39 @@ module Onto
         raise ArgumentError, "同じスキーマの World が必要です"
       end
 
-      FactDiff.new(records: [@records, other.records], sources: [@sources, other.sources],
-                   different_pairs: [@different_pairs, other.different_pairs],
-                   identity_pairs: [@asserted_identity_pairs, other.asserted_identity_pairs])
+      FactDiff.new(frozen_facts, other.frozen_facts)
     end
 
-    def transaction(validate: nil, strict_methods: false)
-      raise ArgumentError, "transaction に編集ブロックが必要です" unless block_given?
+    def transaction(validate: nil, strict_methods: false, changes: nil)
+      if changes.nil?
+        raise ArgumentError, "transaction に編集ブロックが必要です" unless block_given?
+      else
+        raise ArgumentError, "入力差分と編集ブロックは同時に指定できません" if block_given?
+        unless changes.is_a?(FactDiff) && changes.before.schema.equal?(@schema)
+          raise ArgumentError, "同じスキーマの入力差分が必要です"
+        end
+      end
       raise ArgumentError, "同じ World の transaction は入れ子にできません" if @editing
       raise ArgumentError, "strict_methods は真偽値で指定してください" unless [true, false].include?(strict_methods)
 
       profiles = Validation.profiles(@schema, validate)
-      original = dup
-      draft = original.dup
+      original = changes ? changes.before : frozen_facts
+      if changes && !matches_input?(original)
+        error = StaleWorldError.new("適用先が入力差分の変更前の状態と一致しません",
+                                    input_diff: FactDiff.new(original, frozen_facts))
+        return TransactionResult.new(nil, [].freeze, error)
+      end
+
       @editing = true
       begin
-        yield draft
-        commit_draft(draft, profiles, strict_methods, original)
+        if changes
+          proposed = changes.after
+        else
+          draft = dup
+          yield draft
+          proposed = draft.frozen_facts
+        end
+        commit_facts(proposed, profiles, strict_methods, original)
       ensure
         @editing = false
       end
@@ -193,14 +198,34 @@ module Onto
 
     attr_reader :records, :different_pairs
 
+    def frozen_facts
+      FactState.new(@schema, @records, @sources, @different_pairs, @asserted_identity_pairs)
+    end
+
     private
 
-    def commit_draft(draft, profiles, strict_methods, original)
-      candidate = draft.reason(strict_methods: strict_methods)
+    def matches_input?(other)
+      @schema.equal?(other.schema) && @sources == other.sources && @different_pairs == other.different_pairs &&
+        @asserted_identity_pairs == other.asserted_identity_pairs && @records.keys == other.records.keys &&
+        @records.all? { |id, record| Record.same_facts?(record, other.records[id]) }
+    end
+
+    def reason_from(facts, strict_methods, previous = nil)
+      unless previous.nil?
+        snapshot = Incremental.new(previous, @schema, facts.records, facts.different_pairs,
+                                   facts.asserted_identity_pairs, facts.sources).run
+      end
+      snapshot ||= Reasoner.new(@schema, facts.records, facts.different_pairs, sources: facts.sources,
+                                asserted_identity_pairs: facts.asserted_identity_pairs).run
+      strict_methods ? snapshot.check_method_conflicts! : snapshot
+    end
+
+    def commit_facts(proposed, profiles, strict_methods, original)
+      candidate = reason_from(proposed, strict_methods)
       violations = Validation.violations(profiles, candidate)
       return TransactionResult.new(nil, violations, nil) unless violations.empty?
-      unless same_facts?(original)
-        error = StaleWorldError.new("編集中に元の World が変更されました", input_diff: original.fact_diff(self))
+      unless matches_input?(original)
+        error = StaleWorldError.new("編集中に元の World が変更されました", input_diff: FactDiff.new(original, frozen_facts))
         return TransactionResult.new(nil, [].freeze, error)
       end
 

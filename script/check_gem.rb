@@ -56,6 +56,7 @@ Dir.mktmpdir("onto-gem-") do |dir|
     ["shop", nil, "valid = true"],
     ["audit", nil, "retained price = 650"],
     ["audit", nil, "input price change = [500, 650]"],
+    ["audit", nil, "price after update and undo = 700 -> 650"],
     ["library", nil, "BookList"],
     ["latte", nil, "house_shot"],
     ["origins", nil, "derived_from"],

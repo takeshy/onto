@@ -74,7 +74,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.48.0.gem
+gem install ./pkg/onto-0.49.0.gem
 ```
 
 ## 商品・顧客・注文の定義を再利用する
@@ -828,6 +828,36 @@ puts check.explain
 - 登録済み個体の相対的な順序が変わったときは `input.registration_order`、明示型の相対的な順序が変わったときは `input[id].assertion_order` に前後の配列が入ります。
 - 出典登録の変更は `source_changes`、同一性は `added_asserted_identity_pairs` と `removed_asserted_identity_pairs`、相異性は `added_different_pairs` と `removed_different_pairs` に入ります。これらや個体の登録順だけの変更では `changed_ids` が空になるため、差分全体の有無には `input.empty?` を使います。
 
+### 入力差分を適用し、取り消す
+
+0.49 から `changes.apply_to(world)` で変更を確定し、`changes.reverse.apply_to(world)` で取り消せます。[監査の例](examples/audit.rb) では、会員情報の修正後にコーヒーの価格だけを変更し、元の価格に戻します。
+
+```ruby
+require_relative "examples/cafe"
+
+world = CafeDemo.new_world
+CafeDemo.close_ingredients(world)
+proposed = world.dup
+proposed[:oat_latte].ingredients = [:espresso, :cow_milk]
+changes = world.fact_diff(proposed)
+puts changes.explain
+
+updated = changes.apply_to(world, validate: CafeDemo::MenuProfile, strict_methods: true)
+updated.committed? # => true
+updated.snapshot[:oat_latte].respond_to?(:allergy_badge) # => false
+
+undo = changes.reverse
+restored = undo.apply_to(world, validate: CafeDemo::MenuProfile, strict_methods: true)
+restored.committed? # => true
+restored.snapshot[:oat_latte].respond_to?(:allergy_badge) # => true
+updated.snapshot[:oat_latte].respond_to?(:allergy_badge)  # => false
+```
+
+- 適用先は同じスキーマで、差分の変更前と `same_facts?` が成立する World に限ります。別の個体の変更も競合として扱います。`result.stale?` が真なら適用を止め、`result.input_diff` に想定した入力から実際の入力への差分を返します。
+- 取り消しも通常の適用と同じ検査を通ります。変更前に矛盾があっても、矛盾を解消する差分は適用できます。その矛盾を復活させる取り消しは拒否されます。`validate:` と `strict_methods:` は適用ごとに指定します。
+- `world.transaction(changes: changes, validate: profile)` でも適用できます。編集ブロックとの併用はできません。戻り値は `Onto::TransactionResult` です。成功後は `world[id]` で編集用 Record を取り直してください。
+- 差分は比較時点の両方の World の明示事実を凍結して保持します。個体の追加・削除、順序、未設定と nil、出典や閉鎖状態も復元します。推論結果は毎回計算します。差分を保持するメモリは全個体数に応じて増えるため、履歴を残す場合は保持する件数を決めてください。差分自体のファイル保存と自動マージは対象外です。
+
 ### 変更案を分岐させる
 
 `world.what_if` は現在の World を一度推論して基準を作ります。同じ基準から複数案を試すなら `snapshot.what_if` でその推論を省けます。ブロックには明示した型と値、閉鎖、相異性、同一性、否定表明を引き継いだ編集用の World を渡します。推論した型・値・同一性は再計算します。
@@ -896,7 +926,7 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.48 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。0.49 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
 | 形式 | 保存する条件 | 読み込み |
 | --- | --- | --- |

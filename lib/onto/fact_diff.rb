@@ -1,7 +1,21 @@
 # frozen_string_literal: true
 
 module Onto
-  # 推論できない二つの World も比較する。比較後に編集される Record は保持しない。
+  # World の編集と独立した入力。推論前なので、不整合な状態も保持できる。
+  class FactState
+    attr_reader :schema, :records, :sources, :different_pairs, :asserted_identity_pairs
+
+    def initialize(schema, records, sources, different_pairs, asserted_identity_pairs)
+      @schema = schema
+      @sources = sources.dup.freeze
+      @records = records.transform_values { |r| r.dup_frozen(@sources) }.freeze
+      @different_pairs, @asserted_identity_pairs = different_pairs, asserted_identity_pairs
+      freeze
+    end
+  end
+  private_constant :FactState
+
+  # 推論できない二つの World も比較する。適用と取り消しには凍結した明示事実だけを使う。
   class FactDiff
     UNSET = Object.new.freeze
 
@@ -9,8 +23,15 @@ module Onto
     attr_reader :added_different_pairs, :removed_different_pairs,
                 :added_asserted_identity_pairs, :removed_asserted_identity_pairs
 
-    def initialize(records:, sources:, different_pairs:, identity_pairs:)
-      old, current = records
+    attr_reader :before, :after
+
+    def initialize(before, after)
+      unless before.is_a?(FactState) && after.is_a?(FactState) && before.schema.equal?(after.schema)
+        raise ArgumentError, "同じスキーマの入力が必要です"
+      end
+
+      @before, @after = before, after
+      old, current = before.records, after.records
       left, right = old.keys, current.keys
       @registration_order = FactDiff.order_change(left, right)
       # 変更のない個体では、空の差分を共有する。
@@ -25,12 +46,22 @@ module Onto
         end
       end.freeze
       @changed_ids.freeze
-      previous, registry = sources
+      previous, registry = before.sources, after.sources
       @changed_sources = (previous.keys | registry.keys).select { |id| previous[id] != registry[id] }.sort.freeze
       @source_changes = changed_sources.to_h { |id| [id, [previous[id], registry[id]].freeze] }.freeze
-      @added_different_pairs, @removed_different_pairs = pair_changes(*different_pairs)
-      @added_asserted_identity_pairs, @removed_asserted_identity_pairs = pair_changes(*identity_pairs)
+      @added_different_pairs, @removed_different_pairs = pair_changes(before.different_pairs, after.different_pairs)
+      @added_asserted_identity_pairs, @removed_asserted_identity_pairs =
+        pair_changes(before.asserted_identity_pairs, after.asserted_identity_pairs)
       freeze
+    end
+
+    def reverse = self.class.new(after, before)
+
+    def apply_to(world, validate: nil, strict_methods: false)
+      raise ArgumentError, "適用先には World が必要です" unless world.is_a?(World)
+      raise ArgumentError, "入力差分と編集ブロックは同時に指定できません" if block_given?
+
+      world.transaction(changes: self, validate: validate, strict_methods: strict_methods)
     end
 
     def [](id) = @changes.fetch(id)
