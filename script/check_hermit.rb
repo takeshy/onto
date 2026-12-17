@@ -3,6 +3,7 @@
 require "tmpdir"
 require_relative "../examples/cafe"
 require_relative "../examples/library"
+require_relative "../examples/latte"
 
 module HermitComparison
   module_function
@@ -47,7 +48,15 @@ module HermitComparison
     snap = world.reason
     raise "Turtle differs from original facts" unless snap.to_turtle == world.to_turtle
 
-    snap.types_map.flat_map { |id, types| types.map { |type| "#{id} #{type}" } }.sort
+    rows = snap.types_map.flat_map { |id, types| types.map { |type| "#{id} #{type}" } }
+    snap.schema.properties.each do |prop, spec|
+      next unless spec.object?
+
+      snap.records.each_key do |id|
+        Array(snap.property_value(id, prop)).uniq.each { |target| rows << "#{id} #{prop} #{target}" }
+      end
+    end
+    rows.sort
   rescue Onto::InconsistencyError
     ["INCONSISTENT"]
   end
@@ -65,6 +74,12 @@ module HermitComparison
     cases["book-list-without-witness"][:books].items = []
     cases["book-list-conflict"] = LibraryDemo.new_world
     cases["book-list-conflict"][:work].assert_type!(:Film)
+    cases["house-latte"] = LatteDemo.new_world
+    cases["latte-no-named-shot"] = LatteDemo.new_world
+    cases["latte-no-named-shot"][:special].retract_type!(:HouseLatte)
+    cases["latte-no-named-shot"][:special].assert_type!(:Latte)
+    cases["latte-closed-empty"] = LatteDemo.new_world
+    cases["latte-closed-empty"][:special].close_property!(:ingredients)
     count.times { |i| cases["random-#{i}"] = generate(random) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|

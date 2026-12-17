@@ -28,10 +28,17 @@ public final class HermitCheck {
             if (!reasoner.isConsistent()) {
                 rows.add("INCONSISTENT");
             } else {
+                var properties = ontology.getObjectPropertiesInSignature();
                 for (var individual : ontology.getIndividualsInSignature()) {
                     for (var type : reasoner.getTypes(individual, false).getFlattened()) {
                         if (!type.isOWLThing()) {
                             rows.add(individual.getIRI().getShortForm() + " " + type.getIRI().getShortForm());
+                        }
+                    }
+                    for (var property : properties) {
+                        for (var target : reasoner.getObjectPropertyValues(individual, property).getFlattened()) {
+                            rows.add(individual.getIRI().getShortForm() + " " + property.getIRI().getShortForm()
+                                    + " " + target.getIRI().getShortForm());
                         }
                     }
                 }

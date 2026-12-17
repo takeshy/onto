@@ -54,11 +54,8 @@ module W3C
       when "rdfs:domain", "rdfs:range"
         @properties[s][predicate.delete_prefix("rdfs:").to_sym] = declare(o)
       when "subClassOfAll"
-        # R ⊑ ∀p.C を R ⊑ Fresh, Fresh ≡ ∀p.C と表現する。逆の含意は追加しない。
-        restriction = :"Restriction_#{@classes.size}"
         @properties[o]
-        @classes[declare(s)] << ["rdfs:subClassOf", restriction]
-        @classes[restriction] << ["owl:onProperty", o] << ["owl:allValuesFrom", declare(filler)]
+        @classes[declare(s)] << [predicate, o, declare(filler)]
       when "owl:onProperty"
         @properties[o]
         @classes[declare(s)] << [predicate, o]
@@ -87,9 +84,10 @@ module W3C
         classes.each do |name, rules|
           concept name do
             on_property = rules.assoc("owl:onProperty")&.last
-            rules.each do |predicate, other|
+            rules.each do |predicate, other, filler|
               case predicate
               when "rdfs:subClassOf" then sub_class_of other
+              when "subClassOfAll" then sub_class_of all_values_from(other, is_a: filler)
               when "owl:disjointWith" then disjoint_with other
               when "owl:someValuesFrom" then equivalent_to some_values_from(on_property, is_a: other)
               when "owl:allValuesFrom" then equivalent_to all_values_from(on_property, is_a: other)

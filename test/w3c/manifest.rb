@@ -20,6 +20,7 @@ module W3C
     rdfbased-sem-rdfsext-domain-superclass
     rdfbased-sem-rdfsext-range-superclass
     rdfbased-sem-restrict-allvalues-inst-obj
+    rdfbased-sem-restrict-hasvalue-inst-obj
     rdfbased-sem-restrict-hasvalue-inst-subj
     rdfbased-sem-restrict-somevalues-inst-subj
     WebOnt-allValuesFrom-001
