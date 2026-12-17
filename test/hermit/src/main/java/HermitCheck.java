@@ -30,16 +30,19 @@ public final class HermitCheck {
             } else {
                 var properties = ontology.getObjectPropertiesInSignature();
                 var factory = manager.getOWLDataFactory();
-                for (var individual : ontology.getIndividualsInSignature()) {
-                    for (var alias : reasoner.getSameIndividuals(individual).getEntities()) {
+                var individuals = ontology.getIndividualsInSignature();
+                for (var individual : individuals) {
+                    var singleton = factory.getOWLObjectOneOf(individual);
+                    // Test whether {left} can contain an element outside {right}.
+                    for (var alias : individuals) {
                         String left = individual.getIRI().getShortForm();
                         String right = alias.getIRI().getShortForm();
-                        if (left.compareTo(right) < 0) {
+                        if (left.compareTo(right) < 0 && !reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(
+                                singleton, factory.getOWLObjectComplementOf(factory.getOWLObjectOneOf(alias))))) {
                             rows.add(left + " sameAs " + right);
                         }
                     }
                     // A type is entailed iff the individual cannot belong to its complement.
-                    var singleton = factory.getOWLObjectOneOf(individual);
                     for (var type : ontology.getClassesInSignature()) {
                         if (!type.isOWLThing() && !reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(
                                 singleton, factory.getOWLObjectComplementOf(type)))) {

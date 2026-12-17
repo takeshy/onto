@@ -16,8 +16,14 @@ module W3C
     rdfbased-sem-char-functional-inst
     rdfbased-sem-char-symmetric-inst
     rdfbased-sem-char-transitive-inst
+    rdfbased-sem-eqdis-different-sameas
     rdfbased-sem-eqdis-disclass-inst
+    rdfbased-sem-eqdis-sameas-rflxv
+    rdfbased-sem-eqdis-sameas-sym
+    rdfbased-sem-eqdis-sameas-trans
     rdfbased-sem-inv-inst
+    rdfbased-sem-ndis-alldifferent-fw
+    rdfbased-sem-ndis-alldifferent-fw-distinctmembers
     rdfbased-sem-ndis-alldisjointclasses-fw
     rdfbased-sem-rdfs-domain-cond
     rdfbased-sem-rdfs-range-cond

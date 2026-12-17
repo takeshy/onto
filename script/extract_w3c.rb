@@ -138,7 +138,7 @@ module W3C
       graph.each_statement do |statement|
         s, p, o = statement.to_triple
         # 宣言は残りの公理に現れる名前から復元する。
-        next if p == RDF.type && o == RDF::OWL.AllDisjointClasses
+        next if p == RDF.type && [RDF::OWL.AllDisjointClasses, RDF::OWL.AllDifferent].include?(o)
         next if [RDF.first, RDF.rest, RDF::OWL.complementOf].include?(p)
 
         if p == RDF::OWL.propertyChainAxiom
@@ -146,11 +146,17 @@ module W3C
           raise "Invalid property chain" if path.size < 2
 
           rows << [name(s), name(p), path]
-        elsif p == RDF::OWL.members && graph.has_statement?(RDF::Statement(s, RDF.type, RDF::OWL.AllDisjointClasses))
+        elsif [RDF::OWL.members, RDF::OWL.distinctMembers].include?(p)
+          kind = graph.first_object([s, RDF.type, nil])
+          relation = case kind
+                     when RDF::OWL.AllDisjointClasses then "owl:disjointWith"
+                     when RDF::OWL.AllDifferent then "owl:differentFrom"
+                     else raise "Unsupported list owner #{kind}"
+                     end
           members = RDF::List.new(subject: o, graph: graph).map { |item| name(item) }
-          raise "Empty AllDisjointClasses" if members.size < 2
+          raise "Expected at least two members" if members.size < 2
 
-          members.combination(2) { |a, b| rows << [a, "owl:disjointWith", b] }
+          members.combination(2) { |a, b| rows << [a, relation, b] }
         elsif p == RDF.type && o.node?
           rows << [name(s), "notType", name(graph.first_object([o, RDF::OWL.complementOf, nil]))]
         else

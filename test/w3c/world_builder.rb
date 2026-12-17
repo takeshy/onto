@@ -13,6 +13,7 @@ module W3C
       @types = Hash.new { |h, name| h[name] = [] }
       @edges = Hash.new { |h, pair| h[pair] = [] }
       @different = []
+      @same = []
       @chains = []
     end
 
@@ -22,6 +23,7 @@ module W3C
       @types.each { |id, types| world.individual(id, type: types) }
       @edges.each { |(id, property), values| world[id].public_send("#{property}=", values) }
       @different.each { |a, b| world.assert_different!(a, b) }
+      @same.each { |a, b| world.assert_same!(a, b) }
       world
     end
 
@@ -57,6 +59,8 @@ module W3C
         @types[s]
         @types[o]
         @different << [s, o]
+      when "owl:sameAs"
+        @same << [s, o]
       when "owl:inverseOf"
         @properties[s][:inverse_of] = o
         @properties[o]
