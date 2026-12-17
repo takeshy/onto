@@ -57,17 +57,20 @@ module Onto
       when :transitive then "推移関係により :#{subject} の :#{predicate} に :#{object} が含まれます。"
       when :disjoint then ":#{subject} と :#{object} は排他的です。"
       when :excluded then "全称制約により :#{subject} は :#{object} に属しません。"
+      when :universal_type then "全称制約により :#{subject} は :#{object} に属します。"
       when :excluded_subclass then "上位概念に属さないため :#{subject} は :#{object} に属しません。"
       when :closure_conflict
         "#{object.map(&:inspect).join('、')} がすべて同一なら :#{subject} の :#{predicate} の閉鎖と矛盾します。"
       when :universal_conflict
         ":#{subject} の :#{predicate} に :#{object} は含められません。"
+      when :required_type_conflict
+        ":#{subject} の :#{predicate} に含められるのは :#{object} の個体だけです。"
       when :different
         reason = if premises.empty?
                    "明示"
                  elsif premises.first.kind == :closure_conflict
                    "閉鎖との矛盾"
-                 elsif premises.first.kind == :universal_conflict
+                 elsif %i[universal_conflict required_type_conflict].include?(premises.first.kind)
                    "全称制約との矛盾"
                  else
                    "型の排他性"
@@ -75,6 +78,7 @@ module Onto
         ":#{subject} と :#{object} は別個体です（#{reason}）。"
       when :some_values_from then ":#{subject} の :#{predicate} に :#{object} が存在します。"
       when :all_values_from_not then ":#{subject} の :#{predicate} の全要素が :#{object} と排他的です。"
+      when :all_values_from then ":#{subject} の :#{predicate} の全要素が :#{object} に属します。"
       when :min_cardinality then ":#{subject} の :#{predicate} には異なる値が #{object} 個以上あります。"
       when :axiom then ":#{subject} は #{object} の条件を満たします。"
       end

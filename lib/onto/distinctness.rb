@@ -52,11 +52,8 @@ module Onto
     def universal_conflict(owner, other)
       @types_map.fetch(owner).each do |type|
         @universal_rules[type]&.each do |rule|
-          value = rule.counterexamples(self, other).first
-          next unless value
-
-          facts = [evidence(owner, type), relation_evidence(other, rule.prop, value), evidence(value, rule.forbidden)]
-          return Evidence.new(:universal_conflict, owner, rule.prop, rule.forbidden, facts)
+          proof = rule.conflict_with(self, owner, type, other)
+          return proof if proof
         end
       end
       nil

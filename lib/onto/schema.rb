@@ -54,8 +54,12 @@ module Onto
         schema.disjoint_pairs.add([name, Onto.name!(other)].sort.freeze)
       end
       mod.define_singleton_method(:equivalent_to) { |ax| meta.axioms << ax }
-      mod.define_singleton_method(:all_values_from) do |prop, not_a:|
-        Axioms::AllValuesFromNot.new(prop, not_a)
+      mod.define_singleton_method(:all_values_from) do |prop, **options|
+        case options
+        in { is_a: type, **nil } then Axioms::AllValuesFrom.new(prop, type)
+        in { not_a: type, **nil } then Axioms::AllValuesFromNot.new(prop, type)
+        else raise ArgumentError, "all_values_from には is_a: または not_a: の一方を指定してください"
+        end
       end
       mod.define_singleton_method(:some_values_from) do |prop, is_a:|
         Axioms::SomeValuesFrom.new(prop, is_a)

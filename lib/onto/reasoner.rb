@@ -21,7 +21,7 @@ module Onto
 
     def run
       infer_property_types
-      propagate_exclusions
+      propagate_universals
       classify
       check_consistency!
       check_single_values!
@@ -42,25 +42,34 @@ module Onto
       Evidence.new(:value, id, prop, value, premises)
     end
 
-    def exclusion_evidence(id, forbidden)
-      actual, excluded = disjoint_pair(@types_map.fetch(id), @schema.ancestors_of(forbidden))
-      return exclusion_proof(id, forbidden) unless actual
-
-      Evidence.new(:disjoint, actual, :disjoint_with, excluded, [evidence(id, actual)])
-    end
-
     private
 
-    # 明示・継承・domain/range による所属から非所属の証拠を作る。
-    # 以降の条件判定で得る型は、親も含め全称条件をすでに満たしている。
-    def propagate_exclusions
+    # 明示・継承・domain/range による所属を起点とし、新たに得た型と祖先にも適用する。
+    # 後段の分類で付く型は、親も含めて全称条件がすでに成立している。
+    def propagate_universals
+      pending = []
       unless @universal_rules.empty?
         @types_map.each do |id, types|
-          types.each do |type|
-            @universal_rules[type]&.each do |rule|
-              rule.each_exclusion(self, id, evidence(id, type)) do |value, forbidden, proof|
-                (@exclusions[value] ||= {})[forbidden] ||= proof
-              end
+          types.each { |type| pending << [id, type] if @universal_rules.key?(type) }
+        end
+      end
+      until pending.empty?
+        id, type = pending.shift
+        @universal_rules.fetch(type).each do |rule|
+          rule.each_consequence(self, id, evidence(id, type)) do |proof|
+            value, target = proof.subject, proof.object
+            if proof.kind == :excluded
+              (@exclusions[value] ||= {})[target] ||= proof
+              next
+            end
+
+            known = @types_map.fetch(value)
+            next if known.include?(target)
+
+            @proofs[value][target] = proof
+            inherit_proof(value, target)
+            @schema.ancestors_of(target).each do |ancestor|
+              pending << [value, ancestor] if known.add?(ancestor) && @universal_rules.key?(ancestor)
             end
           end
         end

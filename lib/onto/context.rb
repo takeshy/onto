@@ -14,7 +14,7 @@ module Onto
       @relations = relations || Relations.new(schema, records)
       @universal_rules = {}
       schema.concepts.each do |type, meta|
-        rules = meta.axioms.grep(Axioms::AllValuesFromNot)
+        rules = meta.axioms.grep(Axioms::Universal)
         @universal_rules[type] = rules.freeze unless rules.empty?
       end
       @universal_rules.freeze
@@ -47,6 +47,13 @@ module Onto
     def disjoint_from?(id, concept)
       ancestors = @schema.ancestors_of(concept)
       !disjoint_pair(@types_map.fetch(id), ancestors).nil? || !excluded_type(id, ancestors).nil?
+    end
+
+    def exclusion_evidence(id, forbidden)
+      actual, excluded = disjoint_pair(@types_map.fetch(id), @schema.ancestors_of(forbidden))
+      return exclusion_proof(id, forbidden) unless actual
+
+      Evidence.new(:disjoint, actual, :disjoint_with, excluded, [evidence(id, actual)])
     end
 
     def exclusion_proof(id, concept)

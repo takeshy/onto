@@ -4,6 +4,8 @@ require "set"
 
 require_relative "onto/version"
 require_relative "onto/axioms/parent"
+require_relative "onto/axioms/universal"
+require_relative "onto/axioms/all_values_from"
 require_relative "onto/axioms/all_values_from_not"
 require_relative "onto/axioms/some_values_from"
 require_relative "onto/axioms/has_value"
