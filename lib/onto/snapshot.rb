@@ -69,6 +69,11 @@ module Onto
       Exporters::Turtle.individuals(self)
     end
 
+    def facts_to_turtle
+      ["@prefix : <#{@schema.prefix}> .", "@prefix owl: <http://www.w3.org/2002/07/owl#> .",
+       "", closure_to_turtle].join("\n")
+    end
+
     def to_turtle
       [@schema.to_turtle, closure_to_turtle].join("\n\n")
     end

@@ -155,6 +155,11 @@ module Onto
       World.new(self)
     end
 
+    def world_from_turtle(text)
+      require_relative "importers/turtle"
+      Importers::Turtle.new(self).read(text)
+    end
+
     def to_turtle
       Exporters::Turtle.schema(self)
     end

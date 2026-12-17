@@ -6,3 +6,4 @@ gemspec
 
 gem "minitest", "~> 5.20"
 gem "rake", "~> 13.0"
+gem "rdf-turtle", "~> 3.3", require: false
