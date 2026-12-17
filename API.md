@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.18 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.19 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -14,14 +14,16 @@
 
 ## 互換性を確認するポイント
 
-- 0.18 からオブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に `union_of(:A, :B)` や `complement_of(:A)` を指定できます。全称制約での `is_a: complement_of(:A)` と `not_a: :A` はスキーマ比較でも同一です。個数制約の `is_a:` は従来どおり概念名を受け取ります。
+- 0.19 から `min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` に `union_of(:Coffee, :Tea)` と `complement_of(:Sweet)` を指定できます。対象はオブジェクトプロパティです。スキーマ比較では候補の順序や重複を無視し、条件の変更を `:reasoning` として報告します。保存形式は変わりません。
+- 個数制約の根拠の `is_a` は和集合なら `[:union_of, [:Coffee, :Tea]]`、補集合なら `[:complement_of, :Sweet]` です。必要数から導く和集合と非所属は `:count_union`、`:count_exclusion`、上限から導く所属と非所属は `:limit_member`、`:limit_exclusion` です。名前付き概念の個数上限からの非所属にも、従来の `:excluded` に代わり `:limit_exclusion` を使います。
+- 0.18 からオブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に `union_of(:A, :B)` や `complement_of(:A)` を指定できます。全称制約での `is_a: complement_of(:A)` と `not_a: :A` はスキーマ比較でも同一です。
 - 閉鎖済みの候補が一つに絞られると、既存の名前付き概念を使った存在制約からも参照先の型が増えることがあります。匿名の和集合は `all_types` に追加されません。和集合の根拠は `:universal_union`、`:required_union`、存在条件から確定した非所属の根拠は `:required_exclusion` です。JSON の保存形式は変わりません。
 - 0.17 から `union_of(:A, :B, ...)` と `complement_of(:A)` を `equivalent_to` と `sub_class_of` の両方で使えます。引数は名前付き概念の Symbol です。和集合には異なる概念が 2 個以上必要です。順序や重複だけの変更はスキーマ差分になりません。候補の変更は `:reasoning` です。
 - 和集合と補集合の判定根拠は `:union_of` と `:complement_of` です。候補の絞り込みによる所属には `:union_member`、共通の祖先には `:union_ancestor`、補集合の否定からの所属には `:double_negation` を使います。`snapshot.disjoint_from?(id, type)` が真なら非所属を証明できています。JSON の保存形式は変わりません。
 - 0.16 から `data_some_values_from` と `data_all_values_from` を `equivalent_to` と `sub_class_of` の両方で使えます。整数には `gt:`、`gte:`、`lt:`、`lte:`、文字列には `min_length:`、`max_length:` または単独の `length:` を指定します。境界は整数です。空の範囲や型に合わない条件は定義時に `ArgumentError` になります。
 - 範囲条件の根拠は `:data_some_values_from` と `:data_all_values_from` で、`Evidence#object` は境界を表す凍結済みの Hash です。範囲から一意に導いた値の根拠は `:range_value` です。スキーマ比較では整数の `lt: 500` と `lte: 499` を同じ範囲として扱い、範囲の変更は `:reasoning` として報告します。JSON の保存形式に変更はありません。
 - 0.15 から `min_cardinality`、`max_cardinality`、`exact_cardinality` に `is_a: :Drink` のように対象の概念を指定できます。`sub_class_of` と `equivalent_to` の両方で使えます。型の指定を変えたときのスキーマ差分は `:reasoning` です。JSON の保存形式に変更はありません。
-- 個数制約の `Evidence#object` は型指定時に `{ count: 2, is_a: :Drink }` の形で、指定を省略すると従来どおり整数です。個数から導いた型・同一性・相異性は `evidence`、`identity_evidence`、`difference_evidence` で確認できます。
+- 個数制約の `Evidence#object` は名前付き概念の指定時に `{ count: 2, is_a: :Drink }` の形で、指定を省略すると従来どおり整数です。個数から導いた型・同一性・相異性は `evidence`、`identity_evidence`、`difference_evidence` で確認できます。
 - 0.14 から `world.assert_same!(a, b)` と `world.retract_same!(a, b)` で個体の同一性を明示・撤回できます。`world.asserted_identity_pairs` と `snapshot.asserted_identity_pairs` は直接の宣言を返し、`diff` の `added_asserted_identity_pairs` と `removed_asserted_identity_pairs` は宣言の変更を返します。同一性の宣言を含む JSON は `onto/world/2` 形式になり、読み込みには 0.14 以上が必要です。Turtle の事実の入出力では `owl:sameAs` を使用します。
 - 0.13 では `max_cardinality`、`exact_cardinality`、`functional: true` を追加しました。既存の閉鎖でも候補が一つに確定すれば別名の同一性を推論します。型・値・メソッドが増えたり、相異性や排他性との矛盾が判明したりすることがあります。複数の ID を返し得る参照では `multiple: false` の指定を確認してください。
 - `snapshot.same_as?(a, b)` は同一性を証明できたときに真を返します。`identity_evidence(a, b)` はその根拠または `nil`、`identity_pairs` は異なる ID 間の証明済みの組を Set で返します。`diff` で `added_identity_pairs` と `removed_identity_pairs` を確認できます。

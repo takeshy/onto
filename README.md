@@ -23,6 +23,7 @@ ruby -Ilib examples/sets.rb
 ruby -Ilib examples/prices.rb
 ruby -Ilib examples/service.rb
 ruby -Ilib examples/tasting.rb
+ruby -Ilib examples/flights.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -60,7 +61,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.18.0.gem
+gem install ./pkg/onto-0.19.0.gem
 ```
 
 ## 最小例
@@ -796,7 +797,7 @@ p after[:sample].steep                       # "茶葉を蒸らす"
 
 - 所属済みの型が `some_values_from` を要求し、閉鎖したリストで条件を満たせる個体が一つだけなら、その個体に条件を適用します。これは名前付き概念にも適用します。同一性が証明された ID はまとめ、未登録の ID は候補に残します。全候補に反例があれば不整合です。
 - 商品の ID が分からなくても、「商品が一つ以上ある」と「すべてコーヒー以外」から `HasNonCoffee` の存在条件を導けます。条件のために架空の商品や参照を追加することはありません。
-- `all_values_from(:items, is_a: complement_of(:Coffee))` は `all_values_from(:items, not_a: :Coffee)` と同じです。Turtle では `owl:someValuesFrom` と `owl:allValuesFrom` の対象に `owl:unionOf` や `owl:complementOf` の式を出力します。和集合や補集合の引数は引き続き概念名です。存在制約の中に別の存在制約を直接書くことや、個数制約で匿名式を使うことには対応していません。
+- `all_values_from(:items, is_a: complement_of(:Coffee))` は `all_values_from(:items, not_a: :Coffee)` と同じです。Turtle では `owl:someValuesFrom` と `owl:allValuesFrom` の対象に `owl:unionOf` や `owl:complementOf` の式を出力します。和集合や補集合の引数は引き続き概念名です。存在制約の中に別の存在制約を直接書くことには対応していません。
 
 ### 価格の範囲や商品名の長さで分類する
 
@@ -951,7 +952,50 @@ before[:set].coupon                                # => "ドリンク2杯割引"
 - 飲み物の上限が 1 杯なら、既知の 2 杯の ID は同一個体を指します。既知の飲み物と別個体だと分かる他の値は、飲み物から除外されます。
 - 上限が 2 杯で別々の 2 杯が確定済みなら、別の飲み物 ID もそのどちらかを指します。片方と別個体なら他方と同一です。両方がラテなら、どちらか特定できなくてもラテに分類できます。
 
-対象は名前のある概念とオブジェクトプロパティです。リテラルや入れ子のクラス式は対象外です。Turtle では [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従って `owl:onClass` と `owl:minQualifiedCardinality`、`owl:maxQualifiedCardinality`、`owl:qualifiedCardinality` を組み合わせます。型を省略した場合は従来どおり全体を数えます。
+個数制約の対象はオブジェクトプロパティです。リテラルは対象外です。Turtle では [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従って `owl:onClass` と `owl:minQualifiedCardinality`、`owl:maxQualifiedCardinality`、`owl:qualifiedCardinality` を組み合わせます。型を省略した場合は従来どおり全体を数えます。
+
+### コーヒーと紅茶を合わせて 2 杯なら割引する
+
+0.19 から `min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` に `union_of` と `complement_of` を指定できます。[割引の例](examples/flights.rb) では、コーヒーと紅茶の両方に属するブレンド 1 杯も、合わせて 1 杯と数えます。
+
+```ruby
+concept :BrewPair do
+  sub_class_of :Tray
+  equivalent_to exact_cardinality(:items, 2, is_a: union_of(:Coffee, :Tea))
+
+  def pair_discount = "コーヒー・紅茶の2杯割引"
+end
+
+concept :TwoNonSweets do
+  sub_class_of :Tray
+  equivalent_to min_cardinality(:items, 2, is_a: complement_of(:Sweet))
+
+  def share_card = "菓子以外が2点以上"
+end
+```
+
+コーヒー、ブレンド、ケーキの 3 点を閉鎖し、最初の 2 点は別個体と明示しています。ケーキが菓子だと分かれば飲み物から除外できます。菓子という型を撤回すると、3 杯目があるかもしれないため割引が外れます。最初の 2 点が菓子ではないことは引き続き証明できます。
+
+```ruby
+require_relative "examples/flights"
+
+world = FlightsDemo.new_world
+before = world.reason
+p before[:tray].pair_discount   # "コーヒー・紅茶の2杯割引"
+puts before.explain_method(:tray, :pair_discount)
+
+world[:cake].retract_type!(:Sweet)
+after = world.reason
+p after[:tray].respond_to?(:pair_discount)  # false
+p after[:tray].share_card                   # "菓子以外が2点以上"
+p before[:tray].pair_discount               # "コーヒー・紅茶の2杯割引"
+```
+
+- 和集合の下限には、どちらの型かが未確定でも、そのいずれかに必ず属すると分かる個体を使えます。両方に属する個体や同一性が証明された別名を重複して数えません。各型の上限の合計は和集合の上限として使えます。下限は単純には足せません。
+- 補集合の下限には、元の型への非所属を証明できる個体が必要です。元の型が未確定なら上限の候補に残ります。
+- 閉鎖した候補の数が必要数と一致すれば、各候補に条件を適用して相異性を導きます。上限に達した場合、上限を満たす全員と別個体だと証明できる値は対象外です。和集合なら各型から除外され、補集合なら元の型に属します。たとえば `sub_class_of max_cardinality(:items, 0, is_a: complement_of(:Sweet))` は既知の各商品に `Sweet` を与えます。
+
+Turtle には `owl:onClass` の対象として `owl:unionOf` や `owl:complementOf` の式を出力します。式の引数は名前付き概念に限ります。
 
 ### 購入者の別名と同一性
 
@@ -1075,7 +1119,7 @@ bundle exec rake build
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-カフェ、図書リスト、ラテ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセットの固定例 34 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセットの例を各 64 件生成します（合計 546 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。注文方法の例では、各型への所属が不可能かどうかも別に検査し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+カフェ、図書リスト、ラテ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引の固定例 40 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引の例を各 64 件生成します（合計 616 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。注文方法の例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300
