@@ -3,9 +3,9 @@
 module Onto
   # type を省略した場合は個体参照。リテラルには専用の型を指定する。
   class Property
-    attr_reader :name, :type, :multiple, :inverse_of, :transitive
+    attr_reader :name, :type, :multiple, :inverse_of, :transitive, :domain, :range
 
-    def initialize(name, type, multiple, inverse_of: nil, transitive: false)
+    def initialize(name, type, multiple, inverse_of: nil, transitive: false, domain: nil, range: nil)
       raise ArgumentError, "未対応の型: #{type.inspect}" unless %i[object integer string boolean].include?(type)
       raise ArgumentError, "multiple は真偽値で指定してください" unless [true, false, nil].include?(multiple)
 
@@ -14,6 +14,9 @@ module Onto
 
       @inverse_of = Onto.name!(inverse_of) unless inverse_of.nil?
       @transitive = transitive
+      @domain = Onto.name!(domain) unless domain.nil?
+      @range = Onto.name!(range) unless range.nil?
+      raise ArgumentError, "range には個体参照が必要です" if @range && !object?
       if !object? && (@inverse_of || @transitive)
         raise ArgumentError, ":#{name} の関係推論にはオブジェクトプロパティが必要です"
       end
@@ -22,6 +25,10 @@ module Onto
         raise ArgumentError, "プロパティ :#{name} は個体の既存メソッドと重複します"
       end
       freeze
+    end
+
+    def signature
+      [@type, @multiple, @inverse_of, @transitive, @domain, @range]
     end
 
     def object?

@@ -44,6 +44,7 @@ module Onto
       when :asserted then ":#{subject} は :#{object} と明示されています。"
       when :inferred then ":#{subject} は :#{object} と推論されました。"
       when :inherited then ":#{subject} は下位概念を通じて :#{object} に属します。"
+      when :domain, :range then ":#{subject} は :#{predicate} の #{kind} により :#{object} に属します。"
       when :unproven then ":#{subject} は :#{object} と推論されていません。"
       when :reason then object
       when :method then ":#{subject} の #{predicate} は :#{object} が提供します。"

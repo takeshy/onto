@@ -5,6 +5,15 @@ module Onto
     module Mermaid
       module_function
 
+      def taxonomy(schema)
+        lines = ["graph TD"]
+        schema.concepts.each_value do |meta|
+          lines << %Q(  c_#{meta.name}["#{meta.name}"])
+          meta.parents.each { |parent| lines << "  c_#{parent} --> c_#{meta.name}" }
+        end
+        lines.uniq.join("\n")
+      end
+
       def render(snapshot, id, meta, kind)
         name = meta.name
         lines = ["graph LR", %Q(  i_#{id}["#{id}"]), %Q(  c_#{name}(["#{name}"]))]

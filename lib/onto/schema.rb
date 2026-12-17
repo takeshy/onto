@@ -56,10 +56,10 @@ module Onto
       mod.define_singleton_method(:min_cardinality) do |prop, minimum|
         Axioms::MinCardinality.new(prop, minimum)
       end
-      mod.define_singleton_method(:property) do |prop, type: :object, multiple: nil, inverse_of: nil, transitive: false|
-        spec = Property.new(prop, type, multiple, inverse_of: inverse_of, transitive: transitive)
+      mod.define_singleton_method(:property) do |prop, type: :object, multiple: nil, **options|
+        spec = Property.new(prop, type, multiple, **options)
         old = schema.properties[prop]
-        if old && [old.type, old.multiple, old.inverse_of, old.transitive] != [type, multiple, inverse_of, transitive]
+        if old && old.signature != spec.signature
           raise ArgumentError, "プロパティ :#{prop} の宣言が一致しません"
         end
         schema.properties[prop] = spec
@@ -97,6 +97,10 @@ module Onto
     def finalize!
       wire_inverses!
       @concepts.each_key { |name| wire_inheritance!(name, Set.new) }
+      @properties.each_value do |spec|
+        ancestors_of(spec.domain) if spec.domain
+        ancestors_of(spec.range) if spec.range
+      end
       @disjoint_pairs.each do |a, b|
         ancestors_of(a)
         ancestors_of(b)
@@ -111,6 +115,20 @@ module Onto
 
     def ancestors_of(name)
       @ancestors_cache.fetch(name) { raise ArgumentError, "未定義の概念 :#{name}" }
+    end
+
+    def children_of(name)
+      ancestors_of(name)
+      @concepts.keys.select { |key| @concepts.fetch(key).parents.include?(name) }.sort.freeze
+    end
+
+    def descendants_of(name)
+      ancestors_of(name)
+      @concepts.keys.select { |key| key != name && ancestors_of(key).include?(name) }.sort.freeze
+    end
+
+    def taxonomy_to_mermaid
+      Exporters::Mermaid.taxonomy(self)
     end
 
     def concepts_disjoint?(a, b)

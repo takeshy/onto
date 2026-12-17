@@ -9,7 +9,7 @@ module Onto
       @different_pairs = Set.new.freeze
     end
 
-    def individual(id, type:)
+    def individual(id, type: [])
       rec = Record.new(id: id, schema: @schema, asserted_types: type)
       yield rec if block_given?
       @records[id] = rec

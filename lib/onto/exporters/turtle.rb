@@ -26,6 +26,8 @@ module Onto
         lines << ": owl:versionInfo #{JSON.generate(schema.version)} ." if schema.version
         lines.concat(schema.properties.values.map(&:to_turtle))
         schema.properties.each_value do |spec|
+          lines << ":#{spec.name} rdfs:domain :#{spec.domain} ." if spec.domain
+          lines << ":#{spec.name} rdfs:range :#{spec.range} ." if spec.range
           lines << ":#{spec.name} a owl:TransitiveProperty ." if spec.transitive
           next unless spec.inverse_of
           next if spec.name > spec.inverse_of && schema.property!(spec.inverse_of).inverse_of

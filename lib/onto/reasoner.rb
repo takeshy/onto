@@ -20,6 +20,7 @@ module Onto
     end
 
     def run
+      infer_property_types
       loop do
         changed = false
         @types_map.each do |id, known|
@@ -76,6 +77,30 @@ module Onto
     end
 
     private
+
+    # 関係は型推論の前に確定済み。未登録の参照先に個体を生成しない。
+    def infer_property_types
+      @records.each do |source, record|
+        (record.props.keys | inferred_properties(source).keys).each do |prop|
+          spec = @schema.property!(prop)
+          next unless spec.domain || spec.range
+
+          Array(property_value(source, prop)).each do |target|
+            edge = value_evidence(source, prop, target)
+            add_property_type(source, spec.domain, :domain, prop, edge) if spec.domain
+            add_property_type(target, spec.range, :range, prop, edge) if spec.range && @records.key?(target)
+          end
+        end
+      end
+    end
+
+    def add_property_type(id, type, kind, prop, edge)
+      return if @types_map.fetch(id).include?(type)
+
+      @types_map[id].merge(@schema.ancestors_of(type))
+      @proofs[id][type] = Evidence.new(kind, id, prop, type, [edge])
+      inherit_proof(id, type)
+    end
 
     def inherit_proof(id, child)
       @schema.concepts.fetch(child).parents.each do |parent|
