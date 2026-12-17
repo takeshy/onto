@@ -75,7 +75,7 @@ module Onto
 
           facts = [requirement(membership), bound]
           case @required
-          when SomeValuesFrom, Universal then yield @required.imposed_on(value, facts), @required
+          when SomeValuesFrom, Universal, Cardinality then yield @required.imposed_on(value, facts), @required
           when UnionOf then yield Evidence.new(:required_union, value, :union, @required.names, facts)
           when ComplementOf then yield Evidence.new(:required_exclusion, value, :not_a, @required.name, facts)
           else yield Evidence.new(:required_member, value, :type, @required, facts)
@@ -97,7 +97,7 @@ module Onto
           # 個々の候補の棄却と、存在条件全体の反例を区別する。
           if (failed = @required.refutation(ctx, value))
             failed.label
-          elsif @required.is_a?(Universal)
+          elsif @required.is_a?(Universal) || @required.is_a?(Cardinality)
             ":#{value} の判定: #{@required.explain_failure(ctx, value).join}"
           else
             ":#{value} について#{description}は未確定です。"
@@ -154,7 +154,7 @@ module Onto
         end
         if !witness(ctx, id) && (facts = guaranteed_by(ctx, id, target))
           facts.each do |fact|
-            if %i[upper_bound nested_some same_some nested_all same_all].include?(fact.kind)
+            if %i[upper_bound nested_some same_some nested_all same_all nested_count same_count exact_witness].include?(fact.kind)
               lines << %Q(  i_#{id} -.->|"#{Exporters::Mermaid.escape(fact.label)}"| c_#{target})
             else
               lines << %Q(  i_#{id} -->|":#{@prop} の存在条件の根拠"| c_#{fact.object}["#{fact.object}"])
@@ -172,7 +172,10 @@ module Onto
       def description = Filler.describe(Filler.key(@required))
 
       def guaranteed_by(ctx, id, except = nil)
-        ctx.minimum_evidence(id, @prop, 1, @required, except: except)
+        proof = ctx.minimum_evidence(id, @prop, 1, @required, except: except)
+        return proof if proof || !@required.is_a?(ExactCardinality)
+
+        @required.existence_evidence(ctx, id, @prop, except: except)
       end
 
       def values(ctx, id)

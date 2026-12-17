@@ -7,11 +7,12 @@ module Onto
       module_function
 
       def restriction?(type)
-        type.is_a?(SomeValuesFrom) || type.is_a?(Universal)
+        counted?(type) || type.is_a?(Universal)
       end
 
       def restriction_key?(key)
-        key.is_a?(Array) && %i[some_values_from all_values_from all_values_from_not].include?(key.first)
+        key.is_a?(Array) && %i[some_values_from all_values_from all_values_from_not
+                               min_cardinality max_cardinality exact_cardinality].include?(key.first)
       end
 
       def normalize(type)
@@ -35,6 +36,14 @@ module Onto
           "「:#{prop} の全要素が#{describe(inner)}を満たす」という条件"
         in [:all_values_from, prop, required] then "「:#{prop} の全要素が #{describe(required)} に属する」という条件"
         in [:all_values_from_not, prop, forbidden] then "「:#{prop} の全要素が :#{forbidden} と排他的」という条件"
+        in [:min_cardinality | :max_cardinality | :exact_cardinality => kind, prop, count, *scope]
+          values = scope.empty? ? ":#{prop} の値" : ":#{prop} のうち #{describe(scope.first)} に属する値"
+          size = case kind
+                 when :min_cardinality then "#{count} 個以上"
+                 when :max_cardinality then "#{count} 個以下"
+                 else "ちょうど #{count} 個"
+                 end
+          "「#{values}が #{size}」という条件"
         in [:union_of, names] then names.map(&:inspect).join(" または ")
         in [:complement_of, name] then ":#{name} の補集合"
         else ":#{key}"
@@ -55,7 +64,7 @@ module Onto
 
       def exclusion(ctx, id, type)
         case type
-        when SomeValuesFrom, Universal then type.refutation(ctx, id)
+        when SomeValuesFrom, Universal, Cardinality then type.refutation(ctx, id)
         when UnionOf
           return unless type.names.all? { |name| ctx.disjoint_from?(id, name) }
 
@@ -71,17 +80,26 @@ module Onto
       # 必要な下限や上限を別の条件へ引き継げる包含関係だけを判定する。
       def covers?(schema, general, specific)
         return true unless general
+        return true if general.is_a?(MinCardinality) && general.minimum.zero?
         return false unless specific
+        if counted?(general) || counted?(specific)
+          return false unless counted?(general) && counted?(specific)
+
+          # 下限は広い範囲へ、上限は狭い範囲へ引き継げる。厳密個数には両方が必要。
+          lower = minimum(general)
+          upper = maximum(general)
+          return false if lower.positive? && (minimum(specific) < lower || !includes_scope?(schema, general, specific))
+
+          return true unless upper
+
+          limit = maximum(specific)
+          return !limit.nil? && limit <= upper && includes_scope?(schema, specific, general)
+        end
         if general.is_a?(Universal) || specific.is_a?(Universal)
           # 上位プロパティの全値を制限すれば、下位の全値も同じ制限を満たす。
           return general.is_a?(Universal) && specific.is_a?(Universal) &&
                  schema.super_properties_of(general.prop).include?(specific.prop) &&
                  specific.implies?(schema, general.scope)
-        end
-        if general.is_a?(SomeValuesFrom) || specific.is_a?(SomeValuesFrom)
-          return general.is_a?(SomeValuesFrom) && specific.is_a?(SomeValuesFrom) &&
-                 schema.super_properties_of(specific.prop).include?(general.prop) &&
-                 covers?(schema, general.required, specific.required)
         end
         if specific.is_a?(UnionOf)
           return specific.names.all? { |name| covers?(schema, general, name) }
@@ -98,11 +116,15 @@ module Onto
       end
 
       def disjoint?(schema, left, right)
-        # 存在条件は別々の値で満たせる。終点の排他性だけでは矛盾しない。
-        if left.is_a?(Universal) && right.is_a?(SomeValuesFrom)
-          return schema.super_properties_of(right.prop).include?(left.prop) && left.excludes?(schema, right.required)
+        if counted?(left) && counted?(right)
+          return exceeds?(schema, left, right) || exceeds?(schema, right, left)
         end
-        return disjoint?(schema, right, left) if right.is_a?(Universal) && left.is_a?(SomeValuesFrom)
+        # 存在条件は別々の値で満たせるが、全称条件は必要な値すべてに適用される。
+        if left.is_a?(Universal) && counted?(right)
+          return minimum(right).positive? && !scope(right).nil? &&
+                 schema.super_properties_of(right.prop).include?(left.prop) && left.excludes?(schema, scope(right))
+        end
+        return disjoint?(schema, right, left) if right.is_a?(Universal) && counted?(left)
         return false if restriction?(left) || restriction?(right)
 
         return left.names.all? { |name| disjoint?(schema, name, right) } if left.is_a?(UnionOf)
@@ -111,6 +133,26 @@ module Onto
         return covers?(schema, right.name, left) if right.is_a?(ComplementOf)
 
         schema.concepts_disjoint?(left, right)
+      end
+
+      # 存在制約は同じ対象についての下限 1 として比較できる。
+      def counted?(rule) = rule.is_a?(Cardinality) || rule.is_a?(SomeValuesFrom)
+      def minimum(rule)
+        return 1 if rule.is_a?(SomeValuesFrom)
+
+        rule.respond_to?(:minimum) ? rule.minimum : 0
+      end
+
+      def maximum(rule) = rule.respond_to?(:maximum) ? rule.maximum : nil
+      def scope(rule) = rule.is_a?(SomeValuesFrom) ? rule.required : rule.qualifier
+
+      def includes_scope?(schema, wide, narrow)
+        schema.super_properties_of(narrow.prop).include?(wide.prop) && covers?(schema, scope(wide), scope(narrow))
+      end
+
+      def exceeds?(schema, lower, upper)
+        limit = maximum(upper)
+        !limit.nil? && minimum(lower) > limit && includes_scope?(schema, upper, lower)
       end
     end
   end

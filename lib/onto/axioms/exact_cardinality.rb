@@ -39,7 +39,72 @@ module Onto
         @bounds.flat_map { |bound| bound.to_mermaid_lines(ctx, id, target) }
       end
 
+      # どの参照先か特定できなくても、下限を満たすものがあり、
+      # すべてが同じ上限に従えば、ちょうどその個数の参照先が存在する。
+      def existence_evidence(ctx, id, outer, except: nil)
+        lower, upper = @bounds
+        facts = ctx.minimum_evidence(id, outer, 1, lower, except: except)
+        if facts && (all = ctx.universal_evidence(id, AllValuesFrom.new(outer, upper), except: except))
+          return [*facts, all].uniq
+        end
+
+        owner = ctx.closure_owner(id, outer)
+        return unless owner
+
+        candidates = Array(ctx.records.fetch(owner).props[outer]).uniq
+        return if candidates.empty? || !candidates.all? { |value| ctx.records.key?(value) }
+
+        unless facts
+          known = candidates.find { |value| lower.satisfied?(ctx, value) }
+          return unless known
+
+          facts = [lower.evidence(ctx, known)]
+        end
+        steps = covering_steps(ctx, candidates, upper)
+        return unless steps
+
+        reasons = [*facts, Evidence.new(:closed, owner, outer, true)]
+        reasons << ctx.identity_evidence(id, owner) if id != owner
+        candidates.each { |value| reasons << ctx.value_evidence(owner, outer, value) }
+        [Evidence.new(:exact_witness, id, outer, schema_key, reasons + steps)]
+      end
+
       private
+
+      # 個数が n 以下の候補から始め、増分が高々 1 の辺をたどる。
+      # n 以上の候補に至る途中で必ず n になる。各候補の個数自体は確定しない。
+      def covering_steps(ctx, candidates, upper)
+        queue, pending = candidates.partition { |value| upper.satisfied?(ctx, value) }
+        proofs = queue.map { |value| upper.evidence(ctx, value) }
+        until queue.empty? || pending.empty?
+          from = queue.shift
+          known = Array(ctx.property_value(from, @prop))
+          pending.delete_if do |to|
+            owner = ctx.closure_owner(to, @prop)
+            next false unless owner
+
+            listed = Array(ctx.records.fetch(owner).props[@prop]).uniq
+            next false if (listed - known).size > 1
+
+            edges = [Evidence.new(:closed, owner, @prop, true)]
+            edges << ctx.identity_evidence(to, owner) if to != owner
+            listed.each { |v| edges << ctx.value_evidence(owner, @prop, v) }
+            (listed & known).each { |v| edges << ctx.value_evidence(from, @prop, v) }
+            proofs << Evidence.new(:count_step, from, @prop, to, edges)
+            queue << to
+            true
+          end
+        end
+        proofs if pending.empty?
+      end
+
+      def violation(ctx, id)
+        @bounds.each do |bound|
+          proof = bound.refutation(ctx, id)
+          return proof.premises.first if proof
+        end
+        nil
+      end
 
       def kind = :exact_cardinality
       def count = @minimum

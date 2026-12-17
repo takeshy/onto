@@ -51,14 +51,14 @@ module Onto
 
       # 必要数と閉鎖された候補の数が等しいときだけ、全候補の所属と相異性が確定する。
       def each_consequence(ctx, id, membership)
-        return unless @qualifier && @minimum.positive?
+        return unless @minimum.positive?
 
         ctx.each_closed_bound(id, @prop, @minimum, @qualifier) do |limit, candidates|
           next unless candidates.size == @minimum
 
           reasons = [proof_for(id, [membership]), limit]
           candidates.each do |value|
-            next unless ctx.records.key?(value)
+            next unless @qualifier && ctx.records.key?(value)
             next if Filler.matches?(ctx, value, @qualifier)
 
             case @qualifier
@@ -76,7 +76,7 @@ module Onto
       end
 
       def contradictions(ctx, id)
-        limit = ctx.upper_bound(id, @prop, @minimum - 1, qualifier: @qualifier)
+        limit = violation(ctx, id)
         return [] unless limit
 
         ["反例: #{limit.label} #{description}に必要な #{@minimum} 個に届きません。"]
@@ -96,7 +96,7 @@ module Onto
           end
         elsif (facts = guaranteed_by(ctx, id, target))
           facts.each do |fact|
-            if %i[upper_bound nested_some same_some nested_all same_all].include?(fact.kind)
+            if %i[upper_bound nested_some same_some nested_all same_all nested_count same_count].include?(fact.kind)
               lines << %Q(  i_#{id} -.->|"#{Exporters::Mermaid.escape(fact.label)}"| c_#{target})
             else
               lines << %Q(  i_#{id} -->|"#{description} が #{@minimum} 個以上"| c_#{fact.object}["#{fact.object}"])
@@ -111,6 +111,10 @@ module Onto
       end
 
       private
+
+      def violation(ctx, id)
+        ctx.upper_bound(id, @prop, @minimum - 1, qualifier: @qualifier)
+      end
 
       def kind = :min_cardinality
       def count = @minimum

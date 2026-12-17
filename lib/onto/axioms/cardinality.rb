@@ -12,6 +12,23 @@ module Onto
       end
 
       def type_dependencies = [@prop]
+      def dependency_path = [@prop]
+
+      def imposed_on(value, facts)
+        Evidence.new(:nested_count, value, @prop, schema_key, facts)
+      end
+
+      def requirement(membership)
+        proof_for(membership.subject, [membership])
+      end
+
+      # 正の下限は値の存在を保証する。上限だけでは保証しない。
+      def requires_value? = respond_to?(:minimum) && minimum.positive?
+
+      def refutation(ctx, id)
+        reason = violation(ctx, id)
+        Evidence.new(:impossible_count, id, @prop, schema_key, [reason]) if reason
+      end
 
       def schema_key
         key = [kind, @prop, count]

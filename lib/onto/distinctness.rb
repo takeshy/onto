@@ -57,12 +57,26 @@ module Onto
       nil
     end
 
+    # 入れ子の上限を反証するための相異性が、元の二者の相異性に依存することがある。
+    # 問い合わせの経路だけを複製側に保持し、同じ組を自分自身の証拠にしない。
+    protected def nested_conflict(rule, owner, membership, other)
+      key = [owner, other, rule]
+      return if @conflict_path&.include?(key)
+
+      @conflict_path = [*@conflict_path, key]
+      rule.conflict_with(self, owner, membership, other)
+    end
+
     private
 
     # 一方の全称制約に対してもう一方が反例を持つなら、両者は別個体。
     def universal_conflict(owner, other)
       each_universal(owner) do |rule, membership|
-        proof = rule.conflict_with(self, owner, membership, other)
+        proof = if Axioms::Filler.restriction?(rule.target)
+                  dup.nested_conflict(rule, owner, membership, other)
+                else
+                  rule.conflict_with(self, owner, membership, other)
+                end
         return proof if proof
       end
       nil

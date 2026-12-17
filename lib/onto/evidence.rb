@@ -115,9 +115,10 @@ module Onto
       when :nested_some then "参照先 :#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が必要です。"
       when :same_some then "同一性により :#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が必要です。"
       when :impossible_some then ":#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} は存在できません。"
-      when :nested_all then "参照先 :#{subject} に#{Axioms::Filler.describe(object)}が必要です。"
+      when :nested_all, :nested_count then "参照先 :#{subject} に#{Axioms::Filler.describe(object)}が必要です。"
+      when :impossible_count then ":#{subject} は#{Axioms::Filler.describe(object)}を満たせません。#{premises.first.label}"
       when :common_value then "全候補の :#{predicate} に :#{subject} が含まれるため、#{Axioms::Filler.describe(object)}を適用できます。"
-      when :same_all then "同一性により :#{subject} に#{Axioms::Filler.describe(object)}が必要です。"
+      when :same_all, :same_count then "同一性により :#{subject} に#{Axioms::Filler.describe(object)}が必要です。"
       when :impossible_all then ":#{subject} は#{Axioms::Filler.describe(object)}を満たせません。"
       when :all_values_from_not then ":#{subject} の :#{predicate} の全要素が :#{object} と排他的です。"
       when :all_values_from
@@ -140,6 +141,8 @@ module Onto
       when :required_member then "必要数と候補数が一致するため :#{subject} は :#{object} に属します。"
       when :common_type then "同一個体の候補すべてが :#{object} に属するため :#{subject} も :#{object} に属します。"
       when :count_difference then "必要数と候補数が一致するため :#{subject} と :#{object} は別個体です。"
+      when :count_step then ":#{object} の :#{predicate} のうち :#{subject} にない値は高々 1 個です。"
+      when :exact_witness then "候補ごとの上限と増分から、:#{subject} の :#{predicate} に#{Axioms::Filler.describe(object)}を満たす値があります。"
       when :min_cardinality
         return "#{counted_values}が少なくとも #{number} 個あります。" if object.is_a?(Hash)
 
@@ -150,7 +153,7 @@ module Onto
       when :upper_bound
         source = case premises.first.kind
                  when :closed then "閉鎖"
-                 when :nested_all, :same_all then Axioms::Filler.describe(premises.first.object)
+                 when :nested_all, :same_all, :nested_count, :same_count then Axioms::Filler.describe(premises.first.object)
                  else ":#{premises.first.object} の制約"
                  end
         "#{source}により #{counted_values}は最大 #{number} 個です。"
@@ -174,7 +177,11 @@ module Onto
 
     def counted_values
       scope = ":#{subject} の :#{predicate}"
-      object.is_a?(Hash) ? "#{scope} のうち #{Axioms::Filler.describe(object.fetch(:is_a))} に属する値" : "#{scope} "
+      return "#{scope} " unless object.is_a?(Hash)
+
+      key = object.fetch(:is_a)
+      label = Axioms::Filler.describe(key)
+      Axioms::Filler.restriction_key?(key) ? "#{scope} のうち#{label}を満たす値" : "#{scope} のうち #{label} に属する値"
     end
 
     # 同じ導出を複数の条件で共有する場合も一度だけ展開する。

@@ -184,7 +184,7 @@ module Onto
 
           if !diagnose
             yield v, nil
-          elsif @target.is_a?(Universal)
+          elsif @target.is_a?(Universal) || @target.is_a?(Cardinality)
             details = @target.explain_failure(ctx, registered)
             yield v, ":#{v} の判定: #{details.join}"
           else

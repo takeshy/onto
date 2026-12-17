@@ -93,6 +93,10 @@ module Onto
 
       private
 
+      def violation(ctx, id)
+        @overflow.evidence(ctx, id) if @overflow.satisfied?(ctx, id)
+      end
+
       def kind = :max_cardinality
       def count = @maximum
       def plain_predicate = "maxCardinality"

@@ -18,11 +18,15 @@ module Onto
       @restrictions = restrictions
       @relations = relations || Relations.new(schema, records, identity: identity)
       @universal_rules = {}
+      @size_rules = {}
       schema.concepts.each do |type, meta|
+        sizes = meta.requirements.select { |rule| Axioms::Filler.counted?(rule) }
+        @size_rules[type] = sizes.freeze unless sizes.empty?
         rules = meta.requirements.grep(Axioms::Universal)
         @universal_rules[type] = rules.freeze unless rules.empty?
       end
       @universal_rules.freeze
+      @size_rules.freeze
     end
 
     def property_value(id, prop)
@@ -233,21 +237,23 @@ module Onto
 
     private
 
-    def each_minimum(id, except)
+    # 型の必要条件と、参照元から受け取った匿名の制約を同じ証拠として扱う。
+    def each_size_rule(id, except = nil)
       @restrictions[id]&.each_value do |rule, proof|
-        yield rule, proof, 1, rule.required if rule.is_a?(Axioms::SomeValuesFrom)
+        yield rule, proof if Axioms::Filler.counted?(rule)
       end
       @types_map.fetch(id).each do |type|
         next if type == except
 
-        @schema.concepts.fetch(type).requirements.each do |rule|
-          case rule
-          when Axioms::MinCardinality, Axioms::ExactCardinality
-            yield rule, evidence(id, type), rule.minimum, rule.qualifier
-          when Axioms::SomeValuesFrom
-            yield rule, evidence(id, type), 1, rule.required
-          end
-        end
+        @size_rules[type]&.each { |rule| yield rule, evidence(id, type) }
+      end
+    end
+
+    def each_minimum(id, except)
+      each_size_rule(id, except) do |rule, proof|
+        next if rule.is_a?(Axioms::MaxCardinality)
+
+        yield rule, proof, Axioms::Filler.minimum(rule), Axioms::Filler.scope(rule)
       end
     end
 
@@ -261,21 +267,14 @@ module Onto
         end
       end
       best = nil
-      @types_map.fetch(id).each do |type|
-        next if type == except
+      each_size_rule(id, except) do |rule, proof|
+        next unless rule.respond_to?(:maximum) && rule.maximum <= threshold && supers.include?(rule.prop)
+        next unless covers_type?(rule.qualifier, qualifier)
 
-        @schema.concepts.fetch(type).requirements.each do |rule|
-          case rule
-          when Axioms::MaxCardinality, Axioms::ExactCardinality
-            next unless rule.maximum <= threshold && supers.include?(rule.prop)
-            next unless covers_type?(rule.qualifier, qualifier)
+        best = Evidence.cardinality(:upper_bound, id, rule.prop, rule.maximum, rule.qualifier, [proof])
+        return best if rule.maximum.zero?
 
-            best = Evidence.cardinality(:upper_bound, id, rule.prop, rule.maximum, rule.qualifier, [evidence(id, type)])
-            return best if rule.maximum.zero?
-
-            threshold = rule.maximum - 1
-          end
-        end
+        threshold = rule.maximum - 1
       end
       best
     end

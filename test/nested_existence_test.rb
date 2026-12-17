@@ -274,7 +274,7 @@ class NestedExistenceTest < Minitest::Test
       Onto.define(prefix: "urn:bad:") do
         concept :Box do
           property :items
-          equivalent_to some_values_from(:items, is_a: min_cardinality(:items, 1, is_a: :Box))
+          equivalent_to min_cardinality(:items, 1, is_a: some_values_from(:items, is_a: :Box))
         end
       end
     end

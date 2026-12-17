@@ -25,7 +25,7 @@ module Onto
       value_rules = {}
       required_domains = {}
       expressions = []
-      single_rules = {}
+      has_singles = false
       bounds = {}
       has_closures = @records.each_value.any? { |record| !record.closed_properties.empty? }
       @schema.concepts.each do |type, meta|
@@ -34,15 +34,14 @@ module Onto
         data = meta.requirements.grep(Axioms::DataValuesFrom).select(&:some?)
         rules.concat(data)
         some = meta.requirements.grep(Axioms::SomeValuesFrom)
-        with_domain = (data + some).select { |rule| @schema.property!(rule.prop).domain }
+        counts = meta.requirements.grep(Axioms::Cardinality)
+        with_domain = (data + some + counts.select(&:requires_value?)).select { |rule| @schema.property!(rule.prop).domain }
         required_domains[type] = with_domain unless with_domain.empty?
         value_rules[type] = rules unless rules.empty?
-        counts = meta.requirements.grep(Axioms::Cardinality)
-        singles = counts.select { |rule| rule.respond_to?(:maximum) && rule.maximum == 1 }
-        single_rules[type] = singles unless singles.empty?
-        qualified = counts.select(&:qualifier)
-        qualified.concat(some) if has_closures
-        bounds[type] = qualified unless qualified.empty?
+        has_singles ||= counts.any? { |rule| rule.respond_to?(:maximum) && rule.maximum == 1 }
+        active = counts.select { |rule| rule.qualifier || (has_closures && rule.requires_value?) }
+        active.concat(some) if has_closures
+        bounds[type] = active unless active.empty?
       end
       required = value_rules.empty? ? [] : required_values(value_rules)
       refresh = !required.empty?
@@ -55,7 +54,7 @@ module Onto
         expression_added = propagate_expressions(expressions)
         domain_added = infer_required_domains(required_domains)
         counted = propagate_bounds(bounds)
-        merged = infer_identity(single_rules)
+        merged = infer_identity(has_singles)
         shared = share_types
         additions = value_rules.empty? ? [] : required_values(value_rules)
         refresh = merged || counted || !additions.empty?
@@ -147,7 +146,7 @@ module Onto
       changed = false
       @types_map.each do |id, types|
         @restrictions[id]&.each_value do |rule, proof|
-          next unless rule.is_a?(Axioms::SomeValuesFrom)
+          next unless rule.is_a?(Axioms::SomeValuesFrom) || (rule.is_a?(Axioms::Cardinality) && rule.requires_value?)
 
           domain = @schema.property!(rule.prop).domain
           next unless domain && !types.include?(domain)
@@ -172,7 +171,7 @@ module Onto
       @types_map.each do |id, types|
         # 自己参照で新たに得た制約は次の反復で調べる。
         @restrictions[id]&.values&.each do |rule, proof|
-          yield id, rule, proof if rule.is_a?(Axioms::SomeValuesFrom)
+          yield id, rule, proof if Axioms::Filler.counted?(rule)
         end
         types.to_a.each do |type|
           counts[type]&.each { |rule| yield id, rule, evidence(id, type) }
@@ -188,7 +187,7 @@ module Onto
         rule.each_consequence(self, id, membership) do |proof, scope|
           value, target = proof.subject, proof.object
           case proof.kind
-          when :nested_some, :nested_all
+          when :nested_some, :nested_all, :nested_count
             next unless add_restriction(scope, proof)
           when :universal_union
             next unless add_union(scope, proof)
@@ -218,26 +217,26 @@ module Onto
     end
 
     # 大域的な functional と、個体の型や閉鎖から判明した上限 1 を検査する。
-    def infer_identity(single_rules)
+    def infer_identity(has_singles)
       changed = false
       @relations.functional_groups.each do |edges|
         first = edges.first
         limit = Evidence.new(:functional, first.subject, first.predicate, 1)
         changed = true if identify_targets(edges, limit)
       end
-      @types_map.each do |id, types|
+      @types_map.each_key do |id|
         closed = @records.fetch(id).closed_properties
-        next if single_rules.empty? && closed.empty?
+        next unless has_singles || @restrictions.key?(id) || !closed.empty?
 
-        types.each do |type|
-          single_rules[type]&.each do |rule|
-            values = rule.matching_values(self, id)
-            next if values.size < 2
+        each_size_rule(id) do |rule, proof|
+          next unless rule.respond_to?(:maximum) && rule.maximum == 1
 
-            limit = Evidence.cardinality(:upper_bound, id, rule.prop, 1, rule.qualifier, [evidence(id, type)])
-            edges = values.map { |value| rule.matching_evidence(self, id, value) }
-            changed = true if identify_targets(edges, limit)
-          end
+          values = rule.matching_values(self, id)
+          next if values.size < 2
+
+          limit = Evidence.cardinality(:upper_bound, id, rule.prop, 1, rule.qualifier, [proof])
+          edges = values.map { |value| rule.matching_evidence(self, id, value) }
+          changed = true if identify_targets(edges, limit)
         end
         closed.each do |prop|
           next unless inferred_properties(id).key?(prop)
@@ -306,7 +305,11 @@ module Onto
             next if @restrictions[id]&.key?(key)
 
             facts = [identity_evidence(id, proof.subject), proof]
-            kind = rule.is_a?(Axioms::Universal) ? :same_all : :same_some
+            kind = case rule
+                   when Axioms::Universal then :same_all
+                   when Axioms::Cardinality then :same_count
+                   else :same_some
+                   end
             add_restriction(rule, Evidence.new(kind, id, rule.prop, proof.object, facts))
             changed = true
           end
@@ -342,7 +345,7 @@ module Onto
         rule.each_consequence(self, id, membership) do |proof|
           value, target = proof.subject, proof.object
           case proof.kind
-          when :nested_some, :nested_all
+          when :nested_some, :nested_all, :nested_count
             next unless add_restriction(rule.target, proof)
 
             pending << [value, rule.target, proof] if proof.kind == :nested_all
@@ -439,7 +442,19 @@ module Onto
           properties.merge(axiom.type_dependencies)
           if axiom.respond_to?(:dependency_path)
             path = axiom.dependency_path
-            paths.add(path) if path.size > 1
+            if path.size > 1
+              paths.add(path)
+              leaf = axiom
+              while leaf.is_a?(Axioms::SomeValuesFrom) || leaf.is_a?(Axioms::Universal)
+                leaf = leaf.is_a?(Axioms::SomeValuesFrom) ? leaf.required : leaf.target
+              end
+              if leaf.is_a?(Axioms::Cardinality)
+                counts.add(leaf.prop) if leaf.requires_value?
+                if leaf.qualifier && leaf.respond_to?(:maximum)
+                  @schema.super_properties_of(leaf.prop).each { |prop| paths.add([*path[0...-1], prop]) }
+                end
+              end
+            end
           end
           # 上位プロパティの閉鎖候補が対象外と判明すると下位の上限も変わる。
           if (axiom.is_a?(Axioms::MaxCardinality) || axiom.is_a?(Axioms::ExactCardinality)) && axiom.qualifier
@@ -460,17 +475,7 @@ module Onto
 
             (index[target] ||= []) << source
           end
-          # 相異性は、比較する二者の辺の先で判明した型にも依存する。
-          next unless counts.include?(property) && targets.size >= 2
-
-          closures = targets.flat_map { |id| @records[id]&.closed_properties&.to_a || [] }
-          (closures | restricted).each do |prop|
-            targets.each do |target|
-              next unless @records.key?(target)
-
-              Array(property_value(target, prop)).each { |v| (index[v] ||= []) << source }
-            end
-          end
+          index_differences(index, source, targets, restricted) if counts.include?(property)
         end
       end
       # 中間の個体に新しい名前付きの型が付かなくても、末端の変更を起点へ伝える。
@@ -483,10 +488,25 @@ module Onto
             next if depth.zero?
 
             current.each { |id| (index[id] ||= []) << source unless id == source }
+            index_differences(index, source, current, restricted) if depth == path.size - 1 && counts.include?(prop)
           end
         end
       end
       index
+    end
+
+    # 相異性は、比較する二者の辺の先で判明した型にも依存する。
+    def index_differences(index, source, targets, restricted)
+      return if targets.size < 2
+
+      closures = targets.flat_map { |id| @records[id]&.closed_properties&.to_a || [] }
+      (closures | restricted).each do |prop|
+        targets.each do |target|
+          next unless @records.key?(target)
+
+          Array(property_value(target, prop)).each { |v| (index[v] ||= []) << source }
+        end
+      end
     end
 
     # 関係は型推論の前に確定済み。未登録の参照先に個体を生成しない。
