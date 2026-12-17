@@ -24,6 +24,34 @@ require_relative "../examples/shifts"
 module HermitComparison
   module_function
 
+  Codes = Onto.define(prefix: "https://example.org/codes#") do
+    concept :Item do
+      property :code, type: :integer, multiple: true
+      property :enabled, type: :boolean, multiple: true
+    end
+    6.times do |i|
+      concept(:"Code#{i}") do
+        sub_class_of :Item
+        equivalent_to has_value(:code, i)
+      end
+    end
+    concept(:Disabled) { equivalent_to has_value(:enabled, false) }
+  end
+
+  def generate_codes(random)
+    world = Codes.new_world
+    ids = %i[a b c]
+    ids.shuffle(random: random).each do |id|
+      item = world.individual(id, type: [[], :Item, :Item, :Code0].sample(random: random))
+      item.code = (0..5).to_a.sample(random.rand(4), random: random)
+      item.enabled = [false, true].sample(random.rand(2), random: random)
+      world.assert_not!(id, :code, random.rand(6)) if random.rand(2).zero?
+      world.assert_not!(id, :enabled, false) if random.rand(4).zero?
+    end
+    world.assert_same!(*ids.sample(2, random: random)) if random.rand(3).zero?
+    world
+  end
+
   def regression
     world = CafeDemo::CafeOntology.new_world
     world.individual(:latte, type: :DairyFree) { |d| d.ingredients = [:x] }
@@ -388,6 +416,7 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return Codes.concepts.keys if name.start_with?("codes-")
     return ShiftsDemo::Cafe.concepts.keys if name.start_with?("shifts-")
     return %i[Group Limited Duo Trio] if name == "anonymous-tray"
     return %i[Local HasLocal NoLocal Two Small One NoSome NoAll NoMin NoMax NoExact] if name.start_with?("denial-")
@@ -723,6 +752,8 @@ module HermitComparison
     count.times { |i| cases["members-#{i}"] = generate_members(members) }
     shifts = Random.new(seed)
     count.times { |i| cases["shifts-#{i}"] = generate_shifts(shifts) }
+    codes = Random.new(seed)
+    count.times { |i| cases["codes-#{i}"] = generate_codes(codes) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each do |name, world|
@@ -751,7 +782,7 @@ module HermitComparison
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
            "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} " \
            "bundles=#{count} review=#{count} picks=#{count} trays=#{count} members=#{count} shifts=#{count} " \
-           "total=#{cases.size} " \
+           "codes=#{count} total=#{cases.size} " \
            "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")

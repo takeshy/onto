@@ -12,6 +12,8 @@ module W3C
     DisjointClasses-002
     DisjointClasses-003
     New-Feature-AsymmetricProperty-001
+    New-Feature-DisjointDataProperties-001
+    New-Feature-DisjointDataProperties-002
     New-Feature-DisjointObjectProperties-001
     New-Feature-DisjointObjectProperties-002
     New-Feature-DisjointUnion-001
@@ -40,13 +42,22 @@ module W3C
     rdfbased-sem-char-asymmetric-inst
     rdfbased-sem-char-asymmetric-term
     rdfbased-sem-char-functional-inst
+    rdfbased-sem-char-inversefunc-inst
     rdfbased-sem-char-irreflexive-inst
     rdfbased-sem-char-symmetric-inst
     rdfbased-sem-char-transitive-inst
     rdfbased-sem-eqdis-different-sameas
     rdfbased-sem-eqdis-disclass-inst
+    rdfbased-sem-eqdis-disclass-irrflxv
+    rdfbased-sem-eqdis-disprop-eqprop
     rdfbased-sem-eqdis-disprop-inst
     rdfbased-sem-eqdis-disprop-irrflxv
+    rdfbased-sem-eqdis-eqprop-inst
+    rdfbased-sem-eqdis-eqprop-subprop-1
+    rdfbased-sem-eqdis-eqprop-subprop-2
+    rdfbased-sem-eqdis-eqprop-subst
+    rdfbased-sem-eqdis-eqprop-sym
+    rdfbased-sem-eqdis-eqprop-trans
     rdfbased-sem-eqdis-sameas-rflxv
     rdfbased-sem-eqdis-sameas-sym
     rdfbased-sem-eqdis-sameas-trans
@@ -86,7 +97,11 @@ module W3C
     WebOnt-description-logic-025
     WebOnt-differentFrom-001
     WebOnt-disjointWith-001
+    WebOnt-equivalentProperty-001
+    WebOnt-equivalentProperty-002
+    WebOnt-equivalentProperty-003
     WebOnt-InverseFunctionalProperty-001
     WebOnt-maxCardinality-001
+    WebOnt-SymmetricProperty-003
   ].freeze
 end

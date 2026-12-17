@@ -127,6 +127,9 @@ class W3CTest < Minitest::Test
       probe = snapshot.schema.new_world
       probe.individual(:probe, type: W3C::WorldBuilder.concept_name(s))
       assert probe.reason.instance_of?(:probe, type), "Missing subclass entailment #{subject} -> #{object}"
+    when "owl:equivalentProperty"
+      assert_entails(snapshot, subject, "rdfs:subPropertyOf", object)
+      assert_entails(snapshot, object, "rdfs:subPropertyOf", subject)
     when "rdfs:subPropertyOf"
       probe = snapshot.schema.new_world
       probe.individual(:source).public_send("#{s}=", [:target])
@@ -139,7 +142,7 @@ class W3CTest < Minitest::Test
       probe.individual(:target)
       endpoint = predicate == "rdfs:domain" ? :source : :target
       assert probe.reason.instance_of?(endpoint, type), "Missing #{predicate} #{object} for #{subject}"
-    when "p", "q", "p2", "hasAunt", "knows"
+    when "p", "q", "p1", "p2", "hasAunt", "knows", "path", "hasHead"
       assert_includes Array(snapshot.property_value(s, predicate.to_sym)), o
     else
       flunk "Unsupported conclusion predicate #{predicate}"

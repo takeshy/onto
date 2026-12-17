@@ -117,6 +117,9 @@ module W3C
       when "owl:inverseOf"
         @properties[s][:inverse_of] = o
         @properties[o]
+      when "owl:equivalentProperty"
+        (@properties[s][:sub_property_of] ||= []) << o
+        (@properties[o][:sub_property_of] ||= []) << s
       when "rdfs:subPropertyOf"
         (@properties[s][:sub_property_of] ||= []) << o
         @properties[o]
@@ -142,7 +145,7 @@ module W3C
         @types[s] << owner if kind == "member"
         @classes[owner] << [predicate, o, filler, kind, qualifier && declare(qualifier)]
       when "p", "q", "p1", "p2", "hasMother", "hasSister", "prop", "fatherOf", "f", "ifp",
-           "hasFather", "hasChild", "parentOf", "marriedTo", "hasSon"
+           "hasFather", "hasChild", "parentOf", "marriedTo", "hasSon", "path", "hasLeader"
         @types[s]
         @types[o]
         @properties[predicate.to_sym]
