@@ -7,10 +7,11 @@ module Onto
   # Ruby のクラスや推論結果を保存せず、スキーマの型を使って ID と文字列を復元する。
   module Storage
     FORMAT = "onto/world/1"
+    IDENTITY_FORMAT = "onto/world/2"
 
     module_function
 
-    def save(path, schema, records, differences)
+    def save(path, schema, records, differences, identities)
       data = {
         format: FORMAT, prefix: schema.prefix, version: schema.version,
         records: records.values.map do |record|
@@ -19,6 +20,10 @@ module Onto
         end,
         different: differences.to_a
       }
+      unless identities.empty?
+        data[:format] = IDENTITY_FORMAT
+        data[:same] = identities.sort
+      end
       target = File.expand_path(path)
       Tempfile.create([".onto-", ".json"], File.dirname(target)) do |file|
         file.binmode
@@ -33,8 +38,12 @@ module Onto
 
     def load_world(schema, path)
       data = JSON.parse(File.binread(path))
-      fields!(data, %w[format prefix version records different])
-      raise ArgumentError, "未対応の保存形式です" unless data["format"] == FORMAT
+      fields = %w[format prefix version records different]
+      case data.is_a?(Hash) && data["format"]
+      when FORMAT then fields!(data, fields)
+      when IDENTITY_FORMAT then fields!(data, fields + ["same"])
+      else raise ArgumentError, "未対応の保存形式です"
+      end
       unless data["prefix"] == schema.prefix && data["version"] == schema.version
         raise ArgumentError, "保存したスキーマの prefix または version が一致しません"
       end
@@ -55,6 +64,11 @@ module Onto
         raise ArgumentError, "相異性には二つの ID が必要です" unless list(pair).size == 2
 
         world.assert_different!(name(pair[0]), name(pair[1]))
+      end
+      list(data.fetch("same", [])).each do |pair|
+        raise ArgumentError, "同一性には二つの ID が必要です" unless list(pair).size == 2
+
+        world.assert_same!(name(pair[0]), name(pair[1]))
       end
       world
     rescue JSON::ParserError => e

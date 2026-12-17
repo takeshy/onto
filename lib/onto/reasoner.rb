@@ -3,13 +3,13 @@
 module Onto
   # 1 回の推論だけで使う。祖先を含む既知の型集合に、確定した型だけを追加する。
   class Reasoner < Context
-    def initialize(schema, records, different_pairs = Set.new.freeze)
+    def initialize(schema, records, different_pairs = Set.new.freeze, asserted_identity_pairs: Set.new.freeze)
       types = records.transform_values do |rec|
         rec.asserted_types.each_with_object(Set.new) do |t, set|
           set.merge(schema.ancestors_of(t))
         end
       end
-      super(schema, records, types, different_pairs, exclusions: {})
+      super(schema, records, types, different_pairs, exclusions: {}, identity: Identity.new(asserted_identity_pairs))
       @proofs = records.transform_values { {} }
       records.each do |id, record|
         record.asserted_types.each do |type|
@@ -20,6 +20,7 @@ module Onto
     end
 
     def run
+      share_types
       value_rules = {}
       single_rules = {}
       @schema.concepts.each do |type, meta|
@@ -326,7 +327,9 @@ module Onto
     def check_consistency!
       errors = []
       @different_pairs.each do |left, right|
-        errors << ":#{left} と :#{right} は別個体と明示されていますが、同一個体と推論されました。" if same_as?(left, right)
+        next unless same_as?(left, right)
+
+        errors << ":#{left} と :#{right} は別個体と明示されていますが、同一個体です。"
       end
       @types_map.each do |id, types|
         check_closures(id, errors)

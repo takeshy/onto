@@ -34,6 +34,19 @@ module Onto
       @identity.proof(left, right)
     end
 
+    # 未登録の別名でも、同一性が証明された登録済みの ID があればその型を調べられる。
+    def registered_alias(id)
+      return id if @records.key?(id)
+
+      @identity.members(id).find { |other| @records.key?(other) }
+    end
+
+    def closure_owner(id, prop)
+      return id if @records.fetch(id).closed?(prop)
+
+      @identity.members(id).find { |other| @records[other]&.closed?(prop) }
+    end
+
     def closed_lists(id, prop)
       return enum_for(__method__, id, prop) unless block_given?
 

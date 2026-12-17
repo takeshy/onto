@@ -92,10 +92,10 @@ module Onto
       end
 
       def individuals(snapshot)
-        facts(snapshot.schema, snapshot.records, snapshot.different_pairs)
+        facts(snapshot.schema, snapshot.records, snapshot.different_pairs, snapshot.asserted_identity_pairs)
       end
 
-      def facts(schema, records, different_pairs)
+      def facts(schema, records, different_pairs, identities)
         lines = []
         records.each do |id, rec|
           lines << ":#{id} a owl:NamedIndividual ."
@@ -117,6 +117,9 @@ module Onto
         end
         different_pairs.sort.each do |left, right|
           lines << ":#{left} owl:differentFrom :#{right} ."
+        end
+        identities.sort.each do |left, right|
+          lines << ":#{left} owl:sameAs :#{right} ."
         end
         lines.join("\n")
       end

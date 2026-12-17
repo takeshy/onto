@@ -3,9 +3,15 @@
 module Onto
   # ID は置換しない。異なる集合を結んだ証明だけを保存するので、証明経路は木になる。
   class Identity
-    def initialize
+    attr_reader :asserted_pairs
+
+    def initialize(asserted_pairs = Set.new.freeze)
       @groups = {}
       @links = {}
+      @asserted_pairs = asserted_pairs
+      asserted_pairs.sort.each do |a, b|
+        connect(a, b, [Evidence.new(:asserted_identity, a, :same_as, b)])
+      end
     end
 
     def empty? = @groups.empty?
@@ -41,6 +47,10 @@ module Onto
 
     def proof(a, b)
       return unless same?(a, b)
+      # 三角形などで木に残らなかった宣言も、問い合わせた組の直接の根拠になる。
+      if @asserted_pairs.include?([a, b].sort)
+        return Evidence.new(:same_as, a, :same_as, b, [Evidence.new(:asserted_identity, a, :same_as, b)])
+      end
       return Evidence.new(:same_as, a, :same_as, b) if a == b
 
       previous = { a => nil }

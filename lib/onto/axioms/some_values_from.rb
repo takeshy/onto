@@ -68,7 +68,7 @@ module Onto
         ctx.closed_lists(id, @prop).filter_map do |prop, candidates|
           if candidates.empty?
             "反例: :#{prop} は空の値集合で閉鎖されています。"
-          elsif candidates.all? { |value| ctx.records.key?(value) && ctx.disjoint_from?(value, @required) }
+          elsif candidates.all? { |value| (known = ctx.registered_alias(value)) && ctx.disjoint_from?(known, @required) }
             "反例: 閉鎖された :#{prop} のすべての値が :#{@required} と排他的です。"
           end
         end

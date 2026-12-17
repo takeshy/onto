@@ -23,6 +23,7 @@ module Onto
         world = comparison.after.new_world
         source.records.each_value { |record| copy_record(source.schema, record, world) }
         source.different_pairs.each { |left, right| world.assert_different!(left, right) }
+        source.asserted_identity_pairs.each { |left, right| world.assert_same!(left, right) }
         @snapshot = reason(world) if @issues.empty?
         @diff = Diff.new(source, @snapshot, comparison: comparison) if @snapshot
       end

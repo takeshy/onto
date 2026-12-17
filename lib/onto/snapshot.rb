@@ -24,6 +24,10 @@ module Onto
       Diff.new(self, after)
     end
 
+    def asserted_identity_pairs
+      @identity.asserted_pairs
+    end
+
     def identity_pairs
       pairs = Set.new
       @identity.each_group do |members|
@@ -33,7 +37,7 @@ module Onto
     end
 
     def save(path)
-      Storage.save(path, @schema, @records, @different_pairs)
+      Storage.save(path, @schema, @records, @different_pairs, asserted_identity_pairs)
     end
 
     def resolve(value)

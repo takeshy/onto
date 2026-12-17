@@ -2,11 +2,12 @@
 
 module Onto
   class World
-    attr_reader :schema
+    attr_reader :schema, :asserted_identity_pairs
 
     def initialize(schema)
       @schema, @records = schema, {}
       @different_pairs = Set.new.freeze
+      @asserted_identity_pairs = Set.new.freeze
     end
 
     def individual(id, type: [])
@@ -28,17 +29,27 @@ module Onto
       @different_pairs = (@different_pairs - [different_pair(left, right)]).freeze
     end
 
+    def assert_same!(left, right)
+      @asserted_identity_pairs = (@asserted_identity_pairs | [id_pair(left, right)]).freeze
+    end
+
+    def retract_same!(left, right)
+      @asserted_identity_pairs = (@asserted_identity_pairs - [id_pair(left, right)]).freeze
+    end
+
     def reason
-      Reasoner.new(@schema, @records.transform_values(&:dup_frozen).freeze, @different_pairs).run
+      Reasoner.new(@schema, @records.transform_values(&:dup_frozen).freeze, @different_pairs,
+                   asserted_identity_pairs: @asserted_identity_pairs).run
     end
 
     def save(path)
-      Storage.save(path, @schema, @records, @different_pairs)
+      Storage.save(path, @schema, @records, @different_pairs, @asserted_identity_pairs)
     end
 
     # 不整合で Snapshot を作れない場合も、同じ入力を外部推論器に渡せる。
     def to_turtle
-      [@schema.to_turtle, Exporters::Turtle.facts(@schema, @records, @different_pairs)].join("\n\n")
+      facts = Exporters::Turtle.facts(@schema, @records, @different_pairs, @asserted_identity_pairs)
+      [@schema.to_turtle, facts].join("\n\n")
     end
 
     # 語の置換は明示的に依頼されたときだけ行い、比較用に元の World を残す。
@@ -66,12 +77,16 @@ module Onto
 
     def initialize_copy(other)
       super
-      # Record の値、閉鎖状態、相異性は凍結済みで、編集時に差し替えられる。
+      # Record の値、閉鎖状態、相異性と同一性は凍結済みで、編集時に差し替えられる。
       @records = @records.transform_values(&:dup)
     end
 
+    def id_pair(left, right)
+      [Onto.name!(left), Onto.name!(right)].sort.freeze
+    end
+
     def different_pair(left, right)
-      pair = [Onto.name!(left), Onto.name!(right)].sort.freeze
+      pair = id_pair(left, right)
       raise ArgumentError, "同じ ID :#{left} の相異性は明示できません" if left == right
 
       pair

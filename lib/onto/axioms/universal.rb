@@ -44,7 +44,9 @@ module Onto
       end
 
       def evidence(ctx, id)
-        premises = [Evidence.new(:closed, id, @prop, true)]
+        owner = ctx.closure_owner(id, @prop)
+        premises = [Evidence.new(:closed, owner, @prop, true)]
+        premises << ctx.identity_evidence(id, owner) if owner != id
         Array(ctx.property_value(id, @prop)).uniq.each do |value|
           # 別名の型がこの全称条件から初めて分かる場合は、証明に自分自身を含めない。
           next unless ctx.records.key?(value) && matches?(ctx, value)
@@ -88,21 +90,22 @@ module Onto
       def each_failure(ctx, id)
         return enum_for(__method__, ctx, id) unless block_given?
 
-        rec = ctx.records.fetch(id)
-        yield id, ":#{@prop} が未閉鎖です。" unless rec.closed?(@prop)
+        owner = ctx.closure_owner(id, @prop)
+        yield id, ":#{@prop} が未閉鎖です。" unless owner
         # 閉鎖の上限は明示リスト。後から推論した辺は同じ候補への別名であり得る。
         # 全候補と別個体だと確定した場合は不動点で閉鎖違反を検出する。
-        inferred = ctx.inferred_properties(id)[@prop] if rec.closed?(@prop)
-        Array(ctx.property_value(id, @prop)).each do |v|
-          unless ctx.records.key?(v)
+        inferred = ctx.inferred_properties(owner)[@prop] if owner
+        Array(ctx.property_value(owner || id, @prop)).each do |v|
+          registered = ctx.registered_alias(v)
+          unless registered
             next if inferred&.include?(v)
 
             yield v, ":#{@prop} の値 :#{v} は未登録です。"
             next
           end
-          next if matches?(ctx, v)
+          next if matches?(ctx, registered)
 
-          refuted = counterexample?(ctx, v)
+          refuted = counterexample?(ctx, registered)
           next if !refuted && inferred&.include?(v)
 
           yield v, failure(v, refuted)

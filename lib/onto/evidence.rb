@@ -94,6 +94,7 @@ module Onto
         "#{source}により :#{subject} の :#{predicate} は最大 #{object} 個です。"
       when :functional then ":#{predicate} は functional のため、値は最大 1 個です。"
       when :same_as then ":#{subject} と :#{object} は同一個体です。"
+      when :asserted_identity then ":#{subject} と :#{object} の同一性が明示されています。"
       when :same_type then "同一性により :#{subject} は :#{object} に属します。"
       when :same_value then "同一性により :#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
       when :different_alias then "同一性により :#{subject} と :#{object} は別個体です。"

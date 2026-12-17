@@ -7,6 +7,7 @@ module Onto
 
     attr_reader :changed_ids, :added_different_pairs, :removed_different_pairs
     attr_reader :added_identity_pairs, :removed_identity_pairs
+    attr_reader :added_asserted_identity_pairs, :removed_asserted_identity_pairs
 
     def initialize(before, after, comparison: nil)
       unless before.is_a?(Snapshot) && after.is_a?(Snapshot)
@@ -21,6 +22,8 @@ module Onto
       @after = after
       @added_different_pairs = (after.different_pairs - before.different_pairs).freeze
       @removed_different_pairs = (before.different_pairs - after.different_pairs).freeze
+      @added_asserted_identity_pairs = (after.asserted_identity_pairs - before.asserted_identity_pairs).freeze
+      @removed_asserted_identity_pairs = (before.asserted_identity_pairs - after.asserted_identity_pairs).freeze
       previous, current = before.identity_pairs, after.identity_pairs
       @added_identity_pairs = (current - previous).freeze
       @removed_identity_pairs = (previous - current).freeze
@@ -36,13 +39,16 @@ module Onto
 
     def empty?
       changed_ids.empty? && added_different_pairs.empty? && removed_different_pairs.empty? &&
-        added_identity_pairs.empty? && removed_identity_pairs.empty?
+        added_identity_pairs.empty? && removed_identity_pairs.empty? &&
+        added_asserted_identity_pairs.empty? && removed_asserted_identity_pairs.empty?
     end
 
     def explain
       lines = []
       added_different_pairs.each { |a, b| lines << ":#{a} と :#{b} の相異性を明示" }
       removed_different_pairs.each { |a, b| lines << ":#{a} と :#{b} の相異性の明示を撤回" }
+      added_asserted_identity_pairs.each { |a, b| lines << ":#{a} と :#{b} の同一性を明示" }
+      removed_asserted_identity_pairs.each { |a, b| lines << ":#{a} と :#{b} の同一性の明示を撤回" }
       added_identity_pairs.each { |a, b| lines << ":#{a} と :#{b} は同一個体と判明" }
       removed_identity_pairs.each { |a, b| lines << ":#{a} と :#{b} の同一性を導出できなくなりました" }
       changed_ids.each do |id|

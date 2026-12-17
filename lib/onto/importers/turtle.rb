@@ -42,6 +42,8 @@ module Onto
       def read_subject(id, props)
         differences = props.delete(RDF::OWL.differentFrom)
         differences&.each { |other| @world.assert_different!(id, local(other)) }
+        identities = props.delete(RDF::OWL.sameAs)
+        identities&.each { |other| @world.assert_same!(id, local(other)) }
         return if props.empty?
 
         types = props.delete(RDF.type) || []

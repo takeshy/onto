@@ -9,7 +9,18 @@ module Onto
     def difference_evidence(left, right)
       direct = direct_difference(left, right)
       return direct if direct || left == right
-      return unless @records.key?(left) && @records.key?(right)
+      unless @records.key?(left) && @records.key?(right)
+        a, b = registered_alias(left), registered_alias(right)
+        return unless a && b
+
+        proof = difference_evidence(a, b)
+        return unless proof
+
+        facts = [proof]
+        facts << identity_evidence(left, a) if a != left
+        facts << identity_evidence(right, b) if b != right
+        return Evidence.new(:different_alias, left, :different_from, right, facts)
+      end
 
       unless @universal_rules.empty?
         conflict = universal_conflict(left, right) || universal_conflict(right, left)
