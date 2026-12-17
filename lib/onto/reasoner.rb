@@ -83,12 +83,18 @@ module Onto
       @records.each do |source, record|
         (record.props.keys | inferred_properties(source).keys).each do |prop|
           spec = @schema.property!(prop)
-          next unless spec.domain || spec.range
+          inverse = @schema.properties[@schema.inverses[prop]]
+          next unless spec.domain || spec.range || inverse&.range
 
           Array(property_value(source, prop)).each do |target|
             edge = value_evidence(source, prop, target)
             add_property_type(source, spec.domain, :domain, prop, edge) if spec.domain
             add_property_type(target, spec.range, :range, prop, edge) if spec.range && @records.key?(target)
+            # 未登録 ID は参照元として走査されないので、その逆辺だけここで扱う。
+            if inverse&.range && !@records.key?(target)
+              reverse = Evidence.new(:inverse, target, inverse.name, source, [edge])
+              add_property_type(source, inverse.range, :range, inverse.name, reverse)
+            end
           end
         end
       end

@@ -77,6 +77,24 @@ class GraphTest < Minitest::Test
     assert_raises(ArgumentError) { schema.children_of(:Missing) }
   end
 
+  def test_inverse_range_on_a_registered_endpoint_does_not_require_the_other_record
+    schema = Onto.define(prefix: "urn:g:") do
+      concept :Place do
+        property :inside, inverse_of: :contains
+        property :contains, range: :Place
+      end
+    end
+    world = schema.new_world
+    world.individual(:kyoto).inside = :kansai
+    before = world.reason
+    assert_kind_of schema::Place, before[:kyoto]
+    assert_equal :kansai, before[:kyoto].inside
+    assert_includes before.explain(:kyoto, :Place), "逆関係"
+    world.individual(:kansai)
+    assert_kind_of schema::Place, world.reason[:kyoto]
+    assert_equal [:kyoto], before.records.keys
+  end
+
   def test_schema_errors
     [{ domain: :X }, { range: :X }, { type: :integer, range: :A }].each do |options|
       assert_raises(ArgumentError) do
