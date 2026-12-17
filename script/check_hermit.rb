@@ -13,6 +13,7 @@ require_relative "../examples/service"
 require_relative "../examples/tasting"
 require_relative "../examples/flights"
 require_relative "../examples/roasts"
+require_relative "../examples/pantry"
 
 module HermitComparison
   module_function
@@ -180,10 +181,44 @@ module HermitComparison
     world
   end
 
+  def generate_pantry(random)
+    world = PantryDemo::Cafe.new_world
+    type = %i[Order Order PlantOption DairyFreeOrder].sample(random: random)
+    order = world.individual(:order, type: type)
+    order.items = %i[latte tea].sample(random.rand(3), random: random)
+    order.close_property!(:items) if random.rand(2).zero?
+    %i[latte tea].shuffle(random: random).each do |id|
+      item = world.individual(id)
+      item.ingredients = %i[x y].sample(random.rand(3), random: random)
+      item.close_property!(:ingredients) if random.rand(2).zero?
+    end
+    %i[x y].each { |id| world.individual(id, type: [[], :Plant, :Dairy].sample(random: random)) }
+    world
+  end
+
+  def selection
+    schema = Onto.define(prefix: "https://example.org/selection#") do
+      concept(:OtherBox) { equivalent_to all_values_from(:items, is_a: union_of(:A, :B, :C)) }
+      concept :Selection do
+        property :items, multiple: true
+        sub_class_of all_values_from(:items, is_a: union_of(:Child, :B))
+      end
+      concept(:Child) { sub_class_of :A }
+      concept :A
+      concept :B
+      concept :C
+    end
+    world = schema.new_world
+    world.individual(:source, type: :Selection).items = [:item]
+    world.individual(:item)
+    world
+  end
+
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
     return ServiceDemo::Cafe.concepts.keys if name.start_with?("service-")
     return %i[Coffee Tea Drink Sweet] if name.start_with?("flight-")
+    return %i[Plant Dairy] if name.start_with?("pantry-")
 
     []
   end
@@ -341,6 +376,31 @@ module HermitComparison
     unnamed = cases["roasts-unnamed"] = RoastsDemo::Cafe.new_world
     unnamed.individual(:order, type: :AllLocalOrder).items = [:latte]
     unnamed.individual(:latte)
+    cases["selection-open"] = selection
+    cases["pantry-open"] = PantryDemo.new_world
+    menu = cases["pantry-closed"] = PantryDemo.new_world
+    menu[:order].close_property!(:items)
+    %i[latte tea].each { |id| menu[id].close_property!(:ingredients) }
+    option = cases["pantry-unique"] = PantryDemo::Cafe.new_world
+    option.individual(:order, type: :PlantOption) do |record|
+      record.items = [:tea, :latte]
+      record.close_property!(:items)
+    end
+    option.individual(:tea).ingredients = [:leaf]
+    option.individual(:leaf)
+    option.individual(:latte).ingredients = [:milk]
+    option.individual(:milk, type: :Dairy)
+    cases["pantry-conflict"] = option.dup
+    cases["pantry-conflict"][:leaf].assert_type!(:Dairy)
+    shared = cases["pantry-shared"] = PantryDemo::Cafe.new_world
+    shared.individual(:order, type: :PlantOption) do |record|
+      record.items = [:latte, :tea]
+      record.close_property!(:items)
+    end
+    shared.individual(:latte).ingredients = [:x, :y]
+    shared.individual(:tea).ingredients = [:y, :x]
+    shared.individual(:x, type: :Plant)
+    shared.individual(:y)
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -361,6 +421,8 @@ module HermitComparison
     count.times { |i| cases["flight-#{i}"] = generate_flight(flights) }
     roasts = Random.new(seed)
     count.times { |i| cases["roasts-#{i}"] = generate_roasts(roasts) }
+    pantry = Random.new(seed)
+    count.times { |i| cases["pantry-#{i}"] = generate_pantry(pantry) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each do |name, world|
@@ -387,7 +449,7 @@ module HermitComparison
         "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
       end
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
-           "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} total=#{cases.size} " \
+           "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} total=#{cases.size} " \
            "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")
