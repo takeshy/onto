@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.32 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.33 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -16,6 +16,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.33 から `world.assert_not_type!(id, type)` と `retract_not_type!` で非所属を明示・撤回できます。Record では ID を省きます。`negative_types` は明示分だけです。JSON は非所属の明示がある場合に `onto/world/4`、Turtle は `owl:complementOf` への所属を使います。
 
 - 0.32 から `schema.unsatisfiable_concepts` で所属不能と証明できた概念名を取得できます。`schema.explain_unsatisfiable(name)` は検出した理由を一つ返し、検出できない場合は `nil` を返します。
 

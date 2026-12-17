@@ -58,7 +58,16 @@ module Onto
           values = objects.map { |object| decode(spec, object) }
           record.public_send("#{spec.name}=", values.size == 1 ? values.first : values)
         end
-        restrictions.each { |node| close(record, node) }
+        restrictions.each do |node|
+          if @nodes.dig(node, RDF::OWL.complementOf)
+            type, target = fields(node, RDF.type, RDF::OWL.complementOf)
+            raise ArgumentError, "非所属の表明には owl:Class が必要です" unless type == RDF::OWL.Class
+
+            record.assert_not_type!(local(target))
+          else
+            close(record, node)
+          end
+        end
       end
 
       def read_negative(node)

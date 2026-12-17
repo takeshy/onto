@@ -85,6 +85,7 @@ module Onto
     end
 
     class IndividualChange
+      attr_reader :added_negative_types, :removed_negative_types
       attr_reader :changed_classifications, :newly_refuted_types, :no_longer_refuted_types
       attr_reader :status, :added_types, :removed_types, :retained_types,
                   :added_methods, :removed_methods, :changed_method_owners, :changed_method_conflicts,
@@ -104,6 +105,8 @@ module Onto
         @removed_negatives = (old_negatives - new_negatives).freeze
         @added_assertions = (new_record&.asserted_types.to_a - old_record&.asserted_types.to_a).freeze
         @removed_assertions = (old_record&.asserted_types.to_a - new_record&.asserted_types.to_a).freeze
+        @added_negative_types = (new_record&.negative_types.to_a - old_record&.negative_types.to_a).freeze
+        @removed_negative_types = (old_record&.negative_types.to_a - new_record&.negative_types.to_a).freeze
         @closed_properties = (new_record&.closed_properties.to_a - old_record&.closed_properties.to_a).freeze
         @opened_properties = (old_record&.closed_properties.to_a - new_record&.closed_properties.to_a).freeze
         @changed_properties = changed_values(old_record&.props || {}, new_record&.props || {})
@@ -124,6 +127,7 @@ module Onto
       def deltas
         {
           "明示した型" => added_assertions, "明示を撤回した型" => removed_assertions,
+          "非所属を明示した型" => added_negative_types, "非所属を撤回した型" => removed_negative_types,
           "閉鎖" => closed_properties, "閉鎖を解除" => opened_properties,
           "追加された型" => added_types, "失われた型" => removed_types,
           "追加されたメソッド" => added_methods, "失われたメソッド" => removed_methods
@@ -183,6 +187,7 @@ module Onto
         return :changed unless added_methods.empty? && removed_methods.empty? &&
                                changed_method_owners.empty? && changed_method_conflicts.empty?
         return :changed unless old_record.asserted_types == new_record.asserted_types
+        return :changed unless added_negative_types.empty? && removed_negative_types.empty?
         return :changed unless old_record.closed_properties == new_record.closed_properties
         return :changed unless added_negatives.empty? && removed_negatives.empty?
 

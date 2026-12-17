@@ -105,6 +105,7 @@ module Onto
         records.each do |id, rec|
           lines << ":#{id} a owl:NamedIndividual ."
           rec.asserted_types.each { |t| lines << ":#{id} a :#{t} ." }
+          rec.negative_types.each { |t| lines << ":#{id} a [ a owl:Class ; owl:complementOf :#{t} ] ." }
           rec.props.each do |prop, raw|
             spec = schema.properties.fetch(prop)
             Array(raw).each do |v|

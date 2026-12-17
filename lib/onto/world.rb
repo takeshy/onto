@@ -26,6 +26,14 @@ module Onto
       @records.fetch(id)
     end
 
+    def assert_not_type!(id, name)
+      self[id].assert_not_type!(name)
+    end
+
+    def retract_not_type!(id, name)
+      self[id].retract_not_type!(name)
+    end
+
     def assert_not!(id, prop, value)
       self[id].assert_not!(prop, value)
     end

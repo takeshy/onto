@@ -7,7 +7,7 @@ module Onto
     NO_NEGATIVES = Set.new.freeze
     private_constant :NO_NEGATIVES
 
-    attr_reader :id, :props, :asserted_types, :closed_properties, :negative_assertions
+    attr_reader :id, :props, :asserted_types, :closed_properties, :negative_assertions, :negative_types
 
     def initialize(id:, schema:, asserted_types: [])
       @id = Onto.name!(id)
@@ -15,6 +15,7 @@ module Onto
       @props = {}.freeze
       @closed_properties = Set.new.freeze
       @negative_assertions = NO_NEGATIVES
+      @negative_types = NO_NEGATIVES
       @asserted_types = Set.new(Array(asserted_types)).freeze
       @asserted_types.each { |t| schema.ancestors_of(t) }
     end
@@ -26,6 +27,16 @@ module Onto
 
     def retract_type!(name)
       @asserted_types = (@asserted_types - [name]).freeze
+    end
+
+    def assert_not_type!(name)
+      @schema.ancestors_of(name)
+      @negative_types = (@negative_types | [name]).freeze
+    end
+
+    def retract_not_type!(name)
+      @schema.ancestors_of(name)
+      @negative_types = (@negative_types - [name]).freeze
     end
 
     def assert_not!(prop, value)

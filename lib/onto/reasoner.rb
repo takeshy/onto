@@ -15,6 +15,9 @@ module Onto
             count_differences: {}, expressions: {}, restrictions: {})
       @proofs = records.transform_values { {} }
       records.each do |id, record|
+        record.negative_types.each do |type|
+          (@exclusions[id] ||= {})[type] = Evidence.new(:negative_type, id, :not_a, type)
+        end
         record.asserted_types.each do |type|
           @proofs[id][type] = Evidence.new(:asserted, id, :type, type)
         end

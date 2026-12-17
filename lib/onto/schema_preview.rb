@@ -31,6 +31,11 @@ module Onto
       rescue ArgumentError => e
         issue(:facts, record.id, :type, e.message)
       end
+      record.negative_types.each do |type|
+        copy.assert_not_type!(type)
+      rescue ArgumentError => e
+        issue(:facts, record.id, :not_a, e.message)
+      end
       record.props.each do |name, raw|
         old = schema.property!(name)
         new_spec = world.schema.property!(name)

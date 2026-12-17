@@ -416,6 +416,7 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return CafeDemo::CafeOntology.concepts.keys if name.start_with?("negative-type-")
     return Codes.concepts.keys if name.start_with?("codes-")
     return ShiftsDemo::Cafe.concepts.keys if name.start_with?("shifts-")
     return %i[Group Limited Duo Trio] if name == "anonymous-tray"
@@ -474,6 +475,16 @@ module HermitComparison
 
     random = Random.new(seed)
     cases = { "regression" => regression }
+    %w[open closed conflict].each do |state|
+      world = CafeDemo::CafeOntology.new_world
+      latte = world.individual(:latte, type: :Drink)
+      latte.ingredients = [:x]
+      latte.close_property!(:ingredients) unless state == "open"
+      world.individual(:x, type: state == "conflict" ? :Dairy : :Ingredient)
+      world.individual(:alias_x).assert_not_type!(:Dairy)
+      world.assert_same!(:x, :alias_x)
+      cases["negative-type-#{state}"] = world
+    end
     conflict = regression
     conflict[:x].assert_type!(:Dairy)
     cases["conflict"] = conflict

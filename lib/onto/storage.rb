@@ -9,6 +9,7 @@ module Onto
     FORMAT = "onto/world/1"
     IDENTITY_FORMAT = "onto/world/2"
     NEGATIVE_FORMAT = "onto/world/3"
+    NEGATIVE_TYPE_FORMAT = "onto/world/4"
 
     module_function
 
@@ -33,6 +34,13 @@ module Onto
         data[:same] ||= []
         data[:negative] = negatives
       end
+      excluded = records.values.flat_map { |record| record.negative_types.map { |type| [record.id, type] } }
+      unless excluded.empty?
+        data[:format] = NEGATIVE_TYPE_FORMAT
+        data[:same] ||= []
+        data[:negative] ||= []
+        data[:negative_types] = excluded
+      end
       target = File.expand_path(path)
       Tempfile.create([".onto-", ".json"], File.dirname(target)) do |file|
         file.binmode
@@ -52,6 +60,7 @@ module Onto
       when FORMAT then fields!(data, fields)
       when IDENTITY_FORMAT then fields!(data, fields + ["same"])
       when NEGATIVE_FORMAT then fields!(data, fields + %w[same negative])
+      when NEGATIVE_TYPE_FORMAT then fields!(data, fields + %w[same negative negative_types])
       else raise ArgumentError, "未対応の保存形式です"
       end
       unless data["prefix"] == schema.prefix && data["version"] == schema.version
@@ -79,6 +88,14 @@ module Onto
         spec = schema.property!(prop)
         value = spec.object? || spec.vocabulary ? name(triple[2]) : triple[2]
         world.assert_not!(id, prop, value)
+      end
+      list(data.fetch("negative_types", [])).each do |pair|
+        raise ArgumentError, "非所属の表明には個体と概念が必要です" unless list(pair).size == 2
+
+        id = name(pair.first)
+        raise ArgumentError, "非所属の主語 :#{id} が未登録です" unless ids.include?(id)
+
+        world.assert_not_type!(id, name(pair.last))
       end
       list(data["different"]).each do |pair|
         raise ArgumentError, "相異性には二つの ID が必要です" unless list(pair).size == 2
