@@ -51,6 +51,7 @@ Dir.mktmpdir("onto-gem-") do |dir|
     ["cafe", "--mermaid", '==>|"inferred"| c_DairyFree'],
     ["cafe", "--shacl", "sh:targetClass :Drink"],
     ["library", nil, "BookList"],
+    ["latte", nil, "house_shot"],
     ["regions", nil, "InsideCountry"],
     ["catalog", "--replace", "coffee_label"],
     ["upgrade", nil, "CoffeeProduct"]

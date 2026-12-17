@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.10 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.11 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -8,12 +8,14 @@
 | 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、閉鎖・解除 |
 | 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
 | 検索・検証 | `instances_of`、`subjects`、`shortest_path`、`different?`、`Onto.profile`、`validate`、`to_shacl` |
-| 根拠 | `evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
+| 根拠 | `evidence`、`value_evidence`、`relation_evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
 | 保存・移行 | `save`、`load_world`、`diff`、`with_term_replacements`、スキーマ比較と `preview` |
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
 
+- 0.11 から `sub_class_of` に制約を渡して必要条件を指定できます。既存の `equivalent_to has_value(...)` も、型に所属していれば値を導出します。特に明示型を与えているデータでは、追加の値や型、閉鎖との矛盾、`multiple: false` の複数値エラーを確認してください。編集データの形式は変わりません。
+- `snapshot.value_evidence(id, prop, value)` は正規化済みの値（参照・語彙は Symbol、リテラルはその値）の根拠を返し、値がなければ `nil` を返します。`has_value` で追加した値の根拠は `:required_value` です。
 - 0.10 では `all_values_from(:items, is_a: :Book)` を追加しました。既知の参照先に必要な型を付けた根拠は `:universal_type`、閉鎖された全要素の所属を確認した根拠は `:all_values_from` です。`not_a:` を指定した既存の定義も引き続き使えます。
 - 編集中の参照は Symbol です。スナップショットでは登録済みの参照を同じスナップショットの個体に解決します。再推論後も以前の型・メソッド・値は保持されます。
 - 保存と Turtle 出力は明示した事実を使います。推論の修正で同じ入力に対する型やメソッドが増減することがあります。更新時は代表的な入力で分類と業務上の検証結果を確認してください。

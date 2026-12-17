@@ -14,6 +14,7 @@ ruby -Ilib examples/cafe.rb --mermaid > cafe.mmd
 ruby -Ilib examples/cafe.rb --mermaid ContainsCoffee > coffee.mmd
 ruby -Ilib examples/cafe.rb --mermaid Blend > blend.mmd
 ruby -Ilib examples/library.rb
+ruby -Ilib examples/latte.rb
 ruby -Ilib examples/regions.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
@@ -52,7 +53,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.10.0.gem
+gem install ./pkg/onto-0.11.0.gem
 ```
 
 ## 最小例
@@ -210,7 +211,7 @@ snapshot[:latte].coffee_label                       # => "コーヒー商品"
 
 ### 型の階層と知識グラフ
 
-`world.individual(:latte)` のように初期型を省略できます。値があると `domain` が参照元、`range` が登録済みの参照先に型を与えます。逆関係・推移関係を展開してからこれらの型と祖先を加え、続いて概念の定義を評価します。リテラルと語彙値には `domain` のみ指定できます。`false` は値として扱い、`nil` や空配列から型は導出しません。型の根拠は `evidence` の `:domain`、`:range` で確認できます。
+`world.individual(:latte)` のように初期型を省略できます。値があると `domain` が参照元、`range` が登録済みの参照先に型を与えます。`has_value` から値が増えると、逆関係・推移関係、domain・range、全称制約と概念の定義を再評価します。リテラルと語彙値には `domain` のみ指定できます。`false` は値として扱い、`nil` や空配列から型は導出しません。型の根拠は `evidence` の `:domain`、`:range` で確認できます。
 
 `children_of` は直下の型、`descendants_of` は自分を除いた全子孫を名前順で返します。`taxonomy_to_mermaid` は親から子への継承関係を描きます。
 
@@ -512,8 +513,8 @@ Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitivePrope
 0.2 以降は、個体の識別と型照会に使う `id`、`asserted_types`、`inferred_types`、`all_types`、`is_a?`、`kind_of?`、`respond_to?` を予約しています。概念やその中で読み込む Module にこれらのメソッドがあると、`Onto.define` は `ArgumentError` を送出します。移行時は、たとえば商品番号を返す `id` を `product_id` に改名してください。
 
 - `Onto.define` は概念を Ruby の Module として定義し、定義完了時にスキーマを凍結します。概念名は Ruby の定数名にできる Symbol、個体 ID は `:latte` のような Symbol を使います。
-- `sub_class_of` は親の型とメソッドを継承します。`disjoint_with` は対称で、双方の子孫に適用されます。前方参照も可能です。
-- `equivalent_to` があるときは、すべての親への所属と、指定したすべての公理を満たす個体をその概念に分類します。親だけを指定しても子には分類しません。
+- `sub_class_of :Drink` は親の型とメソッドを継承します。`disjoint_with` は対称で、双方の子孫に適用されます。前方参照も可能です。
+- `equivalent_to` があるときは、すべての親への所属と、すべての `equivalent_to` の条件を満たす個体をその概念に分類します。`sub_class_of` に渡した制約は所属した個体に適用します。
 - `close_property!` は「この個体について、このプロパティの値は列挙したものですべて」と指定します。空のリストを閉じると全称条件は成立します。値の代入後も閉鎖は続きます。`open_property!` で解除できます。
 - `all_values_from(:ingredients, not_a: :Dairy)` から分類するには、閉鎖と、各材料が Dairy に属さないという証拠が必要です。未登録の材料や、非所属の証拠がない材料がある場合は分類を保留します。
 - `some_values_from(:ingredients, is_a: :CoffeeBean)` は、CoffeeBean に属する既知の材料が一つあれば、未閉鎖でも成立します。閉鎖した材料が空か、すべての材料が CoffeeBean と排他的なら反例です。未登録や型が不明な材料は候補として残ります。
@@ -521,6 +522,42 @@ Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitivePrope
 - `world.reason` は新しい型が増えなくなるまで推論し、毎回独立した `Snapshot` を返します。`snapshot[:latte]` から他の個体への参照も同じスナップショット内で解決されます。
 - 投影では、所属する型のうち、ほかの所属型の親や祖先にあたらない概念を名前順で優先します。たとえば独立した `Alpha` と `Zeta` が同じメソッドを定義すると、両方に属する個体では `Alpha` が先です。親のメソッド探索には Ruby の `include` 順が使われます。複数の親を宣言した場合は、Ruby では後から `include` した親を先に探索します。
 - 排他な型が同じ個体に成立した場合や、すでに所属する概念の制約に既知の反例がある場合、`world.reason` は `Onto::InconsistencyError` を送出します。最後に成功したスナップショットは引き続き使えます。
+
+### 片方向の制約と値の推論
+
+0.11 から `sub_class_of` に `some_values_from`、`all_values_from`、`has_value`、`min_cardinality` を指定できます。[ラテの例](examples/latte.rb) では、ラテに必要な材料と、看板ラテで使う特定のショットを分けて定義しています。
+
+```ruby
+concept :Latte do
+  sub_class_of :Drink
+  sub_class_of some_values_from(:ingredients, is_a: :Espresso)
+end
+
+concept :HouseLatte do
+  sub_class_of :Latte
+  sub_class_of has_value(:ingredients, :house_shot)
+end
+```
+
+| 前提 | 推論結果 |
+| --- | --- |
+| `Drink` にエスプレッソが入っている | この事実だけから `Latte` は導けない |
+| `Latte` で材料が未入力 | エスプレッソの存在は保証される。どのショットかは不明 |
+| `Latte` の材料を空で閉鎖 | 必要なエスプレッソが存在できず `Onto::InconsistencyError` |
+| `HouseLatte` で材料が未入力 | `ingredients` に `house_shot` が加わり、逆関係も成立 |
+
+```ruby
+require_relative "examples/latte"
+
+world = LatteDemo.new_world
+snapshot = world.reason
+p world[:special].ingredients                       # nil
+p snapshot[:special].ingredients.map(&:id)         # [:house_shot]
+puts snapshot.value_evidence(:special, :ingredients, :house_shot).to_text
+p snapshot[:other].is_a?(LatteDemo::Menu::Latte)   # false
+```
+
+必要条件は、明示・継承・推論のどの経路で所属した場合にも適用します。Turtle には `rdfs:subClassOf` の制約として出力します。同じ概念に `equivalent_to` があっても、この片方向の制約を同値定義の論理積には加えません。たとえば `equivalent_to has_value(:code, "house")` で分類された後に、必要な材料が推論されます。
 
 ### 全称制約で参照先の型を推論する
 
@@ -593,7 +630,11 @@ end
 
 整数、文字列、真偽値、個体 ID、語彙の語を指定できます。`false` と `0` は値として扱います。`nil` や配列を条件の値には指定できません。条件に合う値が見つからないときは原則として未確定です。`multiple: false` は Ruby 側の入力形式を指定するため、別の値が一つあっても反例にはなりません。
 
-`has_value(:source, :farm)` では参照先の型が未登録でも、参照自体が分かれば成立します。`source` を閉じてあり、一覧が空か、列挙したすべての候補が `:farm` と別個体だと証明できる場合は反例です。すでにその概念に所属する個体では `Onto::InconsistencyError` になります。型の所属から値を追加する逆向きの推論は行いません。
+`has_value(:source, :farm)` では参照先が未登録でも、参照自体が分かれば成立します。`source` を閉じてあり、一覧が空か、列挙したすべての候補が `:farm` と別個体だと証明できる場合は反例です。すでにその概念に所属する個体では `Onto::InconsistencyError` になります。
+
+逆向きには、所属済みの型の `has_value` が要求する値を `Snapshot` に追加します。`equivalent_to` と `sub_class_of` の両方が対象です。リテラルと語彙値も扱いますが、`include_narrower: true` で候補が複数ある場合は値を選びません。単一値指定のプロパティに複数の値が生じた場合は `ArgumentError` になります。
+
+`snapshot.inferred_properties(id)` で追加分、`snapshot.value_evidence(id, prop, value)` で根拠を確認できます。推論値は検索と既定の SPARQL 結果に含まれます。編集用の Record、保存ファイル、Turtle の事実、入力検証プロファイルの値検査は明示した値を使います。
 
 Turtle は一致候補が一つなら `owl:hasValue` を使います。下位語を含めて複数の候補があるときは、スキーマ定義時の語を `owl:oneOf` で列挙し、`owl:someValuesFrom` で表します。
 
@@ -612,11 +653,11 @@ concept :ContainsCoffee do
 end
 ```
 
-Turtle では存在制約を `owl:someValuesFrom` で表します。存在制約から匿名の個体を生成したり、候補に型を補ったりする処理はありません。
+Turtle では存在制約を `owl:someValuesFrom` で表します。既知の型の必要条件が、同じプロパティで指定の型かその下位型の存在を保証していれば、別の概念の存在条件にも使えます。匿名の個体を生成したり、候補に型を補ったりする処理はありません。
 
 ### 最小個数制約
 
-`min_cardinality(:ingredients, 2)` は、材料のうち互いに別個体だと確認できるものが少なくとも二つあれば、未閉鎖でも成立します。対象はオブジェクトプロパティで、個数には 0 以上の整数を指定します。
+`min_cardinality(:ingredients, 2)` は、材料のうち互いに別個体だと確認できるものが少なくとも二つあれば、未閉鎖でも成立します。既知の型の必要条件が同じかそれ以上の最小個数を保証する場合も成立します。存在制約は最小個数 1 を保証します。対象はオブジェクトプロパティで、個数には 0 以上の整数を指定します。
 
 ```ruby
 concept :Blend do
@@ -694,15 +735,15 @@ bundle exec rake build
 
 ### W3C の OWL 2 テスト
 
-`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 21 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 22 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
 
-含意 17 件、非含意 1 件、不整合 3 件を検査します。対象は型の継承、排他性、個体の相異性、逆関係・対称性・推移性、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+含意 18 件、非含意 1 件、不整合 3 件を検査します。対象は型の継承、排他性、個体の相異性、逆関係・対称性・推移性、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-カフェと図書リストの固定例 5 件に加え、既定では乱数シード 1729 でカフェの例を 64 件生成します。登録順、型、参照、閉鎖、相異性を変え、推論前の `world.to_turtle` を HermiT に読み込ませます。不整合の有無と、整合している場合は全個体の名前付きの型を比較します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+カフェ、図書リスト、ラテの固定例 8 件に加え、既定では乱数シード 1729 でカフェの例を 64 件生成します。登録順、型、参照、閉鎖、相異性を変え、推論前の `world.to_turtle` を HermiT に読み込ませます。不整合の有無と、整合している場合は全個体の名前付きの型と個体間の参照を比較します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300
