@@ -14,7 +14,7 @@ module Onto
       @relations = relations || Relations.new(schema, records)
       @universal_rules = {}
       schema.concepts.each do |type, meta|
-        rules = meta.axioms.grep(Axioms::Universal)
+        rules = meta.requirements.grep(Axioms::Universal)
         @universal_rules[type] = rules.freeze unless rules.empty?
       end
       @universal_rules.freeze
@@ -30,6 +30,11 @@ module Onto
 
     def relation_evidence(id, prop, value)
       @schema.object_property!(prop)
+      value_evidence(id, prop, value)
+    end
+
+    def value_evidence(id, prop, value)
+      @schema.property!(prop)
       record = @records.fetch(id)
       proof = @relations.proof(id, prop, value)
       return proof if proof
@@ -42,6 +47,13 @@ module Onto
       return super(id) if concept.nil? # 1 引数なら Ruby 本来の型検査
 
       @types_map.fetch(id).include?(concept)
+    end
+
+    # 具体的な参照先が不明でも、既知の型から存在や個数が保証されることがある。
+    def requirement_source(id, except: nil, &match)
+      @types_map.fetch(id).find do |type|
+        type != except && @schema.concepts.fetch(type).requirements.any?(&match)
+      end
     end
 
     def disjoint_from?(id, concept)

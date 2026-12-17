@@ -46,6 +46,9 @@ module Onto
       def evidence(ctx, id)
         premises = [Evidence.new(:closed, id, @prop, true)]
         Array(ctx.property_value(id, @prop)).uniq.each do |value|
+          # 別名の型がこの全称条件から初めて分かる場合は、証明に自分自身を含めない。
+          next unless ctx.records.key?(value) && matches?(ctx, value)
+
           premises << ctx.value_evidence(id, @prop, value, [value_proof(ctx, value)])
         end
         Evidence.new(kind, id, @prop, @target, premises)
@@ -87,14 +90,22 @@ module Onto
 
         rec = ctx.records.fetch(id)
         yield id, ":#{@prop} が未閉鎖です。" unless rec.closed?(@prop)
+        # 閉鎖の上限は明示リスト。後から推論した辺は同じ候補への別名であり得る。
+        # 全候補と別個体だと確定した場合は不動点で閉鎖違反を検出する。
+        inferred = ctx.inferred_properties(id)[@prop] if rec.closed?(@prop)
         Array(ctx.property_value(id, @prop)).each do |v|
           unless ctx.records.key?(v)
+            next if inferred&.include?(v)
+
             yield v, ":#{@prop} の値 :#{v} は未登録です。"
             next
           end
           next if matches?(ctx, v)
 
-          yield v, failure(v, counterexample?(ctx, v))
+          refuted = counterexample?(ctx, v)
+          next if !refuted && inferred&.include?(v)
+
+          yield v, failure(v, refuted)
         end
       end
     end

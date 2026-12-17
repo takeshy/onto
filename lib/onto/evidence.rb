@@ -50,6 +50,7 @@ module Onto
       when :method then ":#{subject} の #{predicate} は :#{object} が提供します。"
       when :closed then ":#{subject} の :#{predicate} は閉鎖済みです。"
       when :value then ":#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
+      when :required_value then "has_value により :#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
       when :has_value then ":#{subject} は :#{predicate} に #{object.inspect} を持つ条件を満たします。"
       when :has_term then ":#{subject} の :#{predicate} に :#{object} またはその下位語が含まれます。"
       when :broader then ":#{subject} の上位語は :#{object} です。"

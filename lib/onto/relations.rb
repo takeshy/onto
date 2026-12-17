@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 module Onto
-  # 関係規則は型に依存しない。明示した辺とその逆を揃え、推移的な経路を探索する。
+  # 明示した事実と has_value が要求する値を起点に、逆関係と推移関係を展開する。
   class Relations
     EMPTY = {}.freeze
     private_constant :EMPTY
 
-    def initialize(schema, records)
+    def initialize(schema, records, required: [])
       @inferred = {}
       @values = {}
       @proofs = {}
@@ -14,8 +14,13 @@ module Onto
       schema.properties.each_value do |spec|
         graph[spec.name] = {} if spec.transitive || schema.inverses.key?(spec.name)
       end
+      required.each { |proof| graph[proof.predicate] ||= {} }
       unless graph.empty?
         collect_edges(graph, records)
+        required.each do |proof|
+          targets = (graph.fetch(proof.predicate)[proof.subject] ||= {})
+          targets[proof.object] ||= proof
+        end
         add_inverses(graph, schema.inverses)
         graph.each do |prop, edges|
           expand_paths(prop, edges) if schema.property!(prop).transitive
@@ -91,9 +96,14 @@ module Onto
           next unless records.key?(id)
 
           raw = records.fetch(id).props[prop]
-          extra = (targets.keys - Array(raw)).sort
+          extra = targets.keys - Array(raw)
           next if extra.empty?
 
+          if spec.type == :boolean
+            extra.sort_by! { |value| value ? 1 : 0 }
+          else
+            extra.sort!
+          end
           (@inferred[id] ||= {})[prop] = extra.freeze
           extra.each { |value| @proofs[[id, prop, value]] = targets.fetch(value) }
           values = Array(raw) + extra

@@ -32,6 +32,14 @@ module Onto
         !@match.witness(ctx, id).nil?
       end
 
+      # 下位語を含む選択肢が複数ある場合、どれか一つを選ぶことはできない。
+      def required_value(ctx, id, membership)
+        return unless @match.candidates.size == 1
+        return if satisfied?(ctx, id)
+
+        Evidence.new(:required_value, id, @prop, @value, [membership])
+      end
+
       def evidence(ctx, id)
         value = @match.witness(ctx, id)
         premises = [ctx.value_evidence(id, @prop, value)]

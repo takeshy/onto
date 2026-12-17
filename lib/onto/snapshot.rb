@@ -98,7 +98,17 @@ module Onto
           end
           inferred_properties(id).each do |prop, values|
             predicate = RDF::URI("#{@schema.prefix}#{prop}")
-            values.each { |value| graph << [subject, predicate, RDF::URI("#{@schema.prefix}#{value}")] }
+            spec = @schema.property!(prop)
+            values.each do |value|
+              object = if spec.object?
+                         RDF::URI("#{@schema.prefix}#{value}")
+                       elsif spec.vocabulary
+                         RDF::URI(@schema.vocabulary(spec.vocabulary)[value].iri)
+                       else
+                         RDF::Literal(value)
+                       end
+              graph << [subject, predicate, object]
+            end
           end
         end
       end

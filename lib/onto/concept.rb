@@ -7,13 +7,15 @@ module Onto
     RESERVED_METHODS = %i[id asserted_types inferred_types all_types is_a? kind_of? respond_to?].freeze
     private_constant :RESERVED_METHODS
 
-    attr_reader :name, :mod, :parents, :axioms, :properties, :conditions, :annotations
+    attr_reader :name, :mod, :parents, :axioms, :restrictions, :requirements,
+                :properties, :conditions, :annotations
 
     def initialize(name)
       @name = name
       @mod = Module.new
       @annotations = []
       @parents, @axioms, @properties = [], [], []
+      @restrictions = []
     end
 
     def finalize!(schema)
@@ -22,13 +24,16 @@ module Onto
 
         raise ArgumentError, "概念 :#{@name} の :#{method} は個体の識別・型照会に使う予約名です"
       end
-      @axioms.each do |ax|
+      # 所属から適用する制約と、所属を導出する同値定義を分ける。
+      @requirements = (@axioms + @restrictions).freeze
+      @requirements.each do |ax|
         ax.validate!(schema) if ax.respond_to?(:validate!)
         ax.freeze
       end
       @conditions = (@parents.map { |p| Axioms::Parent.new(p) } + @axioms).freeze
       @parents.freeze
       @axioms.freeze
+      @restrictions.freeze
       @properties.freeze
       @annotations.freeze
       @mod.freeze
@@ -48,6 +53,7 @@ module Onto
     def to_turtle
       lines = [":#{@name} a owl:Class ."]
       @parents.each { |p| lines << ":#{@name} rdfs:subClassOf :#{p} ." }
+      @restrictions.each { |ax| lines << ":#{@name} rdfs:subClassOf #{ax.to_turtle_expr} ." }
       unless @axioms.empty?
         parts = @conditions.map(&:to_turtle_expr)
         expr = parts.one? ? parts.first : "[ a owl:Class ; owl:intersectionOf ( #{parts.join(' ')} ) ]"

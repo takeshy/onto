@@ -3,6 +3,8 @@
 module Onto
   module Axioms
     class MinCardinality
+      attr_reader :prop, :minimum
+
       Witnesses = Data.define(:values, :conflict)
       private_constant :Witnesses
 
@@ -29,12 +31,16 @@ module Onto
       end
 
       def satisfied?(ctx, id)
-        !witnesses(ctx, values(ctx, id)).nil?
+        !witnesses(ctx, values(ctx, id)).nil? || !guaranteed_by(ctx, id).nil?
       end
 
       def evidence(ctx, id)
         candidates = values(ctx, id)
         proof = witnesses(ctx, candidates)
+        unless proof
+          return Evidence.new(:min_cardinality, id, @prop, @minimum, [ctx.evidence(id, guaranteed_by(ctx, id))])
+        end
+
         premises = proof.values.map { |value| ctx.value_evidence(id, @prop, value) }
         if proof.conflict
           premises << proof.conflict
@@ -45,8 +51,7 @@ module Onto
       end
 
       def explain_failure(ctx, id)
-        candidates = values(ctx, id)
-        return [] if witnesses(ctx, candidates)
+        return [] if satisfied?(ctx, id)
 
         failure(ctx.records.fetch(id))
       end
@@ -71,6 +76,8 @@ module Onto
           proof.values.combination(2) do |left, right|
             lines << %Q(  i_#{left} ---|"別個体"| i_#{right})
           end
+        elsif (source = guaranteed_by(ctx, id, target))
+          lines << %Q(  i_#{id} -->|":#{@prop} が #{@minimum} 個以上"| c_#{source}["#{source}"])
         else
           failure(ctx.records.fetch(id)).each do |message|
             lines << %Q(  i_#{id} -.->|"#{message}"| c_#{target})
@@ -80,6 +87,15 @@ module Onto
       end
 
       private
+
+      def guaranteed_by(ctx, id, except = nil)
+        ctx.requirement_source(id, except: except) do |rule|
+          case rule
+          when MinCardinality then rule.prop == @prop && rule.minimum >= @minimum
+          when SomeValuesFrom then rule.prop == @prop && @minimum == 1
+          end
+        end
+      end
 
       def values(ctx, id)
         Array(ctx.property_value(id, @prop)).uniq

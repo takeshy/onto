@@ -20,11 +20,29 @@ module Onto
     end
 
     def run
-      infer_property_types
-      propagate_universals
-      classify
+      value_rules = {}
+      @schema.concepts.each do |type, meta|
+        rules = meta.requirements.grep(Axioms::HasValue)
+        value_rules[type] = rules unless rules.empty?
+      end
+      required = value_rules.empty? ? [] : required_values(value_rules)
+      loop do
+        # 新しい値は逆・推移関係、domain/range、全称制約や別の同値定義へ波及する。
+        @relations = Relations.new(@schema, @records, required: required) unless required.empty?
+        infer_property_types
+        propagate_universals(@records.each_key)
+        classify
+        break if value_rules.empty?
+
+        additions = required_values(value_rules)
+        break if additions.empty?
+
+        required.concat(additions)
+      end
       check_consistency!
       check_single_values!
+      @exclusions.each_value(&:freeze)
+      @exclusions.freeze
       @proofs.each_value(&:freeze)
       Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze,
                    relations: @relations, exclusions: @exclusions)
@@ -44,14 +62,27 @@ module Onto
 
     private
 
-    # 明示・継承・domain/range による所属を起点とし、新たに得た型と祖先にも適用する。
-    # 後段の分類で付く型は、親も含めて全称条件がすでに成立している。
-    def propagate_universals
-      pending = []
-      unless @universal_rules.empty?
-        @types_map.each do |id, types|
-          types.each { |type| pending << [id, type] if @universal_rules.key?(type) }
+    def required_values(rules)
+      additions = {}
+      @types_map.each do |id, types|
+        types.each do |type|
+          rules[type]&.each do |rule|
+            proof = rule.required_value(self, id, evidence(id, type))
+            additions[[id, proof.predicate, proof.object]] ||= proof if proof
+          end
         end
+      end
+      additions.values
+    end
+
+    # 条件から分類された概念にも、同値定義とは別に必要条件があり得る。
+    def propagate_universals(ids)
+      return [] if @universal_rules.empty?
+
+      affected = []
+      pending = []
+      ids.each do |id|
+        @types_map.fetch(id).each { |type| pending << [id, type] if @universal_rules.key?(type) }
       end
       until pending.empty?
         id, type = pending.shift
@@ -59,13 +90,18 @@ module Onto
           rule.each_consequence(self, id, evidence(id, type)) do |proof|
             value, target = proof.subject, proof.object
             if proof.kind == :excluded
-              (@exclusions[value] ||= {})[target] ||= proof
+              excluded = (@exclusions[value] ||= {})
+              next if excluded.key?(target)
+
+              excluded[target] = proof
+              affected << value
               next
             end
 
             known = @types_map.fetch(value)
             next if known.include?(target)
 
+            affected << value
             @proofs[value][target] = proof
             inherit_proof(value, target)
             @schema.ancestors_of(target).each do |ancestor|
@@ -74,11 +110,10 @@ module Onto
           end
         end
       end
-      @exclusions.each_value(&:freeze)
-      @exclusions.freeze
+      affected
     end
 
-    # 関係が確定した後で変わるのは型だけ。親条件を持つ本人と参照元を再検査する。
+    # この一巡では辺を固定し、所属・非所属が判明した本人と参照元を再検査する。
     def classify
       definitions = @schema.concepts.values.reject { |meta| meta.axioms.empty? }
       return if definitions.empty?
@@ -89,6 +124,11 @@ module Onto
       loop do
         changed = pending.select { |id| classify_individual(id, definitions) }
         break if changed.empty?
+
+        unless @universal_rules.empty?
+          changed.concat(propagate_universals(changed))
+          changed.uniq!
+        end
 
         # 全員に型が付いたときは索引を作らずにもう一巡する。
         if changed.size == ids.size
@@ -231,7 +271,7 @@ module Onto
           end
         end
         types.each do |type|
-          @schema.concepts.fetch(type).axioms.each do |ax|
+          @schema.concepts.fetch(type).requirements.each do |ax|
             next unless ax.respond_to?(:contradictions)
 
             ax.contradictions(self, id).each { |msg| errors << ":#{id} (:#{type}) の #{msg}" }

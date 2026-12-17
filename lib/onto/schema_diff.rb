@@ -20,7 +20,7 @@ module Onto
         case path
         in [:concept, _, :annotations] | [:vocabulary, _, :term, _, :annotations]
           value.map { |entry| "#{entry.kind}(#{entry.lang || '言語なし'}) #{entry.text.inspect}" }.join(", ")
-        in [:concept, _, :axioms]
+        in [:concept, _, :axioms | :restrictions]
           return "定義なし" if value.empty?
 
           value.map do |key|
@@ -104,7 +104,8 @@ module Onto
     def compare_concept(path, left, right)
       # 親の順序は Ruby のメソッド探索順に影響する。公理の論理積は順不同。
       compare(path + [:parents], :reasoning, left.parents, right.parents)
-      compare(path + [:axioms], :reasoning, axioms(left), axioms(right))
+      compare(path + [:axioms], :reasoning, axioms(left.axioms), axioms(right.axioms))
+      compare(path + [:restrictions], :reasoning, axioms(left.restrictions), axioms(right.restrictions))
       compare(path + [:annotations], :metadata, annotations(left), annotations(right))
       compare(path + [:properties], :api, left.properties.sort.freeze, right.properties.sort.freeze)
       members(path + [:method], methods_of(left), methods_of(right), :api, :api) do |key, old_args, new_args|
@@ -112,8 +113,8 @@ module Onto
       end
     end
 
-    def axioms(meta)
-      meta.axioms.map do |axiom|
+    def axioms(rules)
+      rules.map do |axiom|
         if axiom.respond_to?(:schema_key)
           axiom.schema_key
         else

@@ -49,7 +49,14 @@ module Onto
       %i[pref_label alt_label definition].each do |kind|
         mod.define_singleton_method(kind) { |text, lang: nil| meta.annotate(kind, text, lang) }
       end
-      mod.define_singleton_method(:sub_class_of) { |parent| meta.parents << Onto.name!(parent) }
+      mod.define_singleton_method(:sub_class_of) do |parent|
+        case parent
+        when Axioms::Universal, Axioms::SomeValuesFrom, Axioms::HasValue, Axioms::MinCardinality
+          meta.restrictions << parent
+        else
+          meta.parents << Onto.name!(parent)
+        end
+      end
       mod.define_singleton_method(:disjoint_with) do |other|
         schema.disjoint_pairs.add([name, Onto.name!(other)].sort.freeze)
       end
