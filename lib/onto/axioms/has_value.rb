@@ -103,7 +103,7 @@ module Onto
         end
 
         ctx.closed_lists(id, @prop) do |prop, listed, owner|
-          facts = [Evidence.new(:closed, owner, prop, true)]
+          facts = [ctx.closure_evidence(owner, prop)]
           facts << ctx.identity_evidence(id, owner) if id != owner
           distinct = listed.all? do |candidate|
             difference = ctx.difference_evidence(candidate, @value)

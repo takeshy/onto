@@ -50,7 +50,7 @@ module Onto
         record.props.each do |prop, raw|
           next unless @graph.key?(prop)
 
-          Array(raw).each { |value| add(id, prop, value, :value) }
+          Array(raw).each { |value| add(id, prop, value, :value, record.source_evidence(:value, prop, value)) }
         end
       end
       required.each do |proof|

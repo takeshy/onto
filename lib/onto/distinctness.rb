@@ -50,7 +50,7 @@ module Onto
           reasons = closure_conflict(ids, prop, listed, edges)
           next unless reasons
 
-          premises = [Evidence.new(:closed, owner, prop, true), *reasons]
+          premises = [closure_evidence(owner, prop), *reasons]
           return Evidence.new(:closure_conflict, owner, prop, ids.dup.freeze, premises)
         end
       end

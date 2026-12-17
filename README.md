@@ -72,7 +72,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.30.0.gem
+gem install ./pkg/onto-0.35.0.gem
 ```
 
 ## 最小例
@@ -460,6 +460,80 @@ puts proof.to_mermaid
 
 型の根拠は `:asserted`（明示）、`:inherited`（継承）、`:inferred`（推論）、`:refuted`（非所属）、`:unproven`（未確定）などで区別します。導出に複数の経路がある場合は、最初にその型を得た根拠を記録します。`proof.to_text` と `proof.to_mermaid` は前提を再帰的に表示し、共通部分を一度だけ展開します。`explain_method` は実際に選ばれた公開メソッドの提供元から根拠をたどります。概念が提供する公開メソッドが見つからない場合は `ArgumentError` になります。
 
+### 材料の確認を撤回したときの判定と出典
+
+[出典の例](examples/provenance.rb) は `ruby -Ilib examples/provenance.rb` で実行できます。原材料メーカーから「乳製品ではない」と確認できたことを明示し、レシピ台帳を材料一覧と閉鎖の出典にします。
+
+```ruby
+require_relative "examples/cafe"
+
+w = CafeDemo::CafeOntology.new_world
+w.source(:supplier, name: "原材料メーカー", url: "https://example.org/ingredients")
+w.source(:menu, name: "レシピ台帳")
+w.individual(:milk, type: :Ingredient)
+w.assert_not_type!(:milk, :Dairy, source: :supplier)
+w.individual(:latte, type: :Drink) do |d|
+  d.set!(:ingredients, [:milk], source: :menu)
+  d.close_property!(:ingredients, source: :menu)
+end
+
+before = w.reason
+before.method_evidence(:latte, :allergy_badge).sources  # => [:menu, :supplier]
+before.sources[:supplier][:name]                       # => "原材料メーカー"
+trial = before.what_if { |copy| copy.retract_not_type!(:milk, :Dairy) }
+trial.diff[:milk].changed_classifications[:Dairy]      # => [:refuted, :unknown]
+trial.diff[:latte].changed_classifications[:DairyFree] # => [:entailed, :unknown]
+trial.diff[:latte].removed_methods                     # => [:allergy_badge]
+```
+
+0.31 から `changed_classifications` は両側に存在する個体と概念について、三値の変化を返します。たとえば材料が乳製品だと判明すると、ラテに付く型が変わらなくても `DairyFree` が `:unknown` から `:refuted` へ変わります。`newly_refuted_types` にその概念が入り、ラテも `changed_ids` に含まれます。逆の変化は `no_longer_refuted_types` で確認できます。
+
+0.33 から `assert_not_type!` の明示は下位概念と同一個体の別名にも伝わります。親への非所属は自動的には導きません。所属と衝突すれば推論の不動点で不整合になります。`record.negative_types`、差分の `added_negative_types` と `removed_negative_types`、保存データには明示分だけが残ります。Turtle の事実には `owl:complementOf` への所属として出力し、同じ形式を読み込めます。
+
+0.35 から出典 ID は一つの Symbol または配列で渡せます。`record.assert_type!(:PlantBased, source: :supplier)`、`assert_not_type!`、`assert_not!`、`close_property!` に同じ事実の出典を追加できます。`set!` は値の一覧とその出典をまとめて置換します。通常の代入はそのプロパティ値の出典を外し、値が変わると閉鎖の出典も外します。出典 ID の重複登録と未登録 ID の指定はエラーです。
+
+`Evidence#sources` は採用した証明に現れる出典 ID を重複なく返します。別の証明経路の出典を網羅する機能はありません。出典の登録情報の変化は `diff.changed_sources`、各事実の出典の変化は `diff[id].changed_fact_sources` で確認できます。同一性・相異性の宣言とスキーマの公理への出典付与は対象外です。出典は JSON で保存し、Turtle には含めません。
+
+### 所属できない概念を調べる
+
+```ruby
+schema = Onto.define(prefix: "urn:menu:") do
+  concept(:Plant) { disjoint_with :Dairy }
+  concept(:Dairy)
+  concept :Impossible do
+    sub_class_of :Plant
+    sub_class_of :Dairy
+  end
+end
+schema.unsatisfiable_concepts           # => [:Impossible]
+schema.explain_unsatisfiable(:Impossible)
+# => ":Impossible に必要な :Dairy と :Plant は排他的です。"
+```
+
+0.32 から個体を作らずに、排他的な祖先や積集合、個数の上下限、機能性、全称制約と存在制約の衝突などを調べられます。所属不能な概念の個体が必須なら参照元にも伝わります。該当する型の個体が存在しない限り、空の概念だけで World が不整合になることはありません。検出するのは必要条件から証明できる一部のケースです。`nil` は矛盾が見つからなかったことを表します。
+
+### 業務ルールをテストする
+
+0.34 から `Onto.spec` で期待する三値の判定やメソッドを検査できます。[カフェのテスト例](examples/cafe_spec.rb) は `ruby -Ilib examples/cafe_spec.rb` で実行できます。
+
+```ruby
+require_relative "examples/cafe"
+
+Onto.spec(CafeDemo::CafeOntology) do
+  scenario "材料の確認待ち" do
+    individual(:milk, type: :Ingredient)
+    unknown :milk, :Dairy
+  end
+  scenario "所属と非所属の衝突" do
+    individual(:milk, type: :Dairy)
+    world.assert_not_type!(:milk, :Dairy)
+    inconsistent
+  end
+end
+```
+
+各シナリオの最後に独立した World を一度推論し、`entails`、`refutes`、`unknown`、`responds_to` を検査します。`inconsistent` は単独で使い、推論時の `Onto::InconsistencyError` だけが期待どおりの結果です。成功するとシナリオ数と検査数を返し、期待と異なる場合は `Onto::SpecFailure` を送出します。Minitest や RSpec のテスト内でもそのまま呼び出せます。
+
 ### 編集による影響を比較する
 
 ```ruby
@@ -549,15 +623,17 @@ Dir.mktmpdir do |dir|
 end
 ```
 
-保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
+保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.28 ではいずれの形式も読み込めます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。0.35 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
 | 形式 | 保存する条件 | 読み込み |
 | --- | --- | --- |
 | `onto/world/1` | 同一性と否定の宣言がない | 従来どおり |
 | `onto/world/2` | 同一性の宣言があり、否定の宣言がない | 0.14 以降 |
-| `onto/world/3` | 否定の宣言がある。`negative` に個体 ID・プロパティ名・値の組を、`same` に明示した同一性を保存 | 0.28 以降 |
+| `onto/world/3` | プロパティ値の否定がある。`negative` に個体 ID・プロパティ名・値の組を、`same` に明示した同一性を保存 | 0.28 以降 |
+| `onto/world/4` | 明示した非所属がある。`negative_types` に個体 ID と概念名の組を保存 | 0.33 以降 |
+| `onto/world/5` | 出典の登録がある。`sources` に登録情報、`citations` に明示した事実との対応を保存 | 0.35 以降 |
 
 保存先の親ディレクトリは事前に作成してください。書き込みは同じディレクトリの一時ファイルを経由し、既存ファイルを置き換えます。複数の書き手の排他制御や履歴管理はありません。読み込みでは保存形式とスキーマの `prefix`、`version` が一致するか確認し、各値をスキーマに従って検査します。JSON にはスキーマの定義を保存しないため、互換性のない変更時は `version` を更新してください。
 
@@ -1589,9 +1665,9 @@ bundle exec rake build
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意や、複数の商品に共通する材料などの固定例 91 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コードの例を各 64 件生成します（合計 1,243 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意や、複数の商品に共通する材料などの固定例 94 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コードの例を各 64 件生成します（合計 1,246 件）。`COUNT` はそれぞれの生成件数です。
 
-推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、シフト、商品コードの各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。シフトの例では、個体間の各参照を仮定して不整合になるかも調べ、`classify_value` の否定と照合します。型の非所属は `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、明示した非所属の例、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、シフト、商品コードの各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。シフトの例では、個体間の各参照を仮定して不整合になるかも調べ、`classify_value` の否定と照合します。型の非所属は `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300

@@ -100,7 +100,7 @@ module Onto
         end
 
         owner = ctx.closure_owner(id, @prop)
-        premises = [Evidence.new(:closed, owner, @prop, true)]
+        premises = [ctx.closure_evidence(owner, @prop)]
         premises << ctx.identity_evidence(id, owner) if owner != id
         Array(ctx.property_value(id, @prop)).uniq.each do |value|
           # 別名の型がこの全称条件から初めて分かる場合は、証明に自分自身を含めない。

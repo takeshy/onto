@@ -129,7 +129,7 @@ module Onto
         end
 
         ctx.closed_lists(id, @prop) do |prop, candidates, owner|
-          facts = [Evidence.new(:closed, owner, prop, true)]
+          facts = [ctx.closure_evidence(owner, prop)]
           facts << ctx.identity_evidence(owner, id) if owner != id
           failures = candidates.map do |value|
             known = ctx.registered_alias(value)

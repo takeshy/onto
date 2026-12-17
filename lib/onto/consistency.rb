@@ -60,7 +60,7 @@ module Onto
 
         listed = Array(record.props[prop]).uniq
         values.each do |value|
-          facts = [Evidence.new(:closed, id, prop, true), value_evidence(id, prop, value)]
+          facts = [closure_evidence(id, prop), value_evidence(id, prop, value)]
           outside = listed.all? do |candidate|
             difference = difference_evidence(value, candidate)
             next false unless difference

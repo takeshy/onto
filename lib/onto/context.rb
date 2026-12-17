@@ -82,7 +82,7 @@ module Onto
         groups = listed.group_by { |value| @identity.members(value).first }
         next if !qualifier && groups.size > threshold
 
-        facts = [Evidence.new(:closed, owner, name, true)]
+        facts = [closure_evidence(owner, name)]
         facts << identity_evidence(owner, id) if owner != id
         possible = []
         groups.each_value do |values|
@@ -189,6 +189,10 @@ module Onto
       value_evidence(id, prop, value)
     end
 
+    def closure_evidence(id, prop)
+      Evidence.new(:closed, id, prop, true, @records.fetch(id).source_evidence(:closed, prop))
+    end
+
     def value_evidence(id, prop, value, premises = [])
       @schema.property!(prop)
       record = @records.fetch(id)
@@ -196,6 +200,7 @@ module Onto
       return proof if proof && premises.empty?
       return unless proof || Array(record.props[prop]).include?(value)
 
+      premises = premises + record.source_evidence(:value, prop, value) unless proof || record.fact_sources.empty?
       Evidence.new(:value, id, prop, value, proof ? [proof, *premises] : premises)
     end
 

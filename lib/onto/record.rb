@@ -4,12 +4,16 @@ module Onto
   # 編集は代入で行う。配列・文字列は入力時にコピーし、入れ物も値も凍結する。
   # 編集のたびに該当する入れ物を交換するので、過去の Record と安全に共有できる。
   class Record
+    include FactSources
+
     NO_NEGATIVES = Set.new.freeze
     private_constant :NO_NEGATIVES
 
     attr_reader :id, :props, :asserted_types, :closed_properties, :negative_assertions, :negative_types
 
-    def initialize(id:, schema:, asserted_types: [])
+    def initialize(id:, schema:, asserted_types: [], registry: {}.freeze)
+      @registry = registry
+      @fact_sources = {}.freeze
       @id = Onto.name!(id)
       @schema = schema
       @props = {}.freeze
@@ -20,42 +24,50 @@ module Onto
       @asserted_types.each { |t| schema.ancestors_of(t) }
     end
 
-    def assert_type!(name)
+    def assert_type!(name, source: nil)
       @schema.ancestors_of(name)
+      attach_sources(:type, name, nil, source_ids(source)) unless source.nil?
       @asserted_types = (@asserted_types | [name]).freeze
     end
 
     def retract_type!(name)
+      forget_sources(:type, name)
       @asserted_types = (@asserted_types - [name]).freeze
     end
 
-    def assert_not_type!(name)
+    def assert_not_type!(name, source: nil)
       @schema.ancestors_of(name)
+      attach_sources(:not_a, name, nil, source_ids(source)) unless source.nil?
       @negative_types = (@negative_types | [name]).freeze
     end
 
     def retract_not_type!(name)
       @schema.ancestors_of(name)
+      forget_sources(:not_a, name)
       @negative_types = (@negative_types - [name]).freeze
     end
 
-    def assert_not!(prop, value)
+    def assert_not!(prop, value, source: nil)
       pair = [prop, ValueMatch.new(@schema, prop, value).expected].freeze
+      attach_sources(:negative, prop, pair.last, source_ids(source)) unless source.nil?
       @negative_assertions = (@negative_assertions | [pair]).freeze
     end
 
     def retract_not!(prop, value)
       pair = [prop, ValueMatch.new(@schema, prop, value).expected].freeze
+      forget_sources(:negative, prop, pair.last)
       @negative_assertions = (@negative_assertions - [pair]).freeze
     end
 
-    def close_property!(prop)
+    def close_property!(prop, source: nil)
       @schema.object_property!(prop)
+      attach_sources(:closed, prop, nil, source_ids(source)) unless source.nil?
       @closed_properties = (@closed_properties | [prop]).freeze
     end
 
     def open_property!(prop)
       @schema.object_property!(prop)
+      forget_sources(:closed, prop)
       @closed_properties = (@closed_properties - [prop]).freeze
     end
 
@@ -63,8 +75,20 @@ module Onto
       @closed_properties.include?(prop)
     end
 
-    def dup_frozen
-      dup.freeze
+    def copy_with_sources(registry)
+      dup.tap { |copy| copy.instance_variable_set(:@registry, registry) }
+    end
+
+    def dup_frozen(registry = @registry.dup.freeze)
+      copy_with_sources(registry).freeze
+    end
+
+    def set!(prop, raw, source: nil)
+      value = @schema.property!(prop).normalize(raw)
+      ids = source_ids(source) unless source.nil?
+      replace_value_sources(prop, value, ids)
+      @props = @props.merge(prop => value).freeze
+      value
     end
 
     def method_missing(mid, *args, &block)
@@ -74,10 +98,7 @@ module Onto
       end
       if args.size == 1 && mid.to_s.end_with?("=")
         key = mid.to_s.delete_suffix("=").to_sym
-        if (spec = @schema.properties[key])
-          @props = @props.merge(key => spec.normalize(args.first)).freeze
-          return @props[key]
-        end
+        return set!(key, args.first) if @schema.properties.key?(key)
       end
       super
     end

@@ -11,13 +11,23 @@ module Onto
 
       @schema = schema
       # Snapshot の Record が持つ明示した事実だけを編集可能なコピーに戻す。
-      @records = source ? source.records.transform_values(&:dup) : {}
+      @sources = source ? source.sources.dup : {}
+      @records = source ? source.records.transform_values { |r| r.copy_with_sources(@sources) } : {}
       @different_pairs = source ? source.different_pairs : Set.new.freeze
       @asserted_identity_pairs = source ? source.asserted_identity_pairs : Set.new.freeze
     end
 
+    def sources = @sources.dup.freeze
+
+    def source(id, name:, url: nil)
+      Onto.name!(id)
+      raise ArgumentError, "出典の重複 :#{id}" if @sources.key?(id)
+
+      @sources[id] = { name: Annotation.text(name), url: url.nil? ? nil : Annotation.text(url) }.freeze
+    end
+
     def individual(id, type: [])
-      rec = Record.new(id: id, schema: @schema, asserted_types: type)
+      rec = Record.new(id: id, schema: @schema, asserted_types: type, registry: @sources)
       yield rec if block_given?
       @records[id] = rec
     end
@@ -26,16 +36,16 @@ module Onto
       @records.fetch(id)
     end
 
-    def assert_not_type!(id, name)
-      self[id].assert_not_type!(name)
+    def assert_not_type!(id, name, source: nil)
+      self[id].assert_not_type!(name, source: source)
     end
 
     def retract_not_type!(id, name)
       self[id].retract_not_type!(name)
     end
 
-    def assert_not!(id, prop, value)
-      self[id].assert_not!(prop, value)
+    def assert_not!(id, prop, value, source: nil)
+      self[id].assert_not!(prop, value, source: source)
     end
 
     def retract_not!(id, prop, value)
@@ -62,7 +72,9 @@ module Onto
     def reason(strict_methods: false)
       raise ArgumentError, "strict_methods は真偽値で指定してください" unless [true, false].include?(strict_methods)
 
-      snapshot = Reasoner.new(@schema, @records.transform_values(&:dup_frozen).freeze, @different_pairs,
+      registry = sources
+      records = @records.transform_values { |r| r.dup_frozen(registry) }.freeze
+      snapshot = Reasoner.new(@schema, records, @different_pairs, sources: registry,
                               asserted_identity_pairs: @asserted_identity_pairs).run
       strict_methods ? snapshot.check_method_conflicts! : snapshot
     end
@@ -74,7 +86,7 @@ module Onto
     end
 
     def save(path)
-      Storage.save(path, @schema, @records, @different_pairs, @asserted_identity_pairs)
+      Storage.save(path, @schema, @records, @different_pairs, @asserted_identity_pairs, @sources)
     end
 
     # 不整合で Snapshot を作れない場合も、同じ入力を外部推論器に渡せる。
@@ -119,7 +131,8 @@ module Onto
     def initialize_copy(other)
       super
       # Record の値、閉鎖状態、相異性と同一性は凍結済みで、編集時に差し替えられる。
-      @records = @records.transform_values(&:dup)
+      @sources = @sources.dup
+      @records = @records.transform_values { |r| r.copy_with_sources(@sources) }
     end
 
     def id_pair(left, right)

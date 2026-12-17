@@ -4,13 +4,14 @@ module Onto
   class Snapshot < Context
     include Query
 
-    attr_reader :individuals
+    attr_reader :individuals, :sources
 
     Classification = Data.define(:status, :evidence)
 
     def initialize(schema, records, types_map, different_pairs = Set.new.freeze, proofs: nil, relations: nil,
                    exclusions: {}.freeze, identity: Identity.new, count_differences: {}.freeze, expressions: {}.freeze,
-                   restrictions: {}.freeze)
+                   restrictions: {}.freeze, sources: {}.freeze)
+      @sources = sources.freeze
       types_map.each_value(&:freeze)
       super(schema, records.freeze, types_map.freeze, different_pairs.freeze, relations: relations, exclusions: exclusions,
             identity: identity.freeze, count_differences: count_differences, expressions: expressions, restrictions: restrictions)
@@ -51,7 +52,7 @@ module Onto
     end
 
     def save(path)
-      Storage.save(path, @schema, @records, @different_pairs, asserted_identity_pairs)
+      Storage.save(path, @schema, @records, @different_pairs, asserted_identity_pairs, @sources)
     end
 
     def resolve(value)

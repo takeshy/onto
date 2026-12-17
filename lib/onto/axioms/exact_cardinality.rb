@@ -65,7 +65,7 @@ module Onto
         steps = covering_steps(ctx, candidates, upper)
         return unless steps
 
-        reasons = [*facts, Evidence.new(:closed, owner, outer, true)]
+        reasons = [*facts, ctx.closure_evidence(owner, outer)]
         reasons << ctx.identity_evidence(id, owner) if id != owner
         candidates.each { |value| reasons << ctx.value_evidence(owner, outer, value) }
         [Evidence.new(:exact_witness, id, outer, schema_key, reasons + steps)]
@@ -88,7 +88,7 @@ module Onto
             listed = Array(ctx.records.fetch(owner).props[@prop]).uniq
             next false if (listed - known).size > 1
 
-            edges = [Evidence.new(:closed, owner, @prop, true)]
+            edges = [ctx.closure_evidence(owner, @prop)]
             edges << ctx.identity_evidence(to, owner) if to != owner
             listed.each { |v| edges << ctx.value_evidence(owner, @prop, v) }
             (listed & known).each { |v| edges << ctx.value_evidence(from, @prop, v) }

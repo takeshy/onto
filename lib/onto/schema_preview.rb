@@ -15,6 +15,7 @@ module Onto
         end
 
         world = comparison.after.new_world
+        source.sources.each { |id, metadata| world.source(id, **metadata) }
         source.records.each_value { |record| copy_record(source.schema, record, world) }
         source.different_pairs.each { |left, right| world.assert_different!(left, right) }
         source.asserted_identity_pairs.each { |left, right| world.assert_same!(left, right) }
@@ -62,6 +63,11 @@ module Onto
         copy.close_property!(name)
       rescue ArgumentError => e
         issue(:facts, record.id, name, e.message)
+      end
+      record.fact_sources.each do |key, ids|
+        copy.cite!(*key, ids)
+      rescue ArgumentError => e
+        issue(:facts, record.id, key[1], e.message)
       end
     end
   end

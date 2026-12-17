@@ -5,7 +5,8 @@ module Onto
   class Reasoner < Context
     include Consistency
 
-    def initialize(schema, records, different_pairs = Set.new.freeze, asserted_identity_pairs: Set.new.freeze)
+    def initialize(schema, records, different_pairs = Set.new.freeze, asserted_identity_pairs: Set.new.freeze, sources: {}.freeze)
+      @sources = sources
       types = records.transform_values do |rec|
         rec.asserted_types.each_with_object(Set.new) do |t, set|
           set.merge(schema.ancestors_of(t))
@@ -16,10 +17,11 @@ module Onto
       @proofs = records.transform_values { {} }
       records.each do |id, record|
         record.negative_types.each do |type|
-          (@exclusions[id] ||= {})[type] = Evidence.new(:negative_type, id, :not_a, type)
+          facts = record.source_evidence(:not_a, type)
+          (@exclusions[id] ||= {})[type] = Evidence.new(:negative_type, id, :not_a, type, facts)
         end
         record.asserted_types.each do |type|
-          @proofs[id][type] = Evidence.new(:asserted, id, :type, type)
+          @proofs[id][type] = Evidence.new(:asserted, id, :type, type, record.source_evidence(:type, type))
         end
         record.asserted_types.each { |type| inherit_proof(id, type) }
       end
@@ -83,7 +85,7 @@ module Onto
       @restrictions.each_value(&:freeze)
       @restrictions.freeze
       @proofs.each_value(&:freeze)
-      Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze,
+      Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze, sources: @sources,
                    relations: @relations, exclusions: @exclusions, identity: @identity,
                    count_differences: @count_differences.freeze, expressions: @expressions, restrictions: @restrictions)
     end
@@ -97,6 +99,10 @@ module Onto
       return derived if derived && premises.empty?
 
       premises = [derived, *premises] if derived
+      record = @records[id]
+      if !derived && record && !record.fact_sources.empty?
+        premises = premises + record.source_evidence(:value, prop, value)
+      end
       Evidence.new(:value, id, prop, value, premises)
     end
 

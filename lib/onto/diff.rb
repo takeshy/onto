@@ -8,6 +8,7 @@ module Onto
     attr_reader :changed_ids, :added_different_pairs, :removed_different_pairs
     attr_reader :added_identity_pairs, :removed_identity_pairs
     attr_reader :added_asserted_identity_pairs, :removed_asserted_identity_pairs
+    attr_reader :changed_sources
 
     def initialize(before, after, comparison: nil)
       unless before.is_a?(Snapshot) && after.is_a?(Snapshot)
@@ -20,6 +21,9 @@ module Onto
       end
 
       @after = after
+      @changed_sources = (before.sources.keys | after.sources.keys).select do |id|
+        before.sources[id] != after.sources[id]
+      end.sort.freeze
       @added_different_pairs = (after.different_pairs - before.different_pairs).freeze
       @removed_different_pairs = (before.different_pairs - after.different_pairs).freeze
       @added_asserted_identity_pairs = (after.asserted_identity_pairs - before.asserted_identity_pairs).freeze
@@ -38,13 +42,14 @@ module Onto
     end
 
     def empty?
-      changed_ids.empty? && added_different_pairs.empty? && removed_different_pairs.empty? &&
+      changed_ids.empty? && changed_sources.empty? && added_different_pairs.empty? && removed_different_pairs.empty? &&
         added_identity_pairs.empty? && removed_identity_pairs.empty? &&
         added_asserted_identity_pairs.empty? && removed_asserted_identity_pairs.empty?
     end
 
     def explain
       lines = []
+      changed_sources.each { |source| lines << "出典 :#{source} の登録情報が変わりました" }
       added_different_pairs.each { |a, b| lines << ":#{a} と :#{b} の相異性を明示" }
       removed_different_pairs.each { |a, b| lines << ":#{a} と :#{b} の相異性の明示を撤回" }
       added_asserted_identity_pairs.each { |a, b| lines << ":#{a} と :#{b} の同一性を明示" }
@@ -54,6 +59,9 @@ module Onto
       changed_ids.each do |id|
         change = self[id]
         lines << ":#{id}（#{STATUS_LABELS.fetch(change.status)}）"
+        change.changed_fact_sources.each do |key, (old, current)|
+          lines << "  #{key.inspect} の出典  #{old.inspect} → #{current.inspect}"
+        end
         change.changed_classifications.each do |type, (from, to)|
           lines << "  :#{type} の判定  #{from} → #{to}"
         end
@@ -85,6 +93,7 @@ module Onto
     end
 
     class IndividualChange
+      attr_reader :changed_fact_sources
       attr_reader :added_negative_types, :removed_negative_types
       attr_reader :changed_classifications, :newly_refuted_types, :no_longer_refuted_types
       attr_reader :status, :added_types, :removed_types, :retained_types,
@@ -95,6 +104,7 @@ module Onto
       def initialize(before, after, id)
         old_record = before.records[id]
         new_record = after.records[id]
+        @changed_fact_sources = changed_values(old_record&.fact_sources || {}, new_record&.fact_sources || {})
         old_types = before.types_map[id].to_a
         new_types = after.types_map[id].to_a
         @added_types = (new_types - old_types).freeze
@@ -182,6 +192,7 @@ module Onto
       def status_for(old_record, new_record)
         return :added unless old_record
         return :removed unless new_record
+        return :changed unless changed_fact_sources.empty?
         return :changed unless changed_classifications.empty?
         return :changed unless added_types.empty? && removed_types.empty?
         return :changed unless added_methods.empty? && removed_methods.empty? &&

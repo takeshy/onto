@@ -12,6 +12,12 @@ module Onto
       super(kind: kind, subject: subject, predicate: predicate, object: object, premises: premises.freeze)
     end
 
+    def sources
+      ids = []
+      walk { |node, _, _, _, repeated| ids << node.subject if !repeated && node.kind == :source }
+      ids.uniq.sort.freeze
+    end
+
     def to_h
       nodes = []
       walk do |node, _, index, parent, repeated|
@@ -50,6 +56,7 @@ module Onto
 
     def label
       case kind
+      when :source then "出典  #{object.fetch(:name)}（:#{subject}）"
       when :asserted then ":#{subject} は :#{object} と明示されています。"
       when :negative_type then ":#{subject} は :#{object} に属さないと明示されています。"
       when :inferred then ":#{subject} は :#{object} と推論されました。"

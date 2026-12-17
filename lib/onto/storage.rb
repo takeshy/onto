@@ -10,10 +10,11 @@ module Onto
     IDENTITY_FORMAT = "onto/world/2"
     NEGATIVE_FORMAT = "onto/world/3"
     NEGATIVE_TYPE_FORMAT = "onto/world/4"
+    SOURCE_FORMAT = "onto/world/5"
 
     module_function
 
-    def save(path, schema, records, differences, identities)
+    def save(path, schema, records, differences, identities, sources)
       data = {
         format: FORMAT, prefix: schema.prefix, version: schema.version,
         records: records.values.map do |record|
@@ -41,6 +42,16 @@ module Onto
         data[:negative] ||= []
         data[:negative_types] = excluded
       end
+      unless sources.empty?
+        data[:format] = SOURCE_FORMAT
+        data[:same] ||= []
+        data[:negative] ||= []
+        data[:negative_types] ||= []
+        data[:sources] = sources.map { |id, meta| meta.merge(id: id) }
+        data[:citations] = records.values.flat_map do |record|
+          record.fact_sources.map { |key, ids| [record.id, *key, ids] }
+        end
+      end
       target = File.expand_path(path)
       Tempfile.create([".onto-", ".json"], File.dirname(target)) do |file|
         file.binmode
@@ -61,6 +72,7 @@ module Onto
       when IDENTITY_FORMAT then fields!(data, fields + ["same"])
       when NEGATIVE_FORMAT then fields!(data, fields + %w[same negative])
       when NEGATIVE_TYPE_FORMAT then fields!(data, fields + %w[same negative negative_types])
+      when SOURCE_FORMAT then fields!(data, fields + %w[same negative negative_types sources citations])
       else raise ArgumentError, "未対応の保存形式です"
       end
       unless data["prefix"] == schema.prefix && data["version"] == schema.version
@@ -68,6 +80,10 @@ module Onto
       end
 
       world = schema.new_world
+      list(data.fetch("sources", [])).each do |source|
+        fields!(source, %w[id name url])
+        world.source(name(source["id"]), name: source["name"], url: source["url"])
+      end
       ids = Set.new
       list(data["records"]).each do |entry|
         fields!(entry, %w[id types properties closed])
@@ -107,9 +123,24 @@ module Onto
 
         world.assert_same!(name(pair[0]), name(pair[1]))
       end
+      list(data.fetch("citations", [])).each { |entry| restore_citation(world, ids, entry) }
       world
     rescue JSON::ParserError => e
       raise ArgumentError, "保存した JSON が不正です: #{e.message}"
+    end
+
+    def restore_citation(world, ids, entry)
+      raise ArgumentError, "出典の参照が不正です" unless list(entry).size == 5
+
+      id, kind, field = entry.take(3).map { |item| name(item) }
+      raise ArgumentError, "出典の主語 :#{id} が未登録です" unless ids.include?(id)
+
+      value = entry[3]
+      if %i[value negative].include?(kind)
+        spec = world.schema.property!(field)
+        value = name(value) if spec.object? || spec.vocabulary
+      end
+      world[id].cite!(kind, field, value, list(entry.last).map { |source| name(source) })
     end
 
     def restore_properties(schema, record, props)

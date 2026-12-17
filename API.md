@@ -1,9 +1,13 @@
 # Onto の公開 API
 
-0.34 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.35 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
+| 定義の検査 | `schema.unsatisfiable_concepts`、`explain_unsatisfiable`、`Onto.spec`、`Onto::SpecFailure` |
+| 非所属の編集 | `assert_not_type!`、`retract_not_type!`、Record の `negative_types` |
+| 出典 | `world.source`、`world.sources`、`snapshot.sources`、Record の `set!` と `fact_sources`、`Evidence#sources` |
+| 差分 | `diff.changed_sources`、個体別の `changed_classifications`、`newly_refuted_types`、`no_longer_refuted_types`、`added_negative_types`、`removed_negative_types`、`changed_fact_sources` |
 | スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`super_properties_of`、`property_chains`、`to_turtle` |
 | 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、`assert_same!`、`retract_same!`、`assert_not!`、`retract_not!`、閉鎖・解除 |
 | 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`classify`、`classification`、`classify_value`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
@@ -16,6 +20,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.35 から `world.source(id, name:, url: nil)` で登録した出典を Record の `assert_type!`、`assert_not_type!`、`set!`、`assert_not!`、`close_property!` に `source:` で渡せます。`evidence.sources` は採用した証明中の出典 ID、`snapshot.sources` は登録情報です。出典の登録がある場合は JSON `onto/world/5` を使います。
 
 - 0.34 から `Onto.spec(schema)` の各 `scenario` で `entails`、`refutes`、`unknown`、`responds_to` または `inconsistent` を検査できます。不一致は `Onto::SpecFailure`、成功時は `scenarios` と `assertions` を持つ結果を返します。
 

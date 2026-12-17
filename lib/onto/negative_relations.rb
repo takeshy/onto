@@ -10,7 +10,9 @@ module Onto
       check_reflexive_axioms(schema) if ids&.empty?
       @queue = []
       records.each_value do |record|
-        record.negative_assertions.each { |prop, value| add(record.id, prop, value, :negative_assertion) }
+        record.negative_assertions.each do |prop, value|
+          add(record.id, prop, value, :negative_assertion, record.source_evidence(:negative, prop, value))
+        end
       end
       schema.properties.each_value do |spec|
         next unless spec.irreflexive || spec.asymmetric
