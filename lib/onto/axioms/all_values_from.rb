@@ -3,10 +3,10 @@
 module Onto
   module Axioms
     class AllValuesFrom < Universal
-      def contradictions(ctx, id)
-        return [] if @target.is_a?(Symbol)
+      def each_violation(ctx, id)
+        return if @target.is_a?(Symbol)
 
-        counterexamples(ctx, id).map { |value| failure(value, true) }
+        each_counterexample(ctx, id) { |value, proof| yield failure(value, true), proof }
       end
 
       private

@@ -3,6 +3,8 @@
 module Onto
   module Axioms
     class Universal
+      include Contradictions
+
       attr_reader :prop, :target, :scope
 
       def initialize(prop, target)
@@ -79,15 +81,9 @@ module Onto
 
       # 反例が一つあれば、一覧が未閉鎖でも全称条件を否定できる。
       def refutation(ctx, id)
-        value = counterexamples(ctx, id).first
-        if value
-          facts = [ctx.relation_evidence(id, @prop, value), counterexample_proof(ctx, value)]
-        elsif (source = ctx.incompatible_minimum(id, self))
-          facts = [source]
-        else
-          return
-        end
-        Evidence.new(:impossible_all, id, @prop, schema_key, facts)
+        each_counterexample(ctx, id) { |_, proof| return proof }
+        source = ctx.incompatible_minimum(id, self)
+        Evidence.new(:impossible_all, id, @prop, schema_key, [source]) if source
       end
 
       def satisfied?(ctx, id)
@@ -150,9 +146,15 @@ module Onto
 
       private
 
-      def counterexamples(ctx, id)
-        Array(ctx.property_value(id, @prop)).select do |value|
-          ctx.records.key?(value) && counterexample?(ctx, value)
+      def each_counterexample(ctx, id)
+        Array(ctx.property_value(id, @prop)).each do |value|
+          next unless ctx.records.key?(value)
+
+          proof = counterexample_proof(ctx, value)
+          next unless proof
+
+          facts = [ctx.relation_evidence(id, @prop, value), proof]
+          yield value, Evidence.new(:impossible_all, id, @prop, schema_key, facts)
         end
       end
 

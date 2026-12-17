@@ -3,6 +3,8 @@
 module Onto
   module Axioms
     class ClassExpression
+      include Contradictions
+
       def type_dependencies = []
 
       # 所属からは必要条件を、必要条件への反例からは非所属を導く。

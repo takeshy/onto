@@ -75,11 +75,11 @@ module Onto
         end
       end
 
-      def contradictions(ctx, id)
+      def each_violation(ctx, id)
         limit = violation(ctx, id)
-        return [] unless limit
+        return unless limit
 
-        ["反例: #{limit.label} #{description}に必要な #{@minimum} 個に届きません。"]
+        yield "反例: #{limit.label} #{description}に必要な #{@minimum} 個に届きません。", limit
       end
 
       def to_mermaid_lines(ctx, id, target)

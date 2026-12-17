@@ -3,6 +3,7 @@
 require "set"
 
 require_relative "onto/version"
+require_relative "onto/axioms/contradictions"
 require_relative "onto/axioms/parent"
 require_relative "onto/axioms/class_expression"
 require_relative "onto/axioms/union_of"
@@ -29,6 +30,7 @@ require_relative "onto/record"
 require_relative "onto/storage"
 require_relative "onto/projected_individual"
 require_relative "onto/evidence"
+require_relative "onto/conflict"
 require_relative "onto/identity"
 require_relative "onto/relation_closure"
 require_relative "onto/relations"
@@ -37,6 +39,7 @@ require_relative "onto/schema_diff"
 require_relative "onto/schema_preview"
 require_relative "onto/distinctness"
 require_relative "onto/context"
+require_relative "onto/consistency"
 require_relative "onto/reasoner"
 require_relative "onto/world"
 require_relative "onto/query"
@@ -47,8 +50,6 @@ require_relative "onto/exporters/shacl"
 require_relative "onto/exporters/mermaid"
 
 module Onto
-  class InconsistencyError < StandardError; end
-
   def self.profile(schema, &block)
     Validation::Profile.new(schema, &block)
   end

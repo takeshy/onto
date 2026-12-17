@@ -20,10 +20,10 @@ module Onto
         Evidence.new(:complement_of, id, :not_a, @name, [ctx.exclusion_evidence(id, @name)])
       end
 
-      def contradictions(ctx, id)
-        return [] unless ctx.instance_of?(id, @name)
+      def each_violation(ctx, id)
+        return unless ctx.instance_of?(id, @name)
 
-        ["反例: :#{id} は :#{@name} に属するため、その補集合には属せません。"]
+        yield "反例: :#{id} は :#{@name} に属するため、その補集合には属せません。", ctx.evidence(id, @name)
       end
 
       def explain_failure(ctx, id)

@@ -24,10 +24,11 @@ module Onto
         Evidence.new(:union_of, id, :type, @names, facts) if facts
       end
 
-      def contradictions(ctx, id)
-        return [] unless @names.all? { |name| ctx.disjoint_from?(id, name) }
+      def each_violation(ctx, id)
+        proof = Filler.exclusion(ctx, id, self)
+        return unless proof
 
-        ["反例: :#{id} は和集合の候補 #{@names.map(&:inspect).join('、')} のどれにも属せません。"]
+        yield "反例: :#{id} は和集合の候補 #{@names.map(&:inspect).join('、')} のどれにも属せません。", proof
       end
 
       def explain_failure(ctx, id)

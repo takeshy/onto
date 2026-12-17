@@ -61,10 +61,11 @@ module Onto
         end
       end
 
-      def contradictions(ctx, id)
-        return [] unless @overflow.satisfied?(ctx, id)
+      def each_violation(ctx, id)
+        overflow = violation(ctx, id)
+        return unless overflow
 
-        ["反例: #{description}の個数は少なくとも #{@maximum + 1} 個で、上限 #{@maximum} 個を超えます。"]
+        yield "反例: #{description}の個数は少なくとも #{@maximum + 1} 個で、上限 #{@maximum} 個を超えます。", overflow
       end
 
       def explain_failure(ctx, id)

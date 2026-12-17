@@ -59,7 +59,10 @@ module Onto
       when :requirement_excluded
         reason = premises.first.kind == :impossible_all ? "全称制約との矛盾" : "必要条件への反例"
         ":#{subject} で :#{object} の#{reason}が見つかりました。"
-      when :reason then object
+      when :reason, :conflict then object
+      when :requirement
+        source = predicate == :nested ? "参照元の制約" : ":#{premises.first.object} の定義（#{predicate}）"
+        "#{source}を :#{subject} に適用します。#{requirement_label}"
       when :method then ":#{subject} の #{predicate} は :#{object} が提供します。"
       when :closed then ":#{subject} の :#{predicate} は閉鎖済みです。"
       when :value then ":#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
@@ -222,6 +225,18 @@ module Onto
     end
 
     private
+
+    def requirement_label
+      case object
+      in [:has_value, prop, value, *] then ":#{prop} に #{value.inspect} が必要です。"
+      in [:data_some_values_from | :data_all_values_from => quantifier, prop, type, lower, upper]
+        scope = quantifier == :data_some_values_from ? "少なくとも一つの値" : "すべての値"
+        unit = type == :string ? "の文字数" : ""
+        range = [lower && "#{lower} 以上", upper && "#{upper} 以下"].compact.join("かつ")
+        ":#{prop} の#{scope}#{unit}が #{range} である必要があります。"
+      else Axioms::Filler.describe(object)
+      end
+    end
 
     def number
       object.is_a?(Hash) ? object.fetch(:count) : object

@@ -4,6 +4,8 @@ module Onto
   module Axioms
     # 個数制約の対象はプロパティの全値、または指定した概念に属する値。
     module Cardinality
+      include Contradictions
+
       attr_reader :prop, :qualifier
 
       def validate!(schema)

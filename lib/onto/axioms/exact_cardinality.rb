@@ -27,8 +27,8 @@ module Onto
         proof_for(id, @bounds.map { |bound| bound.evidence(ctx, id) })
       end
 
-      def contradictions(ctx, id)
-        @bounds.flat_map { |bound| bound.contradictions(ctx, id) }
+      def each_violation(ctx, id, &block)
+        @bounds.each { |bound| bound.each_violation(ctx, id, &block) }
       end
 
       def explain_failure(ctx, id)

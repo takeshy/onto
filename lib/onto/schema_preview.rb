@@ -9,7 +9,7 @@ module Onto
       end
     end
 
-    attr_reader :issues, :snapshot, :diff
+    attr_reader :issues, :snapshot, :diff, :conflicts
 
     def initialize(comparison, source)
       unless source.is_a?(Snapshot) && source.schema.equal?(comparison.before)
@@ -17,6 +17,7 @@ module Onto
       end
 
       @issues = []
+      @conflicts = [].freeze
       if comparison.before.prefix != comparison.after.prefix
         issue(:schema, nil, :prefix, "名前空間が異なるため、同じ ID として比較できません。")
       else
@@ -73,6 +74,7 @@ module Onto
     def reason(world)
       world.reason
     rescue InconsistencyError, ArgumentError => e
+      @conflicts = e.conflicts if e.is_a?(InconsistencyError)
       issue(:reasoning, nil, nil, e.message)
       nil
     end

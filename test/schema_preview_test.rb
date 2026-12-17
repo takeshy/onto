@@ -20,6 +20,7 @@ class SchemaPreviewTest < Minitest::Test
       preview = old.diff(fresh).preview(old.load_world(source).reason)
       assert preview.success?, preview.explain
       assert_empty preview.issues
+      assert_empty preview.conflicts
       assert_equal [:latte], preview.diff.changed_ids
       assert_equal [:CoffeeProduct], preview.diff[:latte].added_types
       assert_equal [:coffee_label], preview.diff[:latte].added_methods
@@ -63,6 +64,7 @@ class SchemaPreviewTest < Minitest::Test
     assert_nil preview.snapshot
     assert_nil preview.diff
     assert_equal [:facts], preview.issues.map(&:stage).uniq
+    assert_empty preview.conflicts
     assert_equal [:type, :price, :links, :closed_links, :tags], preview.issues.map(&:field)
     assert_equal :another, preview.issues.last.id
     assert_includes preview.explain, ":Tea"
@@ -184,6 +186,13 @@ class SchemaPreviewTest < Minitest::Test
     result = diff.preview(world.reason)
     refute result.success?
     assert_equal [:reasoning], result.issues.map(&:stage)
+    assert_equal [:disjoint], result.conflicts.map(&:kind)
+    assert result.conflicts.frozen?
+    conflict = result.conflicts.first
+    assert_equal :target, conflict.subject
+    assert_equal result.explain, conflict.message
+    assert_includes conflict.to_text, "range"
+    assert_includes conflict.to_mermaid, ":source"
     assert_includes result.explain, ":target"
     assert_nil result.snapshot
     assert_equal [:B], world.reason[:target].all_types

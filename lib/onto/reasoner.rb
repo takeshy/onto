@@ -3,6 +3,8 @@
 module Onto
   # 1 回の推論だけで使う。祖先を含む既知の型集合に、確定した型だけを追加する。
   class Reasoner < Context
+    include Consistency
+
     def initialize(schema, records, different_pairs = Set.new.freeze, asserted_identity_pairs: Set.new.freeze)
       types = records.transform_values do |rec|
         rec.asserted_types.each_with_object(Set.new) do |t, set|
@@ -557,55 +559,6 @@ module Onto
         @proofs[id][parent] = Evidence.new(:inherited, id, :type, parent, [evidence(id, child)])
         inherit_proof(id, parent)
       end
-    end
-
-    def check_closures(id, errors)
-      record = @records.fetch(id)
-      inferred_properties(id).each do |prop, values|
-        next unless record.closed?(prop)
-
-        listed = Array(record.props[prop])
-        values.each do |value|
-          next unless listed.all? { |candidate| different?(value, candidate) }
-
-          errors << ":#{id} の :#{prop} は閉鎖済みで、推論された :#{value} を含められません。"
-        end
-      end
-    end
-
-    def check_consistency!
-      errors = []
-      @different_pairs.each do |left, right|
-        next unless same_as?(left, right)
-
-        errors << ":#{left} と :#{right} は別個体と明示されていますが、同一個体です。"
-      end
-      @count_differences.each_key do |left, right|
-        errors << ":#{left} と :#{right} の同一性は必要な個数と矛盾します。" if same_as?(left, right)
-      end
-      @types_map.each do |id, types|
-        check_closures(id, errors)
-        @restrictions[id]&.each_value do |rule, _|
-          rule.contradictions(self, id).each { |msg| errors << ":#{id} の制約違反: #{msg}" }
-        end
-        # 各集合は祖先を含むため、宣言されたペアを一度ずつ調べればよい。
-        @schema.disjoint_pairs.each do |a, b|
-          if types.include?(a) && types.include?(b)
-            errors << ":#{id} に排他な型 :#{a} と :#{b} が共存しています。"
-          end
-        end
-        types.each do |type|
-          if (proof = @exclusions[id]&.fetch(type, nil))
-            errors << ":#{id} が :#{type} に属することと矛盾します。#{proof.label}"
-          end
-          @schema.concepts.fetch(type).requirements.each do |ax|
-            next unless ax.respond_to?(:contradictions)
-
-            ax.contradictions(self, id).each { |msg| errors << ":#{id} (:#{type}) の #{msg}" }
-          end
-        end
-      end
-      raise InconsistencyError, errors.join("\n") unless errors.empty?
     end
 
     # multiple は Ruby の値の形を指定する。複数の ID から一つを勝手に選ばない。

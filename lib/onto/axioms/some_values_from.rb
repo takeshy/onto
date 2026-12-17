@@ -3,6 +3,8 @@
 module Onto
   module Axioms
     class SomeValuesFrom
+      include Contradictions
+
       attr_reader :prop, :required
 
       def initialize(prop, required)
@@ -106,31 +108,43 @@ module Onto
         [":#{@prop} で#{description}を満たす参照先があるかは未確定です。", *details]
       end
 
-      def contradictions(ctx, id)
+      def each_violation(ctx, id)
         supers = ctx.schema.super_properties_of(@prop)
-        source = ctx.requirement_source(id) do |rule|
-          next false unless rule.is_a?(Universal) && supers.include?(rule.prop)
-
-          rule.excludes?(ctx.schema, @required)
-        end
-        if source
-          return ["反例: :#{source} の全称制約により :#{@prop} に #{description} を含められません。"]
-        end
-
-        limit = ctx.required_upper_bound(id, @prop, 0, qualifier: @required)
-        return ["反例: #{limit.label}"] if limit
-
-        ctx.closed_lists(id, @prop).filter_map do |prop, candidates|
-          if candidates.empty?
-            "反例: :#{prop} は空の値集合で閉鎖されています。"
-          elsif Filler.restriction?(@required)
-            failures = candidates.map { |value| (known = ctx.registered_alias(value)) && @required.refutation(ctx, known) }
-            if failures.all?
-              "反例: 閉鎖された :#{prop} の全候補で条件が成立しません。#{failures.map(&:label).join}"
-            end
-          elsif candidates.all? { |value| (known = ctx.registered_alias(value)) && Filler.exclusion(ctx, known, @required) }
-            "反例: 閉鎖された :#{prop} のすべての値が #{description} と排他的です。"
+        ctx.types_map.fetch(id).each do |type|
+          meta = ctx.schema.concepts.fetch(type)
+          universal = meta.requirements.find do |rule|
+            rule.is_a?(Universal) && supers.include?(rule.prop) && rule.excludes?(ctx.schema, @required)
           end
+          next unless universal
+
+          proof = universal.requirement_evidence(ctx.evidence(id, type), meta)
+          yield "反例: :#{type} の全称制約により :#{@prop} に #{description} を含められません。", proof
+          return
+        end
+        if (limit = ctx.required_upper_bound(id, @prop, 0, qualifier: @required))
+          yield "反例: #{limit.label}", limit
+          return
+        end
+
+        ctx.closed_lists(id, @prop) do |prop, candidates, owner|
+          facts = [Evidence.new(:closed, owner, prop, true)]
+          facts << ctx.identity_evidence(owner, id) if owner != id
+          failures = candidates.map do |value|
+            known = ctx.registered_alias(value)
+            break unless known && (excluded = Filler.exclusion(ctx, known, @required))
+
+            facts << ctx.value_evidence(owner, prop, value)
+            facts << ctx.identity_evidence(value, known) if known != value
+            facts << excluded
+            excluded
+          end
+          next unless failures
+
+          bound = Evidence.cardinality(:upper_bound, id, prop, 0, @required, facts)
+          proof = Evidence.new(:impossible_some, id, @prop, Filler.key(@required), [bound])
+          message = proof.label
+          message += failures.map(&:label).join if Filler.restriction?(@required)
+          yield message, proof
         end
       end
 

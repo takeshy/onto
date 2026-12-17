@@ -4,6 +4,8 @@ module Onto
   module Axioms
     # 同じプロパティの全称条件はすべての値を制限する。存在条件ごとに証人は異なってよい。
     class DataValuesFrom
+      include Contradictions
+
       attr_reader :prop, :range
 
       def initialize(quantifier, prop, **options)
@@ -50,8 +52,8 @@ module Onto
         Evidence.new(:range_value, id, @prop, value, facts)
       end
 
-      def contradictions(ctx, id)
-        violations(ctx, id).map(&:label)
+      def each_violation(ctx, id)
+        violations(ctx, id).each { |proof| yield proof.label, proof }
       end
 
       def refutation(ctx, id)

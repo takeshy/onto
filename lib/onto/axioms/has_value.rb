@@ -3,6 +3,8 @@
 module Onto
   module Axioms
     class HasValue
+      include Contradictions
+
       def initialize(prop, value, include_narrower: false)
         @prop = Onto.name!(prop)
         @value = value.is_a?(String) ? String.new(value).freeze : value
@@ -61,9 +63,9 @@ module Onto
         [":#{@prop} に #{expected} が含まれるか未確定です。"]
       end
 
-      def contradictions(ctx, id)
+      def each_violation(ctx, id)
         failure = refutation(ctx, id)
-        failure ? [failure.label] : []
+        yield failure.label, failure if failure
       end
 
       def refutation(ctx, id)
