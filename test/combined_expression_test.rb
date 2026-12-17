@@ -49,6 +49,22 @@ class CombinedExpressionTest < Minitest::Test
     refute_includes s.facts_to_turtle, "NegativePropertyAssertion"
   end
 
+  def test_denied_existential_with_negative_value_filler
+    schema = Onto.define(prefix: "urn:denied:") do
+      concept :AllEnabled do
+        property :items
+        property :enabled, type: :boolean
+        equivalent_to complement_of(some_values_from(:items, is_a: complement_of(has_value(:enabled, true))))
+      end
+    end
+    w = schema.new_world
+    w.individual(:group, type: :AllEnabled).items = :item
+    w.individual(:item)
+    assert_equal :entailed, w.reason.classify_value(:item, :enabled, true)
+    w.assert_not!(:item, :enabled, true)
+    assert_raises(Onto::InconsistencyError) { w.reason }
+  end
+
   def test_nested_reference_and_data_constraints
     schema = Onto.define(prefix: "urn:combo:") do
       concept(:Order) do

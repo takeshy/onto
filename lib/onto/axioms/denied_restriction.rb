@@ -68,7 +68,13 @@ module Onto
 
       def opposite(target)
         case target
-        when ComplementOf then target.name
+        when ComplementOf
+          # has_value とデータ範囲は直接 is_a: に渡せないため、二重否定の式として伝える。
+          if target.name.is_a?(HasValue) || target.name.is_a?(DataValuesFrom)
+            ComplementOf.new(target).freeze
+          else
+            target.name
+          end
         when DeniedRestriction then target.original
         when Symbol, ClassExpression then ComplementOf.new(target)
         else DeniedRestriction.new(target)
