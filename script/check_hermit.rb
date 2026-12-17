@@ -11,6 +11,7 @@ require_relative "../examples/sets"
 require_relative "../examples/prices"
 require_relative "../examples/service"
 require_relative "../examples/tasting"
+require_relative "../examples/flights"
 
 module HermitComparison
   module_function
@@ -144,14 +145,38 @@ module HermitComparison
     world
   end
 
-  def classify(world, exclusions: false)
+  def generate_flight(random)
+    world = FlightsDemo::Menu.new_world
+    ids = %i[a b c d]
+    type = %i[Tray Tray SingleBrew SweetsOnly BrewPair TwoOrMoreBrews TwoNonSweets].sample(random: random)
+    tray = world.individual(:tray, type: type)
+    tray.items = ids.sample(random.rand(5), random: random)
+    tray.close_property!(:items) if random.rand(2).zero?
+    ids.shuffle(random: random).each do |id|
+      item = [[], :Coffee, :Tea, [:Coffee, :Tea], :Sweet, :Drink].sample(random: random)
+      world.individual(id, type: item)
+    end
+    ids.combination(2) { |a, b| world.assert_different!(a, b) if random.rand(3).zero? }
+    world.assert_same!(*ids.sample(2, random: random)) if random.rand(4).zero?
+    world
+  end
+
+  # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
+  def exclusion_types(name)
+    return ServiceDemo::Cafe.concepts.keys if name.start_with?("service-")
+    return %i[Coffee Tea Drink Sweet] if name.start_with?("flight-")
+
+    []
+  end
+
+  def classify(world, exclusions: [])
     snap = world.reason
     raise "Turtle differs from original facts" unless snap.to_turtle == world.to_turtle
 
     rows = snap.types_map.flat_map { |id, types| types.map { |type| "#{id} #{type}" } }
-    if exclusions
+    unless exclusions.empty?
       snap.records.each_key do |id|
-        snap.schema.concepts.each_key { |type| rows << "#{id} not #{type}" if snap.disjoint_from?(id, type) }
+        exclusions.each { |type| rows << "#{id} not #{type}" if snap.disjoint_from?(id, type) }
       end
     end
     snap.identity_pairs.each { |a, b| rows << "#{a} sameAs #{b}" }
@@ -254,6 +279,31 @@ module HermitComparison
       box.items = [:sample]
       box.close_property!(:items)
     end
+    cases["flight-overlap"] = FlightsDemo.new_world
+    cases["flight-conflict"] = FlightsDemo.new_world
+    cases["flight-conflict"][:tray].assert_type!(:SingleBrew)
+    cases["flight-forced"] = FlightsDemo::Menu.new_world
+    cases["flight-forced"].individual(:tray, type: :BrewPair) do |tray|
+      tray.items = [:a, :b]
+      tray.close_property!(:items)
+    end
+    cases["flight-sweets"] = FlightsDemo::Menu.new_world
+    cases["flight-sweets"].individual(:tray, type: :SweetsOnly).items = [:a, :b]
+    capped = cases["flight-capped"] = FlightsDemo::Menu.new_world
+    capped.individual(:tray, type: :SingleBrew).items = [:a, :b]
+    capped.individual(:a, type: :Tea)
+    capped.individual(:b)
+    capped.assert_different!(:a, :b)
+    outside = cases["flight-complement"] = FlightsDemo::Menu.new_world
+    outside.individual(:tray, type: :TwoNonSweets) do |tray|
+      tray.items = [:a, :b]
+      tray.close_property!(:items)
+    end
+    %i[a b].each do |id|
+      cases["flight-forced"].individual(id)
+      cases["flight-sweets"].individual(id)
+      outside.individual(id)
+    end
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -270,9 +320,16 @@ module HermitComparison
     count.times { |i| cases["service-#{i}"] = generate_service(service) }
     tasting = Random.new(seed)
     count.times { |i| cases["tasting-#{i}"] = generate_tasting(tasting) }
+    flights = Random.new(seed)
+    count.times { |i| cases["flight-#{i}"] = generate_flight(flights) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
-      cases.each { |name, world| File.binwrite(File.join(dir, "#{name}.ttl"), world.to_turtle) }
+      cases.each do |name, world|
+        file = File.join(dir, "#{name}.ttl")
+        File.binwrite(file, world.to_turtle)
+        types = exclusion_types(name)
+        File.binwrite("#{file}.exclusions", types.join("\n")) unless types.empty?
+      end
       mvn = Gem.win_platform? ? "mvn.cmd" : "mvn"
       pom = File.expand_path("../test/hermit/pom.xml", __dir__)
       system({ "ONTO_HERMIT_DIR" => dir }, mvn, "-B", "-ntp", "-q", "-f", pom, "compile", "exec:java", exception: true)
@@ -280,7 +337,7 @@ module HermitComparison
       conflicts = 0
       failures = cases.filter_map do |name, world|
         expected = File.readlines(File.join(dir, "#{name}.ttl.result"), chomp: true, encoding: "UTF-8").sort
-        actual = classify(world, exclusions: name.start_with?("service-"))
+        actual = classify(world, exclusions: exclusion_types(name))
         conflicts += 1 if expected == ["INCONSISTENT"]
         next if actual == expected
 
@@ -291,7 +348,7 @@ module HermitComparison
         "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
       end
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
-           "prices=#{count} service=#{count} tasting=#{count} total=#{cases.size} " \
+           "prices=#{count} service=#{count} tasting=#{count} flights=#{count} total=#{cases.size} " \
            "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")

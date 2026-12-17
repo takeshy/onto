@@ -1,5 +1,6 @@
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.TreeSet;
 import org.semanticweb.HermiT.ReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
@@ -31,7 +32,8 @@ public final class HermitCheck {
                 var properties = ontology.getObjectPropertiesInSignature();
                 var factory = manager.getOWLDataFactory();
                 var individuals = ontology.getIndividualsInSignature();
-                boolean checkExclusions = file.getFileName().toString().startsWith("service-");
+                var exclusions = file.resolveSibling(file.getFileName() + ".exclusions");
+                Set<String> checks = Files.exists(exclusions) ? Set.copyOf(Files.readAllLines(exclusions)) : Set.of();
                 for (var individual : individuals) {
                     var singleton = factory.getOWLObjectOneOf(individual);
                     // Test whether {left} can contain an element outside {right}.
@@ -50,7 +52,8 @@ public final class HermitCheck {
                             rows.add(individual.getIRI().getShortForm() + " " + type.getIRI().getShortForm());
                         }
                         // Non-membership needs its own test. Failure to prove membership is not sufficient.
-                        if (checkExclusions && !reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(singleton, type))) {
+                        if (checks.contains(type.getIRI().getShortForm())
+                                && !reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(singleton, type))) {
                             rows.add(individual.getIRI().getShortForm() + " not " + type.getIRI().getShortForm());
                         }
                     }
