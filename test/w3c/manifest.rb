@@ -12,11 +12,17 @@ module W3C
     DisjointClasses-002
     DisjointClasses-003
     New-Feature-DisjointUnion-001
+    New-Feature-Keys-001
+    New-Feature-Keys-002
+    New-Feature-Keys-003
+    New-Feature-Keys-004
+    New-Feature-Keys-005
     New-Feature-ObjectPropertyChain-001
     New-Feature-ObjectPropertyChain-BJP-003
     New-Feature-ObjectPropertyChain-BJP-004
     New-Feature-ObjectQCR-001
     New-Feature-ObjectQCR-002
+    owl2-rl-rules-ifp-differentFrom
     rdfbased-sem-bool-complement-inst
     rdfbased-sem-bool-intersection-inst-comp
     rdfbased-sem-bool-intersection-inst-expr
@@ -33,6 +39,7 @@ module W3C
     rdfbased-sem-eqdis-sameas-sym
     rdfbased-sem-eqdis-sameas-trans
     rdfbased-sem-inv-inst
+    rdfbased-sem-key-def
     rdfbased-sem-ndis-alldifferent-fw
     rdfbased-sem-ndis-alldifferent-fw-distinctmembers
     rdfbased-sem-ndis-alldisjointclasses-fw
@@ -64,6 +71,7 @@ module W3C
     WebOnt-description-logic-025
     WebOnt-differentFrom-001
     WebOnt-disjointWith-001
+    WebOnt-InverseFunctionalProperty-001
     WebOnt-maxCardinality-001
   ].freeze
 end

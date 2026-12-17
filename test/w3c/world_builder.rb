@@ -19,6 +19,8 @@ module W3C
 
     def build(premise)
       premise.each { |row| register(*row) }
+      # Keys-001/002 の owl:Thing は前提の全名前付き個体を含む。
+      @types.each_value { |types| types << :AllIndividuals } if @classes.key?(:AllIndividuals)
       world = schema.new_world
       @types.each { |id, types| world.individual(id, type: types) }
       @edges.each { |(id, property), values| world[id].public_send("#{property}=", values) }
@@ -36,6 +38,12 @@ module W3C
     end
 
     def register(subject, predicate, object, filler = nil, kind = nil, qualifier = nil)
+      if predicate == "owl:hasKey"
+        owner = subject == "owl:Thing" ? :AllIndividuals : declare(subject)
+        @classes[owner] << [predicate, object.map(&:to_sym)]
+        return
+      end
+
       if predicate == "somePath"
         path = object.map(&:to_sym)
         path.each { |prop| @properties[prop] }
@@ -67,9 +75,14 @@ module W3C
         when "owl:TransitiveProperty" then @properties[s][:transitive] = true
         when "owl:SymmetricProperty" then @properties[s][:symmetric] = true
         when "owl:FunctionalProperty" then @properties[s][:functional] = true
+        when "owl:InverseFunctionalProperty" then @properties[s][:inverse_functional] = true
         when /:/ then raise "Unsupported rdf:type #{object}"
         else @types[s] << declare(o)
         end
+      when "stringValue"
+        @types[s]
+        @properties[o][:type] = :string
+        @edges[[s, object]] << filler
       when "notType"
         negative = declare("Complement_#{o}")
         @classes[negative] << ["owl:complementOf", declare(o)]
@@ -109,7 +122,7 @@ module W3C
         owner = kind == "member" ? declare("Restriction_#{s}") : declare(s)
         @types[s] << owner if kind == "member"
         @classes[owner] << [predicate, o, filler, kind, qualifier && declare(qualifier)]
-      when "p", "q", "p1", "p2", "hasMother", "hasSister", "prop", "fatherOf", "f"
+      when "p", "q", "p1", "p2", "hasMother", "hasSister", "prop", "fatherOf", "f", "ifp"
         @types[s]
         @types[o]
         @properties[predicate.to_sym]
@@ -132,6 +145,7 @@ module W3C
             on_property = rules.assoc("owl:onProperty")&.last
             rules.each do |predicate, other, filler, kind, qualifier|
               case predicate
+              when "owl:hasKey" then has_key(*other)
               when "somePath"
                 equivalent_to other.reverse_each.reduce(filler) { |target, prop| some_values_from(prop, is_a: target) }
               when "owl:unionOf" then equivalent_to union_of(*other)

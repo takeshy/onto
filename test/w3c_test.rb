@@ -17,6 +17,10 @@ class W3CTest < Minitest::Test
       case expected
       in "ConsistencyTest"
         snapshot = world.reason
+        if id == "New-Feature-Keys-005"
+          assert_equal %w[Kichwa-Tembo Peter], snapshot.property_value(:Peter, :hasName).sort
+          next
+        end
         assert snapshot.disjoint_from?(:witness, :Class_a)
         assert_equal :refuted, snapshot.classify(:witness, :Class_a)
         assert_empty Array(snapshot.property_value(:witness, :invR))
@@ -48,6 +52,13 @@ class W3CTest < Minitest::Test
   private
 
   def assert_non_entailment(world, query)
+    if query in [left, "owl:sameAs", right]
+      snapshot = world.reason
+      refute snapshot.same_as?(left.to_sym, right.to_sym)
+      refute snapshot.different?(left.to_sym, right.to_sym)
+      return
+    end
+
     if query in [property, "rdf:type", "owl:TransitiveProperty"]
       refute_includes transitivity_probe(world, property.to_sym), :probe_end
       return

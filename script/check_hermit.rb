@@ -18,6 +18,7 @@ require_relative "../examples/bundles"
 require_relative "../examples/review"
 require_relative "../examples/picks"
 require_relative "../examples/trays"
+require_relative "../examples/members"
 
 module HermitComparison
   module_function
@@ -248,6 +249,22 @@ module HermitComparison
       types << :Pick if random.rand(4).zero?
       world.individual(id, type: types)
     end
+    world
+  end
+
+  def generate_members(random)
+    world = MembersDemo::Cafe.new_world
+    tokens = %i[first second]
+    shops = %i[east west]
+    ids = %i[app store web]
+    tokens.each { |token| world.individual(token) }
+    shops.each { |shop| world.individual(shop, type: :Shop).registry = tokens.sample(random: random) }
+    ids.shuffle(random: random).each do |id|
+      member = world.individual(id, type: [[], :Member, :Member, :Gold].sample(random: random))
+      member.shop = shops.sample(random.rand(1..2), random: random)
+      member.number = %w[A B C].sample(random.rand(3), random: random)
+    end
+    world.assert_different!(*ids.sample(2, random: random)) if random.rand(3).zero?
     world
   end
 
@@ -626,6 +643,11 @@ module HermitComparison
     %i[hot iced].each { |cup| required.individual(cup, type: :Cup) }
     cases["tray-limited"] = TraysDemo.new_world
     cases["tray-limited"][:tray].assert_type!(:Light)
+    cases["members-shared"] = MembersDemo.new_world
+    cases["members-missing"] = MembersDemo.new_world
+    cases["members-missing"][:store].number = []
+    cases["members-conflict"] = MembersDemo.new_world
+    cases["members-conflict"].assert_different!(:app, :store)
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -656,6 +678,8 @@ module HermitComparison
     count.times { |i| cases["picks-#{i}"] = generate_picks(picks) }
     trays = Random.new(seed)
     count.times { |i| cases["tray-#{i}"] = generate_tray(trays) }
+    members = Random.new(seed)
+    count.times { |i| cases["members-#{i}"] = generate_members(members) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each do |name, world|
@@ -683,7 +707,7 @@ module HermitComparison
       end
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
            "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} " \
-           "bundles=#{count} review=#{count} picks=#{count} trays=#{count} total=#{cases.size} " \
+           "bundles=#{count} review=#{count} picks=#{count} trays=#{count} members=#{count} total=#{cases.size} " \
            "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")

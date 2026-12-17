@@ -109,7 +109,8 @@ module W3C
 
     def logical_graph(xml)
       graph = RDF::Graph.new << RDF::RDFXML::Reader.new(xml, library: :rexml, validate: true)
-      declarations = [RDF::OWL.Ontology, RDF::OWL.Class, RDF::OWL.Thing, RDF::OWL.ObjectProperty]
+      declarations = [RDF::OWL.Ontology, RDF::OWL.Class, RDF::OWL.Thing, RDF::OWL.ObjectProperty,
+                      RDF::OWL.DatatypeProperty, RDF::OWL.NamedIndividual]
       graph.query({ predicate: RDF.type }).to_a.each do |statement|
         graph.delete(statement) if declarations.include?(statement.object)
       end
@@ -118,6 +119,9 @@ module W3C
 
     def non_entailment(xml)
       graph = logical_graph(xml)
+      if graph.count == 1 && graph.first.predicate == RDF::OWL.sameAs
+        return { notEntailed: [name(graph.first.subject), "owl:sameAs", name(graph.first.object)] }
+      end
       if graph.count == 1 && graph.first.predicate == RDF.type && graph.first.object == RDF::OWL.TransitiveProperty
         return { notEntailed: [name(graph.first.subject), "rdf:type", "owl:TransitiveProperty"] }
       end
@@ -243,6 +247,13 @@ module W3C
           if p == RDF::OWL.disjointUnionOf
             members.combination(2) { |a, b| rows << [a, "owl:disjointWith", b] }
           end
+        elsif p == RDF::OWL.hasKey
+          key = RDF::List.new(subject: o, graph: graph).map { |item| name(item) }
+          raise "Empty key" if key.empty?
+
+          rows << [name(s), name(p), key]
+        elsif o.literal? && o.datatype == RDF::XSD.string
+          rows << [name(s), "stringValue", name(p), o.to_s]
         elsif p == RDF::OWL.propertyChainAxiom
           path = RDF::List.new(subject: o, graph: graph).map { |step| name(step) }
           raise "Invalid property chain" if path.size < 2
