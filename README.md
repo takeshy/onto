@@ -26,6 +26,7 @@ ruby -Ilib examples/tasting.rb
 ruby -Ilib examples/flights.rb
 ruby -Ilib examples/roasts.rb
 ruby -Ilib examples/pantry.rb
+ruby -Ilib examples/bundles.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -63,7 +64,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.21.0.gem
+gem install ./pkg/onto-0.22.0.gem
 ```
 
 ## 最小例
@@ -884,7 +885,7 @@ puts before[:order].dairy_free_menu              # 変更前の結果はその�
 - 注文に `PlantOption` を明示し、商品をお茶とラテの 2 件で閉じたとします。牛乳を含むラテを候補から外せれば、お茶の各材料を `Plant` と推論します。どちらが該当するか絞れなくても、両方で使う材料は `Plant` です。片方だけの材料の型は保留します。
 - 既知の型や参照元が同じか、より強い全称条件を保証する場合は、その根拠が使えます。例えば「材料はすべて植物性」なら、`Plant` と `Dairy` の排他性から「材料に乳製品を含まない」と分かります。既知の材料だけが植物性で、列挙が未閉鎖なら、この結論は得られません。
 
-式の末端には概念名、`union_of`、`complement_of` を指定できます。`all_values_from` の `not_a:` は概念名専用です。個数制約の入れ子や、個数制約の `is_a:` への存在・全称制約の指定は対象外です。
+式の末端には概念名、`union_of`、`complement_of` を指定できます。`all_values_from` の `not_a:` は概念名専用です。0.22 からは末端に個数制約も指定できます。
 
 ### 価格の範囲や商品名の長さで分類する
 
@@ -1084,6 +1085,57 @@ p before[:tray].pair_discount               # "コーヒー・紅茶の2杯割�
 
 Turtle には `owl:onClass` の対象として `owl:unionOf` や `owl:complementOf` の式を出力します。式の引数は名前付き概念に限ります。
 
+### 注文の中に飲み物がちょうど 2 杯のセットがあるか調べる
+
+0.22 から、`some_values_from` と `all_values_from` の `is_a:` に `min_cardinality`、`max_cardinality`、`exact_cardinality` を指定できます。[セット注文の例](examples/bundles.rb) では、各セットの中で `Drink` に属する個体だけを数えます。
+
+```ruby
+concept :GroupOrder do
+  sub_class_of :Order
+  equivalent_to some_values_from(:sets, is_a: min_cardinality(:contents, 2, is_a: :Drink))
+end
+
+concept :PairOrder do
+  sub_class_of :Order
+  equivalent_to some_values_from(:sets, is_a: exact_cardinality(:contents, 2, is_a: :Drink))
+end
+
+concept :SmallOrder do
+  sub_class_of :Order
+  equivalent_to all_values_from(:sets, is_a: max_cardinality(:contents, 2, is_a: :Drink))
+end
+```
+
+お茶、コーヒー、ケーキを一つのセットに登録しています。ケーキの型 `Snack` は `Drink` と排他的です。お茶とコーヒーは ID が異なるだけでは 2 杯と数えません。
+
+```ruby
+require_relative "examples/bundles"
+
+world = BundlesDemo.new_world
+puts world.reason.explain_not(:order, :GroupOrder)  # 相異性が未確定
+world.assert_different!(:tea, :coffee)
+puts world.reason[:order].group_offer              # 飲み物が2杯以上のセットあり
+
+world[:combo].close_property!(:contents)
+puts world.reason[:order].pair_offer               # 飲み物がちょうど2杯のセットあり
+world[:order].close_property!(:sets)
+before = world.reason
+puts before[:order].small_menu                     # どのセットも飲み物は2杯まで
+
+world.retract_different!(:tea, :coffee)
+world.assert_same!(:tea, :coffee)
+after = world.reason
+puts after.explain_not(:order, :PairOrder)         # 飲み物は最大1杯
+puts after[:order].small_menu                      # 上限は引き続き成立
+puts before[:order].pair_offer                     # 変更前の結果はそのまま
+```
+
+- **下限と上限**　異なる飲み物を 2 杯確認すれば、未閉鎖でも下限を満たします。厳密個数には上限の根拠も必要です。ケーキの型が不明なら、セットを閉じても 3 杯目の可能性が残ります。
+- **逆向きの推論**　`PairOrder` を明示し、注文を 1 セットで閉じ、さらに中身を 2 個体で閉じると、どちらも `Drink` で互いに別個体だと分かります。逆に両者の同一性も明示すると矛盾です。閉鎖がなくても正の下限から `contents` の `domain` である `Bundle` は導けます。未知の飲み物の ID は生成しません。
+- **該当するセットを特定できない場合**　例えば注文を A と B の 2 セットで閉じ、A の中身を `[x, y]`、B を `[x, y, z]` で閉じます。`GroupOrder` ならどちらかに飲み物が 2 杯以上あります。A は最大 2 杯で、B は A より最大 1 杯しか増えないため、少なくとも一方はちょうど 2 杯です。どちらか一方を選ばずに `PairOrder` を導きます。この判定では、閉鎖した候補をたどり、新たに含まれ得る値が各段階で高々 1 個かを調べます。
+
+個数を数えるプロパティはオブジェクトプロパティです。対象の型は省略でき、指定する場合は概念名、`union_of`、`complement_of` を使えます。個数制約自身の `is_a:` に別の制約を入れる構文は対象外です。
+
 ### 購入者の別名と同一性
 
 注文の購入者は最大 1 人です。`property :buyer, multiple: true, functional: true` と宣言し、同じ注文にオンライン ID と店頭 ID があれば、両者は同じ購入者だと推論します。購入者の存在自体は保証しません。
@@ -1206,9 +1258,9 @@ bundle exec rake build
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意や、複数の商品に共通する材料などの固定例 51 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料の例を各 64 件生成します（合計 755 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意や、複数の商品に共通する材料などの固定例 57 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文の例を各 64 件生成します（合計 825 件）。`COUNT` はそれぞれの生成件数です。
 
-推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。注文方法の例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet、注文と材料の例では Plant、Dairy について、所属が不可能かどうかも別に検査し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。注文方法の例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet、注文と材料の例では Plant、Dairy、セット注文の例では Drink、Snack について、所属が不可能かどうかも別に検査し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300

@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.21 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.22 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -14,6 +14,9 @@
 
 ## 互換性を確認するポイント
 
+- 0.22 からオブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に `min_cardinality`、`max_cardinality`、`exact_cardinality` を指定できます。個数制約の対象は全値、または概念名、和集合、補集合で指定した値です。内側の式は根拠の `object` に、例えば `[:exact_cardinality, :contents, 2, :Drink]` として保持します。条件の変更はスキーマ差分で `:reasoning` になります。保存形式は変わりません。
+- 参照先に課された個数制約は `:nested_count`、同一個体から引き継いだ制約は `:same_count`、反例は `:impossible_count` です。特定の候補を選ばず、候補間の増分から厳密個数を満たす参照先の存在を導いた場合は `:exact_witness`、その途中の比較は `:count_step` です。
+- 既存の個数制約でも、正の下限が保証されていれば値の ID が不明でもプロパティに指定した `domain` から主語の型を推論します。上限だけでは存在を導きません。型指定のない下限でも、閉鎖した候補数が必要数と同じなら候補同士の相異性を導きます。これにより型やメソッドが増えたり、同一性との矛盾が検出されたりする場合があります。
 - 0.21 からオブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に、`all_values_from` を指定できます。内側の条件は根拠の `object` に `[:all_values_from, :ingredients, :Plant]` や `[:all_values_from_not, :ingredients, :Dairy]` として保持します。`not_a: :Dairy` と `is_a: complement_of(:Dairy)` は同一の定義です。
 - 参照先に課された全称条件は `:nested_all`、同一個体から引き継いだ条件は `:same_all`、全称条件への反例は `:impossible_all`、閉鎖された全候補に共通する参照は `:common_value` です。JSON の保存形式は変わりません。
 - 既存の定義でも、既知の型が同じかより強い全称制約を保証していれば、未閉鎖の個体に型やメソッドが追加される場合があります。上位プロパティへの全称制約は下位にも適用します。逆方向には適用しません。全称制約だけから値の存在やプロパティの `domain` は導きません。
