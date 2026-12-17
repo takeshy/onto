@@ -86,6 +86,8 @@ puts after[:latte].ingredients.first.id   # milk
 
 ## 推論と編集
 
+0.2 では、個体の識別と型照会に使う `id`、`asserted_types`、`inferred_types`、`all_types`、`is_a?`、`kind_of?`、`respond_to?` を予約しています。概念やその中で読み込む Module にこれらのメソッドがあると、`Onto.define` は `ArgumentError` を送出します。移行時は、たとえば商品番号を返す `id` を `product_id` に改名してください。
+
 - `Onto.define` は概念を Ruby の Module として定義し、定義完了時にスキーマを凍結します。概念名は Ruby の定数名にできる Symbol、個体 ID は `:latte` のような Symbol を使います。
 - `sub_class_of` は親の型とメソッドを継承します。`disjoint_with` は対称で、双方の子孫に適用されます。前方参照も可能です。
 - `equivalent_to` があるときは、すべての親への所属と、指定したすべての公理を満たす個体をその概念に分類します。親だけを指定しても子には分類しません。

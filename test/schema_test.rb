@@ -77,4 +77,22 @@ class SchemaTest < Minitest::Test
       assert_raises(ArgumentError) { schema { concept(:A) { property name } } }
     end
   end
+
+  def test_concepts_cannot_override_identity_and_membership_queries
+    %i[id asserted_types inferred_types all_types is_a? kind_of? respond_to?].each do |name|
+      error = assert_raises(ArgumentError) do
+        schema { concept(:Drink) { define_method(name) { :incorrect } } }
+      end
+      assert_includes error.message, ":#{name}"
+    end
+  end
+
+  def test_private_methods_from_included_modules_cannot_hide_identity
+    mixin = Module.new do
+      private
+
+      def id = :wrong
+    end
+    assert_raises(ArgumentError) { schema { concept(:Drink) { include mixin } } }
+  end
 end

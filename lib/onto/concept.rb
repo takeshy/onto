@@ -2,6 +2,9 @@
 
 module Onto
   class ConceptMeta
+    RESERVED_METHODS = %i[id asserted_types inferred_types all_types is_a? kind_of? respond_to?].freeze
+    private_constant :RESERVED_METHODS
+
     attr_reader :name, :mod, :parents, :axioms, :properties, :conditions
 
     def initialize(name)
@@ -11,6 +14,11 @@ module Onto
     end
 
     def finalize!(schema)
+      RESERVED_METHODS.each do |method|
+        next unless @mod.method_defined?(method) || @mod.private_method_defined?(method)
+
+        raise ArgumentError, "概念 :#{@name} の :#{method} は個体の識別・型照会に使う予約名です"
+      end
       @axioms.each do |ax|
         ax.validate!(schema) if ax.respond_to?(:validate!)
         ax.freeze
