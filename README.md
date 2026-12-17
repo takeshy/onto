@@ -16,7 +16,13 @@ ruby -Ilib examples/cafe.rb --mermaid > cafe.mmd
 
 ## アプリケーションに組み込む
 
-手元のソースを使うなら、アプリケーションの Gemfile でプロジェクトの場所を指定します。
+GitHub から使うには、アプリケーションの Gemfile に次の行を追加し、`bundle install` を実行します。
+
+```ruby
+gem "onto", git: "https://github.com/takeshy/onto.git", branch: "main"
+```
+
+手元で編集したソースを使う場合は、代わりにプロジェクトの場所を指定します。
 
 ```ruby
 gem "onto", path: "../onto"
@@ -124,3 +130,7 @@ bundle exec rake build
 テストには Minitest を使います。ビルドした gem は `pkg/` に出力されます。
 
 推論は [Reasoner](lib/onto/reasoner.rb)、定義全体の条件は [ConceptMeta](lib/onto/concept.rb) が扱います。公理を追加するときは [AllValuesFromNot](lib/onto/axioms/all_values_from_not.rb) を参考に、判定・未成立の説明・Turtle 式・Mermaid の線を同じクラスにまとめます。型の追加によって成立済みの判定が覆らないようにし、矛盾の検査は不動点に到達してから行います。
+
+## ライセンス
+
+[Apache License 2.0](LICENSE)
