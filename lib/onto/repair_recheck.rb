@@ -17,10 +17,10 @@ module Onto
 
       def matched? = status == :matched
 
-      def apply_to(world, validate: nil, strict_methods: false)
+      def apply_to(world, validate: nil, strict_methods: false, ensure_contract: nil)
         raise ArgumentError, explain unless matched?
 
-        report.apply_to(world, candidate, validate: validate, strict_methods: strict_methods)
+        report.apply_to(world, candidate, validate: validate, strict_methods: strict_methods, ensure_contract: ensure_contract)
       end
 
       def explain

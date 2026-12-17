@@ -28,25 +28,16 @@ module Onto
     end
 
     class Scenario
+      include Expectations
       attr_reader :world
 
       def initialize(world)
         @world = world
+        @schema = world.schema
         @checks = []
       end
 
       def individual(id, type: [], &block) = world.individual(id, type: type, &block)
-      def entails(id, type) = expect_type(id, type, :entailed)
-      def refutes(id, type) = expect_type(id, type, :refuted)
-      def unknown(id, type) = expect_type(id, type, :unknown)
-
-      def responds_to(id, method)
-        @checks << lambda do |snapshot|
-          next if snapshot[id].respond_to?(method)
-
-          ":#{id} で :#{method} を呼び出せません。"
-        end
-      end
 
       def inconsistent
         @inconsistent = true
@@ -67,21 +58,10 @@ module Onto
         end
         raise SpecFailure, "#{name} で期待した不整合が起きませんでした。" if @inconsistent
 
-        errors = @checks.filter_map { |check| check.call(snapshot) }
+        errors = @checks.filter_map { |check| check.violation(snapshot)&.message }
         raise SpecFailure, [name, *errors].join("\n") unless errors.empty?
 
         @checks.size
-      end
-
-      private
-
-      def expect_type(id, type, expected)
-        @checks << lambda do |snapshot|
-          actual = snapshot.classify(id, type)
-          next if actual == expected
-
-          ":#{id} の :#{type} は #{expected} を期待しましたが #{actual} でした。\n#{snapshot.explain(id, type)}"
-        end
       end
     end
   end

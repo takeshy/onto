@@ -108,7 +108,7 @@ module Onto
       FactDiff.new(frozen_facts, other.frozen_facts)
     end
 
-    def transaction(validate: nil, strict_methods: false, changes: nil)
+    def transaction(validate: nil, strict_methods: false, changes: nil, ensure_contract: nil)
       if changes.nil?
         raise ArgumentError, "transaction に編集ブロックが必要です" unless block_given?
       else
@@ -120,7 +120,7 @@ module Onto
       raise ArgumentError, "同じ World の transaction は入れ子にできません" if @editing
       raise ArgumentError, "strict_methods は真偽値で指定してください" unless [true, false].include?(strict_methods)
 
-      profiles = Validation.profiles(@schema, validate)
+      checks = Validation.profiles(@schema, validate) + Validation.contracts(@schema, ensure_contract)
       original = changes ? changes.before : frozen_facts
       if changes && !matches_input?(original)
         error = StaleWorldError.new("適用先が入力差分の変更前の状態と一致しません",
@@ -137,7 +137,7 @@ module Onto
           yield draft
           proposed = draft.frozen_facts
         end
-        commit_facts(proposed, profiles, strict_methods, original)
+        commit_facts(proposed, checks, strict_methods, original)
       ensure
         @editing = false
       end
@@ -220,9 +220,9 @@ module Onto
       strict_methods ? snapshot.check_method_conflicts! : snapshot
     end
 
-    def commit_facts(proposed, profiles, strict_methods, original)
+    def commit_facts(proposed, checks, strict_methods, original)
       candidate = reason_from(proposed, strict_methods)
-      violations = Validation.violations(profiles, candidate)
+      violations = Validation.violations(checks, candidate)
       return TransactionResult.new(nil, violations, nil) unless violations.empty?
       unless matches_input?(original)
         error = StaleWorldError.new("編集中に元の World が変更されました", input_diff: FactDiff.new(original, frozen_facts))

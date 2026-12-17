@@ -61,11 +61,11 @@ module Onto
       Storage.save_fact_diff(path, self)
     end
 
-    def apply_to(world, validate: nil, strict_methods: false)
+    def apply_to(world, validate: nil, strict_methods: false, ensure_contract: nil)
       raise ArgumentError, "適用先には World が必要です" unless world.is_a?(World)
       raise ArgumentError, "入力差分と編集ブロックは同時に指定できません" if block_given?
 
-      world.transaction(changes: self, validate: validate, strict_methods: strict_methods)
+      world.transaction(changes: self, validate: validate, strict_methods: strict_methods, ensure_contract: ensure_contract)
     end
 
     def [](id) = @changes.fetch(id)

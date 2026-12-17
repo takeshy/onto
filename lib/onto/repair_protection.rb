@@ -4,15 +4,21 @@ module Onto
   class Repairs
     # 明示事実は撤回前、型と振る舞いは再推論後に検査する。
     class Protection
-      attr_reader :options
+      attr_reader :options, :contract
 
       def initialize(schema, protect_types: {}, protect_methods: {}, protect_facts: [])
-        @types = requirements(protect_types) { |type| schema.ancestors_of(type) }
-        @methods = requirements(protect_methods)
+        types = requirements(protect_types)
+        methods = requirements(protect_methods)
+        unless types.empty? && methods.empty?
+          @contract = Onto.contract(schema) do
+            types.each { |id, names| names.each { |type| entails(id, type) } }
+            methods.each { |id, names| names.each { |name| responds_to(id, name) } }
+          end
+        end
         raise ArgumentError, "protect_facts は配列で指定してください" unless protect_facts.is_a?(Array)
 
         @facts = protect_facts.map { |item| normalize(schema, item) }.to_set.freeze
-        @options = { protect_types: @types, protect_methods: @methods, protect_facts: @facts.to_a.freeze }.freeze
+        @options = { protect_types: types, protect_methods: methods, protect_facts: @facts.to_a.freeze }.freeze
       end
 
       def eligible(edits)
@@ -25,14 +31,6 @@ module Onto
         end
       end
 
-      def satisfied?(snapshot)
-        @types.all? do |id, types|
-          snapshot.records.key?(id) && types.all? { |type| snapshot.classify(id, type) == :entailed }
-        end && @methods.all? do |id, methods|
-          snapshot.records.key?(id) && methods.all? { |name| snapshot[id].respond_to?(name) }
-        end
-      end
-
       private
 
       def requirements(input)
@@ -42,7 +40,6 @@ module Onto
           unless names.is_a?(Array) && !names.empty? && names.all? { |name| name.is_a?(Symbol) }
             raise ArgumentError, "保護する名前は Symbol の配列で指定してください"
           end
-          names.each { |name| yield name } if block_given?
           [Onto.name!(id), names.uniq.freeze]
         end.freeze
       end

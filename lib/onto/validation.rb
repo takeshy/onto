@@ -3,11 +3,19 @@
 module Onto
   module Validation
     def self.profiles(schema, input)
+      checks(schema, input, Profile)
+    end
+
+    def self.contracts(schema, input)
+      checks(schema, input, Contract)
+    end
+
+    def self.checks(schema, input, kind)
       return [].freeze if input.nil?
 
       profiles = input.is_a?(Array) ? input.dup : [input]
-      unless profiles.all? { |p| p.is_a?(Profile) && p.schema.equal?(schema) }
-        raise ArgumentError, "同じスキーマの検証プロファイルが必要です"
+      unless profiles.all? { |p| p.is_a?(kind) && p.schema.equal?(schema) }
+        raise ArgumentError, "同じスキーマの #{kind} が必要です"
       end
       profiles.freeze
     end

@@ -4,11 +4,13 @@ module Onto
   class Repairs
     # 信頼度と業務上の損失は候補の優先順位にだけ使い、推論の前提にはしない。
     class Policy
-      attr_reader :profiles, :source_ids, :options
+      attr_reader :profiles, :source_ids, :options, :contracts
 
       def initialize(world, records, protect_sources: [], prefer_retracting: [], source_weights: {},
-                     baseline: nil, validate: nil, **protection)
+                     baseline: nil, validate: nil, ensure_contract: nil, **protection)
         @protection = Protection.new(world.schema, **protection)
+        requested = Validation.contracts(world.schema, ensure_contract)
+        @contracts = (requested + [@protection.contract].compact).freeze
         unless baseline.nil? || (baseline.is_a?(Snapshot) && baseline.schema.equal?(world.schema))
           raise ArgumentError, "baseline には同じスキーマの Snapshot が必要です"
         end
@@ -28,7 +30,7 @@ module Onto
         @records, @baseline = records, baseline
         @profiles = Validation.profiles(world.schema, validate)
         @options = { protect_sources: @protected, prefer_retracting: @preferred, source_weights: @weights,
-                     baseline: @baseline, validate: @profiles }.merge(@protection.options).freeze
+                     baseline: @baseline, validate: @profiles, ensure_contract: requested }.merge(@protection.options).freeze
       end
 
       def ranked?
@@ -39,7 +41,7 @@ module Onto
         @protection.eligible(edits).reject { |edit| sources_for(edit).intersect?(@protected) }
       end
 
-      def satisfied?(snapshot) = @protection.satisfied?(snapshot)
+      def satisfied?(snapshot) = @contracts.all? { |contract| contract.validate(snapshot).valid? }
 
       def candidate(edits, snapshot)
         sources = edits.flat_map { |edit| sources_for(edit) }.uniq.sort.freeze

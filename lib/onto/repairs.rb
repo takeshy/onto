@@ -97,6 +97,7 @@ module Onto
 
       policy = Policy.new(world, records, **options)
       @profiles = policy.profiles
+      @contracts = policy.contracts
       @source_ids = policy.source_ids
       @options = policy.options.merge(max_changes: max_changes, limit: limit, max_trials: max_trials).freeze
       @trials = 0
@@ -127,10 +128,11 @@ module Onto
       Recheck.new(candidate, current, missing, input_diff)
     end
 
-    def apply_to(world, candidate, validate: nil, strict_methods: false)
+    def apply_to(world, candidate, validate: nil, strict_methods: false, ensure_contract: nil)
       check_selection!(world, candidate)
       profiles = @profiles | Validation.profiles(world.schema, validate)
-      world.transaction(validate: profiles, strict_methods: strict_methods) do |draft|
+      contracts = @contracts | Validation.contracts(world.schema, ensure_contract)
+      world.transaction(validate: profiles, strict_methods: strict_methods, ensure_contract: contracts) do |draft|
         unless draft.same_facts?(@input)
           error = StaleWorldError.new("修正候補の探索後に World が変更されました。候補を再確認してください",
                                       input_diff: @input.fact_diff(draft))
