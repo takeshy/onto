@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.23 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.24 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -9,10 +9,16 @@
 | 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`classify`、`classification`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
 | 検索・検証 | `instances_of`、`subjects`、`shortest_path`、`different?`、`same_as?`、`identity_pairs`、`Onto.profile`、`validate`、`to_shacl` |
 | 根拠 | `evidence`、`value_evidence`、`relation_evidence`、`identity_evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
+| 不整合 | `InconsistencyError#conflicts`、`SchemaPreview#conflicts`、`Onto::Conflict` の `subject`、`kind`、`message`、`evidence`、`to_text`、`to_mermaid`、`to_h` |
 | 保存・移行 | `save`、`load_world`、`diff`、`with_term_replacements`、スキーマ比較と `preview` |
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.24 から `world.reason` が送出する `Onto::InconsistencyError` の `conflicts` は、不変の `Onto::Conflict` を格納した凍結配列です。`error.message` は `error.conflicts.map(&:message).join("\n")` と同じです。従来どおり不整合時は Snapshot を返しません。保存形式は変わりません。
+- `subject` は検査対象の ID です。種類は `:identity`（同一性と相異性）、`:closure`（閉鎖）、`:disjoint`（排他）、`:exclusion`（所属と非所属）、`:requirement`（必要条件）です。同一性を検査する組では片方を `subject` とし、もう片方も根拠に含めます。一つの原因が複数の検査に現れる場合があります。
+- `conflict.evidence` の根は `:conflict`、述語は矛盾の種類、目的語は説明文です。組み込み公理の `:requirement` では前提に条件と反例が並び、条件の述語は `:equivalent_to`、`:sub_class_of`、`:nested` のいずれかです。`contradictions` で文字列だけを返す拡張公理では、所属の根拠と `:reason` を記録します。
+- `preview.issues` と `preview.explain` は従来の形式を維持します。`preview.conflicts` は再推論で論理的不整合を検出した場合に限り内容を持ちます。入力形式の誤りや `multiple: false` による投影時の `ArgumentError` は含みません。
 
 - 0.23 から `snapshot.classify(obj, name)` は所属を `:entailed`、非所属を `:refuted`、未確定を `:unknown` で返します。`snapshot.classification(obj, name)` は `status` と `evidence` を持つ不変の `Onto::Snapshot::Classification` を返します。第 1 引数は ID または個体、第 2 引数は概念名の Symbol です。未登録の ID や未定義の概念を直接問い合わせると `KeyError` になります。
 - **根拠の互換性**　0.22 まで非所属と未確定の両方に使っていた `evidence.kind == :unproven` は未確定だけを表します。非所属の根は `:refuted`、述語は `:not_a` です。従来の「所属していないか未確定」という判定には `classify(obj, name) != :entailed` を使えます。

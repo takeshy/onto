@@ -28,6 +28,8 @@ ruby -Ilib examples/roasts.rb
 ruby -Ilib examples/pantry.rb
 ruby -Ilib examples/bundles.rb
 ruby -Ilib examples/review.rb
+ruby -Ilib examples/conflicts.rb
+ruby -Ilib examples/conflicts.rb --mermaid > conflict.mmd
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -65,7 +67,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.23.0.gem
+gem install ./pkg/onto-0.24.0.gem
 ```
 
 ## 最小例
@@ -398,6 +400,47 @@ puts before[:order].review_notice                    # 変更前の結果はそ�
 - 注文の例で `NeedsReview` が意味するのは、`DairyFree` への非所属を証明できる商品があることです。未確定のまま掲載したくない場合は `classify` の結果を確認するか、検証プロファイルを使います。
 - `DairyFree` と明示したラテに牛乳が入っていれば、`world.reason` が `Onto::InconsistencyError` を送出します。不整合なスナップショットは返しません。`:unknown` は Onto の対応範囲で証明が得られないことを示します。
 
+### 不整合の原因をたどる
+
+0.24 から `Onto::InconsistencyError#conflicts` で、不動点で検出した矛盾を個別に調べられます。[不整合の例](examples/conflicts.rb) では、乳製品不使用と明示したラテの材料を牛乳に変更します。材料の一覧が未閉鎖でも、牛乳が一つあれば反例になります。
+
+```ruby
+require_relative "examples/review"
+
+world = ReviewDemo.new_world
+world[:latte].assert_type!(:DairyFree)
+world[:latte].ingredients = [:milk]
+
+begin
+  world.reason
+rescue Onto::InconsistencyError => error
+  error.conflicts.map { |c| [c.subject, c.kind] }
+  # => [[:latte, :requirement], [:milk, :exclusion]]
+  conflict = error.conflicts.find { |c| c.subject == :latte }
+  rule, counterexample = conflict.evidence.premises
+  rule.predicate              # => :equivalent_to
+  rule.object                 # => [:all_values_from_not, :ingredients, :Dairy]
+  counterexample.kind         # => :impossible_all
+  puts conflict.to_text
+  puts conflict.to_mermaid
+end
+
+world[:latte].retract_type!(:DairyFree)
+world.reason.classify(:latte, :DairyFree)  # => :refuted
+```
+
+この例では同じ入力から二つの矛盾が見えます。ラテの側では、明示した型の必要条件と材料の事実が衝突します。牛乳の側では、ラテの全称制約から導いた `:Dairy` への非所属が明示した所属と衝突します。修正するときは、型の明示と材料のどちらが誤っているかを確認します。
+
+| `conflict.kind` | 根拠から確認できること |
+| --- | --- |
+| `:requirement` | 所属や参照元から課された条件と、その反例 |
+| `:exclusion` | 同じ型への所属と非所属 |
+| `:disjoint` | 排他宣言と両方の型への所属 |
+| `:identity` | 同一性と、明示または個数制約から得た相異性 |
+| `:closure` | 閉鎖した一覧、推論された参照、各候補との相異性 |
+
+`error.message` は従来どおりの説明です。`conflict.message` はそのうちの一件で、`conflict.to_h` には根拠も含まれます。根拠は不変で、World を編集しても変化しません。検出件数は修正箇所の数とは限りません。すべての証明経路の列挙や、矛盾を起こす最小の公理集合の計算は行いません。
+
 ### 型とメソッドの根拠をたどる
 
 ```ruby
@@ -496,6 +539,8 @@ end
 旧版で `original = UpgradeDemo::V1.load_world("menu-v1.json").reason` としてから `comparison.preview(original)` を実行します。明示した型、値、閉鎖、相異性と同一性の宣言を新版の一時的な World に写し、新しいスキーマで推論します。変更前のスナップショットやファイルには書き込みません。通常の `snapshot.diff` は同じスキーマ同士に限定されます。
 
 失敗した場合は `preview.snapshot` と `preview.diff` が `nil` になり、`preview.issues` に `stage`、`id`、`field`、`message` が入ります。名前空間の変更は `:schema`、未定義の型・語や値の変換が必要な場合は `:facts`、再推論による矛盾は `:reasoning` です。語の名前が同じでも別の語彙への読み替えは行いません。
+
+再推論で不整合が見つかると、`preview.conflicts` にも例外と同じ形式の根拠が残ります。成功時や事実の変換に失敗した場合は空配列です。
 
 成功後は `preview.snapshot` に新版の検証プロファイルを適用できます。移行する場合は確認後に `preview.snapshot.save("menu-v2.json")` で別ファイルに保存し、新版の `load_world` で編集を再開できます。
 
@@ -1321,6 +1366,8 @@ JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行しま
 bundle exec rake hermit SEED=7921 COUNT=300
 bundle exec rake benchmark
 ```
+
+不整合のケースでは、Onto の各矛盾に根拠があり、文章と Mermaid に出力できることも検査します。HermiT と比較する対象は不整合の有無です。
 
 ### 推論の性能
 
