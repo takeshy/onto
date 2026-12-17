@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.16 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.17 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -14,6 +14,8 @@
 
 ## 互換性を確認するポイント
 
+- 0.17 から `union_of(:A, :B, ...)` と `complement_of(:A)` を `equivalent_to` と `sub_class_of` の両方で使えます。引数は名前付き概念の Symbol です。和集合には異なる概念が 2 個以上必要です。順序や重複だけの変更はスキーマ差分になりません。候補の変更は `:reasoning` です。
+- 和集合と補集合の判定根拠は `:union_of` と `:complement_of` です。候補の絞り込みによる所属には `:union_member`、共通の祖先には `:union_ancestor`、補集合の否定からの所属には `:double_negation` を使います。`snapshot.disjoint_from?(id, type)` が真なら非所属を証明できています。JSON の保存形式は変わりません。
 - 0.16 から `data_some_values_from` と `data_all_values_from` を `equivalent_to` と `sub_class_of` の両方で使えます。整数には `gt:`、`gte:`、`lt:`、`lte:`、文字列には `min_length:`、`max_length:` または単独の `length:` を指定します。境界は整数です。空の範囲や型に合わない条件は定義時に `ArgumentError` になります。
 - 範囲条件の根拠は `:data_some_values_from` と `:data_all_values_from` で、`Evidence#object` は境界を表す凍結済みの Hash です。範囲から一意に導いた値の根拠は `:range_value` です。スキーマ比較では整数の `lt: 500` と `lte: 499` を同じ範囲として扱い、範囲の変更は `:reasoning` として報告します。JSON の保存形式に変更はありません。
 - 0.15 から `min_cardinality`、`max_cardinality`、`exact_cardinality` に `is_a: :Drink` のように対象の概念を指定できます。`sub_class_of` と `equivalent_to` の両方で使えます。型の指定を変えたときのスキーマ差分は `:reasoning` です。JSON の保存形式に変更はありません。
