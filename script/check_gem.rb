@@ -56,6 +56,7 @@ Dir.mktmpdir("onto-gem-") do |dir|
     ["orders", nil, "PairOrder"],
     ["accounts", nil, "MemberOrder"],
     ["sets", nil, "DrinkPair"],
+    ["prices", nil, "Cheap"],
     ["regions", nil, "InsideCountry"],
     ["catalog", "--replace", "coffee_label"],
     ["upgrade", nil, "CoffeeProduct"]

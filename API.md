@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.15 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.16 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -14,6 +14,8 @@
 
 ## 互換性を確認するポイント
 
+- 0.16 から `data_some_values_from` と `data_all_values_from` を `equivalent_to` と `sub_class_of` の両方で使えます。整数には `gt:`、`gte:`、`lt:`、`lte:`、文字列には `min_length:`、`max_length:` または単独の `length:` を指定します。境界は整数です。空の範囲や型に合わない条件は定義時に `ArgumentError` になります。
+- 範囲条件の根拠は `:data_some_values_from` と `:data_all_values_from` で、`Evidence#object` は境界を表す凍結済みの Hash です。範囲から一意に導いた値の根拠は `:range_value` です。スキーマ比較では整数の `lt: 500` と `lte: 499` を同じ範囲として扱い、範囲の変更は `:reasoning` として報告します。JSON の保存形式に変更はありません。
 - 0.15 から `min_cardinality`、`max_cardinality`、`exact_cardinality` に `is_a: :Drink` のように対象の概念を指定できます。`sub_class_of` と `equivalent_to` の両方で使えます。型の指定を変えたときのスキーマ差分は `:reasoning` です。JSON の保存形式に変更はありません。
 - 個数制約の `Evidence#object` は型指定時に `{ count: 2, is_a: :Drink }` の形で、指定を省略すると従来どおり整数です。個数から導いた型・同一性・相異性は `evidence`、`identity_evidence`、`difference_evidence` で確認できます。
 - 0.14 から `world.assert_same!(a, b)` と `world.retract_same!(a, b)` で個体の同一性を明示・撤回できます。`world.asserted_identity_pairs` と `snapshot.asserted_identity_pairs` は直接の宣言を返し、`diff` の `added_asserted_identity_pairs` と `removed_asserted_identity_pairs` は宣言の変更を返します。同一性の宣言を含む JSON は `onto/world/2` 形式になり、読み込みには 0.14 以上が必要です。Turtle の事実の入出力では `owl:sameAs` を使用します。

@@ -20,6 +20,7 @@ ruby -Ilib examples/origins.rb
 ruby -Ilib examples/orders.rb
 ruby -Ilib examples/accounts.rb
 ruby -Ilib examples/sets.rb
+ruby -Ilib examples/prices.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -57,7 +58,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.15.0.gem
+gem install ./pkg/onto-0.16.0.gem
 ```
 
 ## 最小例
@@ -215,7 +216,7 @@ snapshot[:latte].coffee_label                       # => "コーヒー商品"
 
 ### 型の階層と知識グラフ
 
-`world.individual(:latte)` のように初期型を省略できます。値があると `domain` が参照元、`range` が登録済みの参照先に型を与えます。`has_value` から値が増えると、関係の推論、domain・range、全称制約と概念の定義を再評価します。リテラルと語彙値には `domain` のみ指定できます。`false` は値として扱い、`nil` や空配列から型は導出しません。型の根拠は `evidence` の `:domain`、`:range` で確認できます。
+`world.individual(:latte)` のように初期型を省略できます。値があると `domain` が参照元、`range` が登録済みの参照先に型を与えます。`has_value` から値が増えると、関係の推論、domain・range、全称制約と概念の定義を再評価します。`domain` と `range` のうち、リテラルと語彙値には `domain` のみ指定できます。`false` は値として扱い、`nil` や空配列から型は導出しません。型の根拠は `evidence` の `:domain`、`:range` で確認できます。
 
 `children_of` は直下の型、`descendants_of` は自分を除いた全子孫を名前順で返します。`taxonomy_to_mermaid` は親から子への継承関係を描きます。
 
@@ -705,6 +706,53 @@ end
 
 Turtle では存在制約を `owl:someValuesFrom` で表します。既知の型の必要条件が、同じプロパティで指定の型かその下位型の存在を保証していれば、別の概念の存在条件にも使えます。匿名の個体を生成したり、候補に型を補ったりする処理はありません。
 
+### 価格の範囲や商品名の長さで分類する
+
+0.16 から、整数の大小と文字列の長さを概念の条件に使えます。[価格の例](examples/prices.rb) では、商品の価格に 500 円未満のものが一つでもあれば `Cheap` に分類します。
+
+```ruby
+concept :Cheap do
+  sub_class_of :Product
+  equivalent_to data_some_values_from(:price, lt: 500)
+
+  def price_badge = "500円未満"
+end
+
+concept :BudgetMenu do
+  sub_class_of :Product
+  sub_class_of data_all_values_from(:price, gte: 0, lt: 500)
+end
+```
+
+`data_some_values_from` は一つの値が指定した条件をすべて満たすと成立します。たとえば `gte: 300, lt: 500` に対して、価格が `[299, 500]` ならどちらも該当しません。存在条件を二つに分けると別々の値で満たせます。
+
+`data_all_values_from` は未入力の値も含めて全値の範囲を制約します。価格が 480 円しか登録されていなくても、全価格が 500 円未満かどうかは未確定です。`BudgetMenu` に所属する商品に 550 円があれば `Onto::InconsistencyError` になります。全称条件だけでは価格の存在を導きません。
+
+```ruby
+require_relative "examples/prices"
+
+world = PricesDemo.new_world
+before = world.reason
+p before[:latte].price          # [550, 480]
+p before[:latte].price_badge    # "500円未満"
+puts before.explain_method(:latte, :price_badge)  # 根拠に 480 が含まれる
+
+world[:latte].price = [550, 500]
+after = world.reason
+p after[:latte].respond_to?(:price_badge)  # false
+p after[:latte].print_label                # "短い商品名"
+p before[:latte].price_badge               # "500円未満"
+```
+
+| プロパティ型 | 境界の指定 | 例 |
+| --- | --- | --- |
+| `:integer` | `gt`（超）、`gte`（以上）、`lt`（未満）、`lte`（以下） | `data_some_values_from(:price, gte: 300, lt: 500)` |
+| `:string` | `min_length`、`max_length` または単独の `length`。文字数は Ruby の `String#length` で数える | `data_some_values_from(:label, min_length: 1, max_length: 4)` |
+
+逆向きの推論では、値の存在が保証されればプロパティの `domain` を適用します。具体的な値は、存在条件と全称条件を合わせて候補が一つに決まったときだけ導きます。たとえば `FixedOffer` は `BudgetMenu` の一種で、498 円より高い価格が必要です。該当する整数は 499 だけなので、`before[:special].price` は `[499]` になります。入力データと保存する事実には書き戻しません。
+
+`multiple: false` は入力の形を指定します。リテラルは `close_property!` の対象外です。入力済みの各値を検査したい場合はプロファイルの `min_value` などを使います。Turtle では [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従い、`owl:onDatatype` と `owl:withRestrictions` で範囲を表現します。
+
 ### 最小個数制約
 
 `min_cardinality(:ingredients, 2)` は、材料のうち互いに別個体だと確認できるものが少なくとも二つあれば、未閉鎖でも成立します。既知の型の必要条件が同じかそれ以上の最小個数を保証する場合も成立します。存在制約は最小個数 1 を保証します。対象はオブジェクトプロパティで、個数には 0 以上の整数を指定します。
@@ -927,15 +975,15 @@ bundle exec rake build
 
 ### W3C の OWL 2 テスト
 
-`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 49 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 51 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
 
-含意 38 件、非含意 2 件、不整合 9 件を検査します。対象は型の継承、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+含意 38 件、非含意 2 件、不整合 11 件を検査します。対象は型の継承、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from`、整数の範囲制約です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-カフェ、図書リスト、ラテ、原料、注文、会員、セットメニューの固定例 23 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニューの例を各 64 件生成します（合計 343 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+カフェ、図書リスト、ラテ、原料、注文、会員、セットメニュー、価格の固定例 26 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格の例を各 64 件生成します（合計 410 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300
