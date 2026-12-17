@@ -31,6 +31,7 @@ ruby -Ilib examples/review.rb
 ruby -Ilib examples/conflicts.rb
 ruby -Ilib examples/conflicts.rb --mermaid > conflict.mmd
 ruby -Ilib examples/picks.rb
+ruby -Ilib examples/trays.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -68,7 +69,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.25.0.gem
+gem install ./pkg/onto-0.26.0.gem
 ```
 
 ## 最小例
@@ -1280,7 +1281,57 @@ puts before[:order].pair_offer                     # 変更前の結果はその
 - **逆向きの推論**　`PairOrder` を明示し、注文を 1 セットで閉じ、さらに中身を 2 個体で閉じると、どちらも `Drink` で互いに別個体だと分かります。逆に両者の同一性も明示すると矛盾です。閉鎖がなくても正の下限から `contents` の `domain` である `Bundle` は導けます。未知の飲み物の ID は生成しません。
 - **該当するセットを特定できない場合**　例えば注文を A と B の 2 セットで閉じ、A の中身を `[x, y]`、B を `[x, y, z]` で閉じます。`GroupOrder` ならどちらかに飲み物が 2 杯以上あります。A は最大 2 杯で、B は A より最大 1 杯しか増えないため、少なくとも一方はちょうど 2 杯です。どちらか一方を選ばずに `PairOrder` を導きます。この判定では、閉鎖した候補をたどり、新たに含まれ得る値が各段階で高々 1 個かを調べます。
 
-個数を数えるプロパティはオブジェクトプロパティです。対象の型は省略でき、指定する場合は概念名、`intersection_of`、`union_of`、`complement_of` を使えます。個数制約自身の `is_a:` に別の制約を入れる構文は対象外です。
+### 条件を満たす飲み物を数える
+
+0.26 から `min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` に、存在制約、全称制約、個数制約を指定できます。[トレイの例](examples/trays.rb) では、内側の条件を飲み物ごとに判定し、外側で該当する飲み物を数えます。1 杯にコーヒーが 2 ショット入っていても、コーヒー入りの飲み物は 1 杯です。
+
+```ruby
+concept :CoffeePair do
+  sub_class_of :Tray
+  equivalent_to min_cardinality(:cups, 2, is_a: some_values_from(:ingredients, is_a: :Coffee))
+
+  def pair_offer = "コーヒー入りが2杯以上"
+end
+
+concept :PlantDuo do
+  sub_class_of :Tray
+  equivalent_to exact_cardinality(:cups, 2, is_a: all_values_from(:ingredients, is_a: :Plant))
+end
+
+concept :DoubleShotTray do
+  sub_class_of :Tray
+  equivalent_to min_cardinality(:cups, 1, is_a: exact_cardinality(:ingredients, 2, is_a: :Coffee))
+end
+```
+
+```ruby
+require_relative "examples/trays"
+
+world = TraysDemo.new_world
+world.reason.classify(:tray, :CoffeePair)  # => :unknown
+world.assert_different!(:hot, :iced)
+world.reason[:tray].pair_offer             # => "コーヒー入りが2杯以上"
+
+[:hot, :iced].each { |cup| world[cup].close_property!(:ingredients) }
+world[:tray].close_property!(:cups)
+before = world.reason
+before.classify(:tray, :PlantDuo)          # => :entailed
+before.classify(:tray, :DoubleShotTray)    # => :entailed
+
+world[:iced].ingredients = [:milk]
+after = world.reason
+after.classify(:tray, :CoffeePair)         # => :refuted
+after.classify(:tray, :Light)              # => :entailed（コーヒー入りが高々 1 杯）
+after[:tray].respond_to?(:pair_offer)      # => false
+before[:tray].respond_to?(:pair_offer)     # => true
+```
+
+- **相異性と閉鎖**　ショット同士の相異性と、飲み物同士の相異性は別々に検査します。コーヒーが一つあれば材料の一覧が開いていても存在条件を満たします。トレイだけを閉じても各飲み物の材料は閉じません。未登録や判定が未確定の飲み物は上限の候補に残ります。
+- **全称条件**　材料を空で閉じると「すべて植物由来」は成立します。材料の存在も要求する場合は、存在条件も定義した名前付き概念を用意して数えます。
+- **下限からの推論**　コーヒー入りが 2 杯以上と分かり、トレイを 2 杯で閉じた場合、両者は別個体で、どちらにもコーヒーが必要です。材料の ID は生成しません。
+- **上限からの推論**　コーヒー入りが高々 1 杯なら、コーヒー入りと分かった 1 杯とは別個体の飲み物にコーヒーは入れられません。相異性が未確定で両方がコーヒー入りなら、両者は同一個体です。「ちょうど 2 個」を否定できても、他の根拠がなければ 1 個以下と 3 個以上のどちらかは決まりません。
+
+各段階でオブジェクトプロパティを使います。`is_a:` は省略でき、概念名、積集合、和集合、補集合も指定できます。Turtle では `owl:onClass` の対象に内側の `owl:Restriction` を出力します。リテラルの個数や `has_value` を直接 `is_a:` に指定する構文は対象外です。
 
 ### 購入者の別名と同一性
 
@@ -1406,9 +1457,9 @@ bundle exec rake build
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意や、複数の商品に共通する材料などの固定例 71 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典の例を各 64 件生成します（合計 967 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意や、複数の商品に共通する材料などの固定例 83 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイの例を各 64 件生成します（合計 1,043 件）。`COUNT` はそれぞれの生成件数です。
 
-推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典の各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。これを `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイの各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。これを `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300

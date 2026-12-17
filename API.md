@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.25 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.26 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -14,6 +14,10 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.26 から `min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` に `some_values_from`、`all_values_from`、3 種の個数制約を指定できます。条件は参照先ごとに検査します。各段階のプロパティは個体参照専用です。内側の条件や経路の変更はスキーマ差分で `:reasoning` になります。
+- 例として `min_cardinality(:cups, 2, is_a: some_values_from(:ingredients, is_a: :Coffee))` の根拠の `object` は `{ count: 2, is_a: [:some_values_from, :ingredients, :Coffee] }` です。`:qualified_value` の前提から参照と内側の証明をたどれます。
+- 相異性と上限から導いた内側の制約への非所属の根拠は `:denied_restriction`、別名への伝播は `:same_denial` です。条件を満たすことと両立しなければ、不動点で `InconsistencyError#conflicts` に根拠が残ります。匿名の条件や推論した型を保存する必要はなく、保存形式は変わりません。
 
 - 0.25 から `intersection_of(:A, :B, ...)`、`union_of`、`complement_of` を相互に入れ子にできます。`equivalent_to`、`sub_class_of`、オブジェクトプロパティの存在・全称・個数制約の `is_a:` で使えます。`all_values_from` の `not_a:` には引き続き概念名を指定します。
 - 同じ演算の積集合同士、和集合同士は平坦化し、順序や重複を無視してスキーマを比較します。積集合の成立の根拠は `:intersection_of` で、`object` に各条件を並べます。例えば `intersection_of(:A, union_of(:B, :C))` なら `[:A, [:union_of, [:B, :C]]]` です。積集合から導く名前付きの所属は `:intersection_member`、他の条件の成立から最後の項を除外する根拠は `:intersection_branch_excluded` です。
