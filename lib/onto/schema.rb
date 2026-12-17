@@ -27,6 +27,9 @@ module Onto
       mod.define_singleton_method(:some_values_from) do |prop, is_a:|
         Axioms::SomeValuesFrom.new(prop, is_a)
       end
+      mod.define_singleton_method(:min_cardinality) do |prop, minimum|
+        Axioms::MinCardinality.new(prop, minimum)
+      end
       mod.define_singleton_method(:property) do |prop, type: :object, multiple: nil|
         spec = Property.new(prop, type, multiple)
         old = schema.properties[prop]

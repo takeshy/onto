@@ -1,0 +1,95 @@
+# frozen_string_literal: true
+
+module Onto
+  module Axioms
+    class MinCardinality
+      def initialize(prop, minimum)
+        @prop = Onto.name!(prop)
+        unless minimum.is_a?(Integer) && minimum >= 0
+          raise ArgumentError, "最小個数は 0 以上の整数で指定してください"
+        end
+
+        @minimum = minimum
+        freeze
+      end
+
+      def validate!(schema)
+        schema.object_property!(@prop)
+      end
+
+      def satisfied?(ctx, id)
+        !witnesses(ctx, values(ctx, id)).nil?
+      end
+
+      def explain_failure(ctx, id)
+        candidates = values(ctx, id)
+        return [] if witnesses(ctx, candidates)
+
+        failure(ctx.records.fetch(id), candidates.size)
+      end
+
+      def contradictions(ctx, id)
+        record = ctx.records.fetch(id)
+        count = values(ctx, id).size
+        return [] unless record.closed?(@prop) && count < @minimum
+
+        failure(record, count)
+      end
+
+      def to_turtle_expr
+        %Q([ a owl:Restriction ; owl:onProperty :#{@prop} ; owl:minCardinality "#{@minimum}"^^xsd:nonNegativeInteger ])
+      end
+
+      def to_mermaid_lines(ctx, id, target)
+        candidates = values(ctx, id)
+        proof = witnesses(ctx, candidates)
+        lines = candidates.map do |value|
+          %Q(  i_#{id} -->|":#{@prop}"| i_#{value}["#{value}"])
+        end
+        if proof
+          proof.combination(2) do |left, right|
+            lines << %Q(  i_#{left} ---|"別個体"| i_#{right})
+          end
+        else
+          failure(ctx.records.fetch(id), candidates.size).each do |message|
+            lines << %Q(  i_#{id} -.->|"#{message}"| c_#{target})
+          end
+        end
+        lines
+      end
+
+      private
+
+      def values(ctx, id)
+        Array(ctx.records.fetch(id).props[@prop]).uniq
+      end
+
+      def failure(record, count)
+        if record.closed?(@prop) && count < @minimum
+          ["反例: 閉鎖された :#{@prop} は最大 #{count} 個で、必要な #{@minimum} 個に届きません。"]
+        else
+          [":#{@prop} に互いに異なる #{@minimum} 個の値があることは未確定です。"]
+        end
+      end
+
+      # 候補は選んだ値のすべてと相異性が確認できる値に絞る。
+      def witnesses(ctx, values)
+        pending = [[[], values]]
+        until pending.empty?
+          chosen, candidates = pending.pop
+          needed = @minimum - chosen.size
+          return chosen if needed.zero?
+          next if candidates.size < needed
+
+          first, *rest = candidates
+          return chosen + [first] if needed == 1
+
+          pending << [chosen, rest] if rest.size >= needed
+          compatible = rest.select { |value| ctx.different?(first, value) }
+          pending << [chosen + [first], compatible] if compatible.size >= needed - 1
+        end
+        nil
+      end
+    end
+  end
+end

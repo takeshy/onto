@@ -41,6 +41,9 @@ module Onto
                      "owl:allValuesFrom #{filler} ] ."
           end
         end
+        snapshot.different_pairs.sort.each do |left, right|
+          lines << ":#{left} owl:differentFrom :#{right} ."
+        end
         lines.join("\n")
       end
     end

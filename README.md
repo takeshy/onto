@@ -114,6 +114,21 @@ end
 
 たとえばオーツミルクとエスプレッソのラテには、材料を閉鎖すると `DairyFree` と `ContainsCoffee` の両方を付与できます。オーツミルクを牛乳に替えて再推論すると、新しいラテには `ContainsCoffee` が残ります。Turtle では存在制約を `owl:someValuesFrom` で表します。存在制約から匿名の個体を生成したり、候補に型を補ったりする処理はありません。
 
+### 最小個数制約
+
+`min_cardinality(:ingredients, 2)` は、材料のうち互いに別個体だと確認できるものが少なくとも二つあれば、未閉鎖でも成立します。対象はオブジェクトプロパティで、個数には 0 以上の整数を指定します。
+
+```ruby
+concept :Blend do
+  sub_class_of :Drink
+  equivalent_to min_cardinality(:ingredients, 2)
+end
+```
+
+`world.assert_different!(:espresso, :oat_milk)` で二つの ID が別個体だと明示でき、`world.retract_different!(:espresso, :oat_milk)` で撤回できます。相異性は対称で、双方が排他的な型に属すると判明した場合にも成立します。未登録の ID は個体への参照として扱い、型による相異性の推論にはその型が判明するまで使いません。
+
+閉鎖した候補の ID が必要数より少なければ反例です。候補が十分あっても相異性の証拠が不足していれば未確定です。三つ以上を数えるには、選んだすべての組について相異性が必要です。Turtle は制約を `owl:minCardinality`、明示した相異性を `owl:differentFrom` で表します。
+
 ### プロパティ
 
 | 宣言 | 値 | 閉鎖 |

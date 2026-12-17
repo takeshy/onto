@@ -3,13 +3,13 @@
 module Onto
   # 1 回の推論だけで使う。祖先を含む既知の型集合に、確定した型だけを追加する。
   class Reasoner < Context
-    def initialize(schema, records)
+    def initialize(schema, records, different_pairs = Set.new.freeze)
       types = records.transform_values do |rec|
         rec.asserted_types.each_with_object(Set.new) do |t, set|
           set.merge(schema.ancestors_of(t))
         end
       end
-      super(schema, records, types)
+      super(schema, records, types, different_pairs)
     end
 
     def run
@@ -28,7 +28,7 @@ module Onto
       end
 
       check_consistency!
-      Snapshot.new(@schema, @records, @types_map)
+      Snapshot.new(@schema, @records, @types_map, @different_pairs)
     end
 
     private
