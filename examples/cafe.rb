@@ -147,6 +147,8 @@ if $PROGRAM_NAME == __FILE__
   case ARGV
   in []
     CafeDemo.run
+  in ["--shacl"]
+    puts CafeDemo::MenuProfile.to_shacl
   in ["--turtle"] | ["--mermaid"] | ["--mermaid", "DairyFree" | "ContainsCoffee" | "Blend"]
     world = CafeDemo.new_world
     CafeDemo.close_ingredients(world)
@@ -157,6 +159,6 @@ if $PROGRAM_NAME == __FILE__
       puts snapshot.to_mermaid(:oat_latte, ARGV.fetch(1, "DairyFree").to_sym)
     end
   else
-    abort "使い方: ruby #{$PROGRAM_NAME} [--turtle | --mermaid [DairyFree | ContainsCoffee | Blend]]"
+    abort "使い方: ruby #{$PROGRAM_NAME} [--turtle | --shacl | --mermaid [DairyFree | ContainsCoffee | Blend]]"
   end
 end

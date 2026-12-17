@@ -22,6 +22,7 @@ require_relative "onto/query"
 require_relative "onto/snapshot"
 require_relative "onto/validation"
 require_relative "onto/exporters/turtle"
+require_relative "onto/exporters/shacl"
 require_relative "onto/exporters/mermaid"
 
 module Onto
