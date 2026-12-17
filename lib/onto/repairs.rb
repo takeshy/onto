@@ -87,25 +87,31 @@ module Onto
       end
     end
 
-    Candidate = Data.define(:edits, :snapshot) do
+    Candidate = Data.define(:edits, :snapshot, :sources, :violations, :affected_ids, :lost_types, :lost_methods, :rank) do
       def explain = edits.map(&:explain).join("\n")
       def to_world = snapshot.to_world
     end
 
     attr_reader :conflicts, :candidates, :trials
 
-    def initialize(world, records, differences, max_changes: 1, limit: 10, max_trials: 100)
+    def initialize(world, records, differences, max_changes: 1, limit: 10, max_trials: 100, **options)
       unless [max_changes, limit, max_trials].all? { |n| n.is_a?(Integer) && n.positive? }
         raise ArgumentError, "max_changes、limit、max_trials は正の整数で指定してください"
       end
 
+      policy = Policy.new(world, records, **options)
       @trials = 0
       @truncated = false
       @candidates = []
       @conflicts = conflicts_in(world)
       unless @conflicts.empty?
         edits = withdrawals(records, differences, world.asserted_identity_pairs)
-        search(world, edits, max_changes, limit, max_trials)
+        search(world, policy.eligible(edits), max_changes, limit, max_trials, policy)
+        if policy.ranked?
+          ordered = @candidates.each_with_index.sort_by { |candidate, i| [candidate.rank, i] }
+          @truncated = true if ordered.size > limit
+          @candidates = ordered.first(limit).map(&:first)
+        end
       end
       @candidates.freeze
       freeze
@@ -129,10 +135,10 @@ module Onto
       edits.partition { |edit| likely.include?(edit) }.flatten(1)
     end
 
-    def search(world, edits, depth, limit, max_trials)
+    def search(world, edits, depth, limit, max_trials, policy)
       1.upto([depth, edits.size].min) do |size|
         edits.combination(size) do |changes|
-          if @trials >= max_trials || @candidates.size >= limit
+          if @trials >= max_trials || (!policy.ranked? && @candidates.size >= limit)
             @truncated = true
             return
           end
@@ -146,7 +152,7 @@ module Onto
           rescue InconsistencyError, ProjectionError
             next
           end
-          @candidates << Candidate.new(changes.freeze, snapshot)
+          @candidates << policy.candidate(changes, snapshot)
         end
       end
     end

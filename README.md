@@ -74,7 +74,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.40.0.gem
+gem install ./pkg/onto-0.45.0.gem
 ```
 
 ## 商品・顧客・注文の定義を再利用する
@@ -553,7 +553,38 @@ trial.diff[:latte].removed_methods                     # => [:allergy_badge]
 
 0.35 から出典 ID は一つの Symbol または配列で渡せます。`record.assert_type!(:PlantBased, source: :supplier)`、`assert_not_type!`、`assert_not!`、`close_property!` に同じ事実の出典を追加できます。`set!` は値の一覧とその出典をまとめて置換します。通常の代入はそのプロパティ値の出典を外し、値が変わると閉鎖の出典も外します。出典 ID の重複登録と未登録 ID の指定はエラーです。
 
-`Evidence#sources` は採用した証明に現れる出典 ID を重複なく返します。別の証明経路の出典を網羅する機能はありません。出典の登録情報の変化は `diff.changed_sources`、各事実の出典の変化は `diff[id].changed_fact_sources` で確認できます。同一性・相異性の宣言とスキーマの公理への出典付与は対象外です。出典は JSON で保存し、Turtle には含めません。
+`Evidence#sources` は採用した証明に現れる出典 ID を重複なく返します。出典の登録情報の変化は `diff.changed_sources`、各事実の出典の変化は `diff[id].changed_fact_sources` で確認できます。同一性・相異性の宣言とスキーマの公理への出典付与は対象外です。出典は JSON で保存し、Turtle には含めません。
+
+### 同じ結論を別の根拠で支えられるか
+
+[出典の監査と編集の例](examples/audit.rb) は `ruby -Ilib examples/audit.rb` で実行できます。
+
+```ruby
+require_relative "examples/provenance"
+
+w = ProvenanceDemo.new_world
+w.source(:farm, name: "Farm")
+w[:milk].assert_type!(:PlantBased, source: :farm)
+s = w.reason
+s.proofs(:latte, :DairyFree).map(&:sources).sort
+# => [[:farm, :menu], [:menu, :supplier]]
+s.essential_sources(:latte, :DairyFree) # => [:menu]
+impact = s.without_source(:farm)
+impact.diff[:latte].changed_evidence       # => [:DairyFree]
+impact.diff[:latte].changed_method_sources # => {allergy_badge: [[:farm, :menu], [:menu, :supplier]]}
+impact.snapshot[:latte].allergy_badge
+```
+
+0.41 から、所属・非所属の判定が同じまま採用された証明が変わった型も `diff[id].changed_evidence` と `diff.changed_ids` に含みます。出典 ID の変化は型ごとの `changed_type_sources`、引き続き使えるメソッドごとの `changed_method_sources` で確認できます。判定自体の変化は従来どおり `changed_classifications` で確認します。
+
+0.42 の `proofs(id, type, limit: 8, max_trials: 64)` は所属・非所属の証明を返す Enumerable です。未確定なら空です。最初の証明から明示した前提を順に外し、同じ結論が得られる経路を幅優先で探します。`trials` は再推論の回数です。`truncated?` は証明数や試行数で探索を打ち切ったことを表します。`complete?` が真でも、同一の前提集合からの別の導出や OWL 全体の証明を網羅する保証はありません。一つの事実に付いた複数の出典は一つの証明にまとまります。
+
+0.43 の出典撤回では次の操作を使えます。
+
+- `s.facts_from(:farm)` は出典付きの明示事実を `kind`、`id`、`field`、`value` で返します。`s.depends_on(:farm)` は撤回前後で差のある個体 ID を、根拠だけの変化も含めて返します。
+- `s.without_source(:farm)` は元の状態を保つ Preview です。`w.retract_source!(:farm)` は出典の登録と引用を削除します。他の出典が残る事実は維持し、最後の出典が外れた事実は撤回します。出典なしで登録後に引用を付けた事実にも同じ規則が適用されます。
+- 閉じた一覧から値を撤回すると、その一覧の閉鎖も解除します。最後の材料が消えても空の一覧が完全とは限らないためです。証明探索でも同じ扱いです。
+- `s.essential_sources(id, type)` は登録出典を一つずつ独立に撤回し、判定が変わるものを返します。未確定なら空です。複数出典を同時に失う影響は含みません。各試行で全件を再推論し、概念の `extended` フックも動きます。
 
 ### 所属できない概念を調べる
 
@@ -658,6 +689,45 @@ corrected = candidate.to_world
 
 `conflicts` は元の不整合、`trials` は検討した組の数です。すでに成功した案を含む組では推論を省きます。`max_changes` は一案の撤回数、`limit` は候補数、`max_trials` は検討数の上限で、既定値は例のとおりです。候補数・検討数で打ち切ると `truncated?` が真になります。空の候補一覧だけでは、修正不能とは判定できません。
 
+### 検証して編集を確定する
+
+```ruby
+require_relative "examples/shop"
+
+w = ShopDemo.world
+w[:order].pickup = "12:00"
+result = w.transaction(validate: ShopDemo::Checkout, strict_methods: true) do |draft|
+  draft[:order].pickup = nil
+end
+result.committed?                 # => false
+result.violations.map(&:property) # => [:pickup]
+w[:order].pickup                  # => "12:00"
+```
+
+0.44 の `transaction` ではブロック引数のコピーだけを編集します。推論、投影、任意のメソッド競合検査とプロファイル検証に成功すると、明示した事実を元の World に反映し、`result.snapshot` に推論結果が入ります。成功後は Record を `w[id]` で取り直します。`validate:` には同じスキーマのプロファイルを一つまたは配列で渡します。
+
+失敗時の `snapshot` は nil です。業務上の違反は `violations`、推論や投影のエラーは `error`、矛盾と競合の詳細は `conflicts` と `method_conflicts` で取得できます。編集ブロックの例外は呼び出し元へ伝えます。元の World への直接代入、外部への書き込み、並行編集の排他制御は対象外です。
+
+### 出典の信頼度と業務への影響で修正候補を並べる
+
+```ruby
+w.source(:registry, name: "Registry")
+w.source(:staff, name: "Staff")
+w[:aya].assert_type!(:Member, source: :registry)
+before = w.reason
+w.assert_not_type!(:aya, :Member, source: :staff)
+report = w.repairs(protect_sources: [:registry], prefer_retracting: [:staff],
+                   baseline: before, validate: ShopDemo::Checkout)
+report.candidates.first.sources      # => [:staff]
+report.candidates.first.lost_methods # => {}
+```
+
+0.45 の `protect_sources:` は指定した出典の事実を撤回対象から除きます。共同出典と、値の変更に伴って失われる閉鎖の出典も保護します。`source_weights: { registry: 10, staff: 1 }` のように非負整数の重みを指定でき、未指定は 0 です。
+
+順位付けを指定した場合、試行範囲内の成功案を、業務違反数、撤回数、出典ごとの重みの合計、`prefer_retracting:` に該当する出典数（多い順）、失うメソッド数、失う型数、影響する個体数の順に比較し、最後に `limit` を適用します。同点なら探索順です。`candidate.rank` はこの比較に使う配列です。業務違反のある案も `violations` 付きで残ります。試行上限までに見つかった案の順位です。
+
+`baseline:` には同じスキーマの正常時の Snapshot を渡します。`affected_ids`、`lost_types`、`lost_methods` はその時点からの差です。省略時の `affected_ids` は直接編集する ID のみで、失う型とメソッドは nil です。
+
 ### 変更案を分岐させる
 
 `world.what_if` は現在の World を一度推論して基準を作ります。同じ基準から複数案を試すなら `snapshot.what_if` でその推論を省けます。ブロックには明示した型と値、閉鎖、相異性、同一性、否定表明を引き継いだ編集用の World を渡します。推論した型・値・同一性は再計算します。
@@ -726,7 +796,7 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.40 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。0.45 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
 | 形式 | 保存する条件 | 読み込み |
 | --- | --- | --- |

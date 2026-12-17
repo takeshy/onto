@@ -1,0 +1,33 @@
+# frozen_string_literal: true
+
+require_relative "provenance"
+require_relative "shop"
+
+if $PROGRAM_NAME == __FILE__
+  cafe = ProvenanceDemo.new_world
+  cafe.source(:farm, name: "Farm")
+  cafe[:milk].assert_type!(:PlantBased, source: :farm)
+  s = cafe.reason
+  puts "proofs = #{s.proofs(:latte, :DairyFree).map(&:sources).inspect}"
+  puts "essential = #{s.essential_sources(:latte, :DairyFree).inspect}"
+  impact = s.without_source(:farm)
+  puts "badge sources = #{impact.diff[:latte].changed_method_sources[:allergy_badge].inspect}"
+  puts "badge retained = #{impact.snapshot[:latte].respond_to?(:allergy_badge)}"
+
+  shop = ShopDemo.world
+  result = shop.transaction(validate: ShopDemo::Checkout, strict_methods: true) do |w|
+    w.source(:registry, name: "Registry")
+    w.source(:staff, name: "Staff")
+    w[:aya].assert_type!(:Member, source: :registry)
+    w[:order].pickup = "12:00"
+  end
+  abort "Checkout failed" unless result.committed?
+  failed = shop.transaction(validate: ShopDemo::Checkout) { |w| w[:order].pickup = nil }
+  puts "rejected = #{failed.violations.map(&:property).inspect}"
+  shop.assert_not_type!(:aya, :Member, source: :staff)
+  report = shop.repairs(baseline: result.snapshot, validate: ShopDemo::Checkout,
+                        protect_sources: [:registry], prefer_retracting: [:staff])
+  choice = report.candidates.first
+  puts choice.explain
+  puts "restored points = #{choice.snapshot[:order].points}"
+end

@@ -1,0 +1,75 @@
+# frozen_string_literal: true
+
+module Onto
+  class Repairs
+    # 信頼度と業務上の損失は候補の優先順位にだけ使い、推論の前提にはしない。
+    class Policy
+      def initialize(world, records, protect_sources: [], prefer_retracting: [], source_weights: {},
+                     baseline: nil, validate: nil)
+        unless baseline.nil? || (baseline.is_a?(Snapshot) && baseline.schema.equal?(world.schema))
+          raise ArgumentError, "baseline には同じスキーマの Snapshot が必要です"
+        end
+        unless protect_sources.is_a?(Array) && prefer_retracting.is_a?(Array) &&
+               source_weights.is_a?(Hash) && source_weights.values.all? { |w| w.is_a?(Integer) && w >= 0 }
+          raise ArgumentError, "出典は配列、重みは非負の整数を値に持つ Hash で指定してください"
+        end
+        sources = world.sources
+        (protect_sources | prefer_retracting | source_weights.keys).each do |source|
+          raise ArgumentError, "未登録の出典 #{source.inspect}" unless sources.key?(source)
+        end
+
+        @protected, @preferred, @weights = protect_sources, prefer_retracting, source_weights
+        @records, @baseline = records, baseline
+        @profiles = Validation.profiles(world.schema, validate)
+      end
+
+      def ranked?
+        @baseline || !@profiles.empty? || !@preferred.empty? || !@weights.empty?
+      end
+
+      def eligible(edits)
+        edits.reject { |edit| sources_for(edit).intersect?(@protected) }
+      end
+
+      def candidate(edits, snapshot)
+        sources = edits.flat_map { |edit| sources_for(edit) }.uniq.sort.freeze
+        violations = Validation.violations(@profiles, snapshot)
+        diff = @baseline&.diff(snapshot)
+        ids = diff ? diff.changed_ids : edited_ids(edits)
+        types = losses(diff, :removed_types) if diff
+        methods = losses(diff, :removed_methods) if diff
+        weight = sources.sum { |id| @weights.fetch(id, 0) }
+        rank = [violations.size, edits.size, weight, -(sources & @preferred).size,
+                count(methods), count(types), ids.size].freeze
+        Candidate.new(edits.freeze, snapshot, sources, violations, ids, types, methods, rank)
+      end
+
+      private
+
+      def sources_for(edit)
+        facts = @records[edit.id]&.fact_sources
+        return [] unless facts
+
+        ids = facts.fetch([edit.kind, edit.field, edit.value], [])
+        # 値の編集は列挙の完全性に付いた出典も外す。
+        edit.kind == :value ? ids | facts.fetch([:closed, edit.field, nil], []) : ids
+      end
+
+      def edited_ids(edits)
+        edits.flat_map { |e| %i[same different].include?(e.kind) ? [e.id, e.field] : [e.id] }.uniq.freeze
+      end
+
+      def losses(diff, field)
+        diff.changed_ids.each_with_object({}) do |id, lost|
+          values = diff[id].public_send(field)
+          lost[id] = values unless values.empty?
+        end.freeze
+      end
+
+      def count(losses)
+        losses ? losses.values.sum(&:size) : 0
+      end
+    end
+    private_constant :Policy
+  end
+end
