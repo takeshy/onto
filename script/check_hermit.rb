@@ -12,6 +12,7 @@ require_relative "../examples/prices"
 require_relative "../examples/service"
 require_relative "../examples/tasting"
 require_relative "../examples/flights"
+require_relative "../examples/roasts"
 
 module HermitComparison
   module_function
@@ -161,6 +162,24 @@ module HermitComparison
     world
   end
 
+  def generate_roasts(random)
+    world = RoastsDemo::Cafe.new_world
+    items, beans = %i[latte mocha], %i[a b c]
+    type = %i[Order Order LocalOrder AllLocalOrder].sample(random: random)
+    order = world.individual(:order, type: type)
+    order.items = items.sample(random.rand(3), random: random)
+    order.close_property!(:items) if random.rand(2).zero?
+    items.shuffle(random: random).each do |id|
+      product = world.individual(id)
+      product.beans = beans.sample(random.rand(3), random: random)
+      product.close_property!(:beans) if random.rand(2).zero?
+    end
+    beans.each do |id|
+      world.individual(id, type: [[], :LocalBean, :ImportedBean].sample(random: random))
+    end
+    world
+  end
+
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
     return ServiceDemo::Cafe.concepts.keys if name.start_with?("service-")
@@ -304,6 +323,24 @@ module HermitComparison
       cases["flight-sweets"].individual(id)
       outside.individual(id)
     end
+    cases["roasts-open"] = RoastsDemo.new_world
+    cases["roasts-closed"] = RoastsDemo.new_world
+    cases["roasts-closed"][:order].close_property!(:items)
+    forced = cases["roasts-forced"] = RoastsDemo::Cafe.new_world
+    forced.individual(:order, type: :LocalOrder) do |order|
+      order.items = [:latte]
+      order.close_property!(:items)
+    end
+    forced.individual(:latte) do |item|
+      item.beans = [:bean]
+      item.close_property!(:beans)
+    end
+    forced.individual(:bean)
+    cases["roasts-conflict"] = forced.dup
+    cases["roasts-conflict"][:bean].assert_type!(:ImportedBean)
+    unnamed = cases["roasts-unnamed"] = RoastsDemo::Cafe.new_world
+    unnamed.individual(:order, type: :AllLocalOrder).items = [:latte]
+    unnamed.individual(:latte)
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -322,6 +359,8 @@ module HermitComparison
     count.times { |i| cases["tasting-#{i}"] = generate_tasting(tasting) }
     flights = Random.new(seed)
     count.times { |i| cases["flight-#{i}"] = generate_flight(flights) }
+    roasts = Random.new(seed)
+    count.times { |i| cases["roasts-#{i}"] = generate_roasts(roasts) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each do |name, world|
@@ -348,7 +387,7 @@ module HermitComparison
         "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
       end
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
-           "prices=#{count} service=#{count} tasting=#{count} flights=#{count} total=#{cases.size} " \
+           "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} total=#{cases.size} " \
            "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")

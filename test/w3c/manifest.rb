@@ -57,6 +57,8 @@ module W3C
     WebOnt-cardinality-002
     WebOnt-cardinality-003
     WebOnt-cardinality-004
+    WebOnt-description-logic-024
+    WebOnt-description-logic-025
     WebOnt-differentFrom-001
     WebOnt-disjointWith-001
     WebOnt-maxCardinality-001

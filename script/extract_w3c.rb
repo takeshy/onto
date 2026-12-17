@@ -35,6 +35,8 @@ module W3C
                      triples(test.elements["test:rdfXmlConclusionOntology"].text)
                    elsif types.include?("#{TEST}NegativeEntailmentTest") && types.include?("#{TEST}ConsistencyTest")
                      non_entailment(test.elements["test:rdfXmlNonConclusionOntology"].text)
+                   elsif types.include?("#{TEST}ConsistencyTest")
+                     "ConsistencyTest"
                    else
                      raise "Unsupported test type: #{id}"
                    end
@@ -169,10 +171,50 @@ module W3C
       end
     end
 
+    # WebOnt-description-logic-024/025 の積集合を複数の同値定義に展開する。
+    def extract_existentials(graph, rows)
+      graph.query({ predicate: RDF::OWL.equivalentClass }).to_a.each do |link|
+        list = graph.first_object([link.object, RDF::OWL.intersectionOf, nil])
+        raise "Expected an intersection" unless list
+
+        owner = name(link.subject)
+        RDF::List.new(subject: list, graph: graph).each do |node|
+          negative = graph.first_object([node, RDF::OWL.complementOf, nil])
+          if negative
+            rows << [owner, "owl:complementOf", name(negative)]
+            graph.delete([node, RDF::OWL.complementOf, negative])
+            next
+          end
+
+          path = []
+          while node.node?
+            prop = graph.first_object([node, RDF::OWL.onProperty, nil])
+            target = graph.first_object([node, RDF::OWL.someValuesFrom, nil])
+            raise "Unsupported intersection member" unless prop && target
+
+            path << name(prop)
+            graph.delete([node, RDF.type, RDF::OWL.Restriction], [node, RDF::OWL.onProperty, prop],
+                         [node, RDF::OWL.someValuesFrom, target])
+            node = target
+          end
+          raise "Missing existential restriction" if path.empty?
+
+          rows << [owner, "somePath", path, name(node)]
+        end
+        graph.delete(link, [link.object, RDF::OWL.intersectionOf, list])
+        witnesses = graph.query({ predicate: RDF.type, object: link.subject }).select { |st| st.subject.node? }
+        raise "Expected one anonymous individual" unless witnesses.one?
+
+        rows << ["witness", "rdf:type", owner]
+        graph.delete(witnesses.first)
+      end
+    end
+
     def triples(xml)
       graph = logical_graph(xml)
       rows = []
       extract_counts(graph, rows)
+      extract_existentials(graph, rows)
       # 匿名の全称制約を部分クラスの必要条件として保持する。
       graph.query({ predicate: RDF::RDFS.subClassOf }).to_a.each do |statement|
         node = statement.object

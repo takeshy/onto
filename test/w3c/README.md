@@ -1,6 +1,6 @@
 # W3C OWL 2 の回帰テスト
 
-[OWL 2 Conformance 第3節](https://www.w3.org/TR/owl2-test/#Test_Cases) に基づき、[W3C のアーカイブ](https://www.w3.org/2009/11/owl-test/approved/semantics-direct.rdf) のうち `Approved` かつ `DIRECT` のテストから、前提と結論を Onto で検査できるものを選んでいます。対象は [manifest.rb](manifest.rb) に明記した 55 件です。未選択のケースについては合否を判定しません。
+[OWL 2 Conformance 第3節](https://www.w3.org/TR/owl2-test/#Test_Cases) に基づき、[W3C のアーカイブ](https://www.w3.org/2009/11/owl-test/approved/semantics-direct.rdf) のうち `Approved` かつ `DIRECT` のテストから、前提と結論を Onto で検査できるものを選んでいます。対象は [manifest.rb](manifest.rb) に明記した 57 件です。未選択のケースについては合否を判定しません。
 
 | 検査する内容 | 件数 | Onto での扱い |
 | --- | ---: | --- |
@@ -11,6 +11,7 @@
 | プロパティ連鎖 | 5 | 経路から得られる辺と推移性の含意・非含意を検査 |
 | domain・range・継承 | 6 | 型と祖先を検査。上位クラスへの domain・range の含意は、新しい主語と目的語を持つ任意の辺で検査 |
 | 値制約・存在制約 | 3 | 名前を持つ制約を `equivalent_to` で表し、主語の型と `has_value` から導出した参照を検査 |
+| 入れ子の存在制約 | 2 | 逆関係、補集合、存在制約を組み合わせた前提の整合性を検査 |
 | 全称制約 | 3 | 参照先の型の含意 2 件と、参照先の存在を含意しない 1 件を検査 |
 | 整数の範囲制約 | 2 | 必要な値の範囲と全称制約の衝突を検査 |
 | 相異性 | 2 | `different?` で対称性と排他的な型に基づく相異性を検査 |
@@ -21,6 +22,12 @@
 [抽出処理](../../script/extract_w3c.rb) は整数の 2 件を除いて RDF/XML の前提と結論を読み、IRI をケース内で一意なローカル名に短縮します。元の識別子と作成者は [cases.json](cases.json) に収録しています。クラス名には Ruby の定数名にするため接頭辞を付けます。テスト用の変換処理は gem に含まれません。
 
 [実行時](../w3c_test.rb) は前提だけで World を作ります。含意テストでは推論に成功し、結論の全項目が成立する必要があります。不整合テストでは `world.reason` からの `Onto::InconsistencyError` だけを成功とします。テスト用の抽出処理では `owl:AllDifferent` の `owl:members` と `owl:distinctMembers` を各ペアの相異性に展開します。製品の Turtle 読み込みが対象とするのは個体間の `owl:sameAs` と `owl:differentFrom` です。プロパティ名の置換やプロファイル判定は扱いません。
+
+### 入れ子の存在制約
+
+`WebOnt-description-logic-024` と `025` は整合性テストです。匿名個体にテスト内だけの ID `:witness` を付け、`Satisfiable` の定義を `a` の補集合、`invF` で `a` に至る存在制約、`invR` から `invF` を経て `a` に至る存在制約の積として表します。024 の全個体に対する `f` の上限 1 は、025 と同じ機能性として扱います。
+
+前提から推論が完了し、`a` への非所属が分かり、具体的な `invR` の参照が作られないことを確認します。これとは別に、同じスキーマで具体的な経路を与えて `Satisfiable` を導出する回帰テストも実行します。
 
 ### 和集合と補集合
 

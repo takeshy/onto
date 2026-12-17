@@ -15,6 +15,17 @@ class W3CTest < Minitest::Test
       world = W3C::WorldBuilder.new.build(data.fetch("premise"))
       expected = data.fetch("expected")
       case expected
+      in "ConsistencyTest"
+        snapshot = world.reason
+        assert snapshot.disjoint_from?(:witness, :Class_a)
+        assert_empty Array(snapshot.property_value(:witness, :invR))
+        # 同じスキーマで具体的な経路からも分類できることを別途確認する。
+        rows = data.fetch("premise").reject { |row| row.first == "witness" }
+        rows.concat([["sample", "notType", "a"], ["x", "rdf:type", "a"], ["y", "rdf:type", "a"],
+                     ["x", "f", "y"], ["y", "f", "sample"]])
+        probe = W3C::WorldBuilder.new.build(rows).reason
+        assert probe.instance_of?(:sample, :Class_Satisfiable)
+        assert_includes probe.explain(:sample, :Class_Satisfiable), ":invR"
       in "InconsistencyTest"
         assert_raises(Onto::InconsistencyError, id) { world.reason }
       in Hash

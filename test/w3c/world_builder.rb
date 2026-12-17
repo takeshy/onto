@@ -36,6 +36,18 @@ module W3C
     end
 
     def register(subject, predicate, object, filler = nil, kind = nil, qualifier = nil)
+      if predicate == "somePath"
+        path = object.map(&:to_sym)
+        path.each { |prop| @properties[prop] }
+        @classes[declare(subject)] << [predicate, path, declare(filler)]
+        return
+      end
+
+      if subject == "owl:Thing" && predicate == "owl:maxCardinality" && filler == 1 && kind == "required"
+        @properties[object.to_sym][:functional] = true
+        return
+      end
+
       if predicate == "owl:unionOf"
         @classes[declare(subject)] << [predicate, object.map { |member| declare(member) }]
         return
@@ -97,7 +109,7 @@ module W3C
         owner = kind == "member" ? declare("Restriction_#{s}") : declare(s)
         @types[s] << owner if kind == "member"
         @classes[owner] << [predicate, o, filler, kind, qualifier && declare(qualifier)]
-      when "p", "q", "p1", "p2", "hasMother", "hasSister", "prop", "fatherOf"
+      when "p", "q", "p1", "p2", "hasMother", "hasSister", "prop", "fatherOf", "f"
         @types[s]
         @types[o]
         @properties[predicate.to_sym]
@@ -120,6 +132,8 @@ module W3C
             on_property = rules.assoc("owl:onProperty")&.last
             rules.each do |predicate, other, filler, kind, qualifier|
               case predicate
+              when "somePath"
+                equivalent_to other.reverse_each.reduce(filler) { |target, prop| some_values_from(prop, is_a: target) }
               when "owl:unionOf" then equivalent_to union_of(*other)
               when "owl:complementOf" then equivalent_to complement_of(other)
               when "rdfs:subClassOf" then sub_class_of other
