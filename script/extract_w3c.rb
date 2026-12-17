@@ -235,11 +235,11 @@ module W3C
         next if [RDF.first, RDF.rest].include?(p)
         next if p == RDF::OWL.complementOf && s.node? # rdf:type の目的語として処理する。
 
-        if [RDF::OWL.unionOf, RDF::OWL.disjointUnionOf].include?(p)
+        if [RDF::OWL.unionOf, RDF::OWL.disjointUnionOf, RDF::OWL.intersectionOf].include?(p)
           members = RDF::List.new(subject: o, graph: graph).map { |item| name(item) }
-          raise "Invalid union" if members.uniq.size < 2
+          raise "Invalid class expression" if members.uniq.size < 2
 
-          rows << [name(s), "owl:unionOf", members]
+          rows << [name(s), p == RDF::OWL.intersectionOf ? "owl:intersectionOf" : "owl:unionOf", members]
           if p == RDF::OWL.disjointUnionOf
             members.combination(2) { |a, b| rows << [a, "owl:disjointWith", b] }
           end

@@ -18,6 +18,9 @@ module W3C
     New-Feature-ObjectQCR-001
     New-Feature-ObjectQCR-002
     rdfbased-sem-bool-complement-inst
+    rdfbased-sem-bool-intersection-inst-comp
+    rdfbased-sem-bool-intersection-inst-expr
+    rdfbased-sem-bool-intersection-term
     rdfbased-sem-bool-union-inst-comp
     rdfbased-sem-bool-union-term
     rdfbased-sem-chain-def

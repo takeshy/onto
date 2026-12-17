@@ -1,11 +1,12 @@
 # W3C OWL 2 の回帰テスト
 
-[OWL 2 Conformance 第3節](https://www.w3.org/TR/owl2-test/#Test_Cases) に基づき、[W3C のアーカイブ](https://www.w3.org/2009/11/owl-test/approved/semantics-direct.rdf) のうち `Approved` かつ `DIRECT` のテストから、前提と結論を Onto で検査できるものを選んでいます。対象は [manifest.rb](manifest.rb) に明記した 57 件です。未選択のケースについては合否を判定しません。
+[OWL 2 Conformance 第3節](https://www.w3.org/TR/owl2-test/#Test_Cases) に基づき、[W3C のアーカイブ](https://www.w3.org/2009/11/owl-test/approved/semantics-direct.rdf) のうち `Approved` かつ `DIRECT` のテストから、前提と結論を Onto で検査できるものを選んでいます。対象は [manifest.rb](manifest.rb) に明記した 60 件です。未選択のケースについては合否を判定しません。
 
 | 検査する内容 | 件数 | Onto での扱い |
 | --- | ---: | --- |
 | 排他的なクラスへの所属・非所属 | 5 | 多項の排他性を全ペアの排他性に展開し、補集合への所属は `disjoint_from?` で証明 |
 | 和集合と補集合 | 4 | 枝からの所属と部分クラスの含意、排他的和集合からの候補の絞り込み、補集合との衝突を検査 |
+| 積集合 | 3 | 全条件からの所属、所属から各条件への逆向き推論、各条件への部分クラスの含意を検査 |
 | 対称・推移・逆関係 | 3 | `symmetric: true`、`transitive: true`、`inverse_of` で導かれる辺を検査 |
 | プロパティ階層 | 4 | 上位への直接・間接の包含と、下位の辺に対する domain・range の適用を検査 |
 | プロパティ連鎖 | 5 | 経路から得られる辺と推移性の含意・非含意を検査 |
@@ -29,7 +30,9 @@
 
 前提から推論が完了し、`a` への非所属が分かり、具体的な `invR` の参照が作られないことを確認します。これとは別に、同じスキーマで具体的な経路を与えて `Satisfiable` を導出する回帰テストも実行します。
 
-### 和集合と補集合
+### 積集合・和集合・補集合
+
+`rdfbased-sem-bool-intersection-inst-comp` は両方の型から積集合への所属を、`rdfbased-sem-bool-intersection-inst-expr` は積集合から両方の型への所属を検査します。`rdfbased-sem-bool-intersection-term` では積集合に属する新しい個体を使い、各項への部分クラスの含意を検査します。
 
 `rdfbased-sem-bool-union-inst-comp` は枝から和集合への所属を検査します。`rdfbased-sem-bool-union-term` で結論に現れる部分クラス関係は、各枝に属する新しい個体を作って上位の型が付くか調べます。`rdfbased-sem-bool-complement-inst` ではある型とその補集合への同時所属が不整合になることを確認します。
 

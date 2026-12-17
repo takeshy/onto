@@ -16,6 +16,7 @@ require_relative "../examples/roasts"
 require_relative "../examples/pantry"
 require_relative "../examples/bundles"
 require_relative "../examples/review"
+require_relative "../examples/picks"
 
 module HermitComparison
   module_function
@@ -236,6 +237,48 @@ module HermitComparison
     world
   end
 
+  def generate_picks(random)
+    world = PicksDemo::Cafe.new_world
+    order = world.individual(:order, type: :Order)
+    order.items = %i[x y].sample(random.rand(3), random: random)
+    order.close_property!(:items) if random.rand(2).zero?
+    %i[x y].shuffle(random: random).each do |id|
+      types = [[nil, :Coffee, :Tea, :Other].sample(random: random), [nil, :Plain, :Sweet].sample(random: random)].compact
+      types << :Pick if random.rand(4).zero?
+      world.individual(id, type: types)
+    end
+    world
+  end
+
+  def composition_cases
+    schema = Onto.define(prefix: "https://example.org/composition#") do
+      concept(:Box) { property :items }
+      concept :A
+      concept :B
+      concept(:C) { disjoint_with :A }
+      concept(:Impossible) { equivalent_to intersection_of(:A, :C) }
+      concept(:Both) { equivalent_to intersection_of(:A, :B) }
+      concept(:Outside) { equivalent_to complement_of(intersection_of(:A, :B)) }
+      concept(:Choice) { sub_class_of union_of(:C, intersection_of(:A, :B)) }
+      concept(:Pair) { sub_class_of exact_cardinality(:items, 2, is_a: intersection_of(:A, :B)) }
+      concept(:None) { sub_class_of max_cardinality(:items, 0, is_a: intersection_of(:A, :B)) }
+      concept(:Only) { sub_class_of all_values_from(:items, is_a: intersection_of(:A, :B)) }
+    end
+    %i[Pair None Only Choice Outside].to_h do |type|
+      world = schema.new_world
+      x = world.individual(:x, type: :A)
+      if %i[Choice Outside].include?(type)
+        x.assert_type!(type)
+      else
+        box = world.individual(:box, type: type)
+        box.items = [:x, :y]
+        box.close_property!(:items) if type == :Pair
+        world.individual(:y)
+      end
+      ["composition-#{type}", world]
+    end
+  end
+
   def selection
     schema = Onto.define(prefix: "https://example.org/selection#") do
       concept(:OtherBox) { equivalent_to all_values_from(:items, is_a: union_of(:A, :B, :C)) }
@@ -256,6 +299,8 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return %i[A B C Impossible Both Outside Choice Pair None Only] if name.start_with?("composition-")
+    return PicksDemo::Cafe.concepts.keys if name.start_with?("picks-")
     return ReviewDemo::Cafe.concepts.keys if name.start_with?("review-")
     return CafeDemo::CafeOntology.concepts.keys if name.start_with?("random-") || name == "regression"
     return ServiceDemo::Cafe.concepts.keys if name.start_with?("service-")
@@ -495,6 +540,17 @@ module HermitComparison
     closed = cases["review-closed"] = ReviewDemo.new_world
     closed[:latte].close_property!(:ingredients)
     closed[:order].close_property!(:items)
+    cases["picks-split"] = PicksDemo.new_world
+    cases["picks-plain"] = PicksDemo.new_world
+    cases["picks-plain"][:iced].assert_type!(:Plain)
+    sweet = cases["picks-sweet"] = PicksDemo.new_world
+    sweet[:iced].assert_type!(:Sweet)
+    sweet[:order].close_property!(:items)
+    cases["picks-conflict"] = sweet.dup
+    cases["picks-conflict"][:iced].assert_type!(:Pick)
+    cases["picks-anonymous"] = PicksDemo::Cafe.new_world
+    cases["picks-anonymous"].individual(:item, type: :Pick)
+    cases.merge!(composition_cases)
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -521,6 +577,8 @@ module HermitComparison
     count.times { |i| cases["bundles-#{i}"] = generate_bundles(bundles) }
     review = Random.new(seed)
     count.times { |i| cases["review-#{i}"] = generate_review(review) }
+    picks = Random.new(seed)
+    count.times { |i| cases["picks-#{i}"] = generate_picks(picks) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each do |name, world|
@@ -547,7 +605,8 @@ module HermitComparison
         "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
       end
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
-           "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} bundles=#{count} review=#{count} total=#{cases.size} " \
+           "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} " \
+           "bundles=#{count} review=#{count} picks=#{count} total=#{cases.size} " \
            "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")

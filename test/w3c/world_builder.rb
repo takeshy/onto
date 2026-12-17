@@ -48,7 +48,7 @@ module W3C
         return
       end
 
-      if predicate == "owl:unionOf"
+      if %w[owl:unionOf owl:intersectionOf].include?(predicate)
         @classes[declare(subject)] << [predicate, object.map { |member| declare(member) }]
         return
       end
@@ -135,6 +135,7 @@ module W3C
               when "somePath"
                 equivalent_to other.reverse_each.reduce(filler) { |target, prop| some_values_from(prop, is_a: target) }
               when "owl:unionOf" then equivalent_to union_of(*other)
+              when "owl:intersectionOf" then equivalent_to intersection_of(*other)
               when "owl:complementOf" then equivalent_to complement_of(other)
               when "rdfs:subClassOf" then sub_class_of other
               when "subClassOfAll" then sub_class_of all_values_from(other, is_a: filler)
