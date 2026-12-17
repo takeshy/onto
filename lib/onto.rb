@@ -15,12 +15,18 @@ require_relative "onto/projected_individual"
 require_relative "onto/context"
 require_relative "onto/reasoner"
 require_relative "onto/world"
+require_relative "onto/query"
 require_relative "onto/snapshot"
+require_relative "onto/validation"
 require_relative "onto/exporters/turtle"
 require_relative "onto/exporters/mermaid"
 
 module Onto
   class InconsistencyError < StandardError; end
+
+  def self.profile(schema, &block)
+    Validation::Profile.new(schema, &block)
+  end
 
   def self.define(prefix:, &block)
     schema = Module.new.extend(SchemaMethods)

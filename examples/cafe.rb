@@ -70,6 +70,16 @@ module CafeDemo
     end
   end
 
+  MenuProfile = Onto.profile(CafeOntology) do
+    target :Drink do
+      required :price
+      min_value :price, 0
+      required :ingredients
+      registered :ingredients
+      closed :ingredients
+    end
+  end
+
   module_function
 
   def new_world

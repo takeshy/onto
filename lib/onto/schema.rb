@@ -57,8 +57,12 @@ module Onto
       @properties.keys.to_set.freeze
     end
 
+    def property!(name)
+      @properties.fetch(name) { raise ArgumentError, "未定義のプロパティ :#{name}" }
+    end
+
     def object_property!(name)
-      prop = @properties.fetch(name) { raise ArgumentError, "未定義のプロパティ :#{name}" }
+      prop = property!(name)
       raise ArgumentError, ":#{name} はオブジェクトプロパティではありません" unless prop.object?
 
       prop

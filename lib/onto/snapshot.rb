@@ -2,6 +2,8 @@
 
 module Onto
   class Snapshot < Context
+    include Query
+
     attr_reader :individuals
 
     def initialize(schema, records, types_map, different_pairs = Set.new.freeze)
