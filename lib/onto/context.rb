@@ -212,6 +212,12 @@ module Onto
       @expressions.dig(id, key)&.last
     end
 
+    def denial_evidence(id, rule)
+      return unless @restrictions.key?(id)
+
+      @restrictions[id][[:not_restriction, rule.schema_key]]&.last
+    end
+
     def each_union(id, except: nil)
       @expressions[id]&.each_value { |rule, proof| yield rule, proof if rule.is_a?(Axioms::UnionOf) }
       @types_map.fetch(id).each do |type|

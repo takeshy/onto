@@ -54,6 +54,9 @@ module Onto
 
       # 既知の値が条件に合わないだけでは反例にならない。
       def refutation(ctx, id)
+        denial = ctx.denial_evidence(id, self)
+        return denial if denial
+
         limit = ctx.upper_bound(id, @prop, 0, qualifier: @required)
         Evidence.new(:impossible_some, id, @prop, Filler.key(@required), [limit]) if limit
       end
@@ -77,7 +80,7 @@ module Onto
 
           facts = [requirement(membership), bound]
           case @required
-          when SomeValuesFrom, Universal, Cardinality then yield @required.imposed_on(value, facts), @required
+          when SomeValuesFrom, Universal, Cardinality, DeniedRestriction then yield @required.imposed_on(value, facts), @required
           when ClassExpression then yield @required.imposed_on(value, facts, :required), @required
           else yield Evidence.new(:required_member, value, :type, @required, facts)
           end

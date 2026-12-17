@@ -270,13 +270,22 @@ class NestedExistenceTest < Minitest::Test
         assert_raises(ArgumentError) { build.call(prop, leaf, method) }
       end
     end
-    assert_raises(ArgumentError) do
-      Onto.define(prefix: "urn:bad:") do
-        concept :Box do
-          property :items
-          equivalent_to min_cardinality(:items, 1, is_a: some_values_from(:items, is_a: :Box))
-        end
+    recursive = Onto.define(prefix: "urn:recursive:") do
+      concept :Box do
+        property :items
+        equivalent_to min_cardinality(:items, 1, is_a: some_values_from(:items, is_a: :Box))
       end
     end
+    world = recursive.new_world
+    world.individual(:a).items = [:b]
+    world.individual(:b).items = [:a]
+    assert_equal :unknown, world.reason.classify(:a, :Box)
+    world[:a].assert_type!(:Box)
+    assert_equal :entailed, world.reason.classify(:a, :Box)
+    world[:a].retract_type!(:Box)
+    world[:b].items = []
+    world[:b].close_property!(:items)
+    world[:a].close_property!(:items)
+    assert_equal :refuted, world.reason.classify(:a, :Box)
   end
 end

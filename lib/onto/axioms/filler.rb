@@ -7,12 +7,14 @@ module Onto
       module_function
 
       def restriction?(type)
-        counted?(type) || type.is_a?(Universal)
+        counted?(type) || type.is_a?(Universal) || type.is_a?(DeniedRestriction)
       end
 
+      RESTRICTIONS = %i[some_values_from all_values_from all_values_from_not
+                        min_cardinality max_cardinality exact_cardinality not_restriction].freeze
+
       def restriction_key?(key)
-        key.is_a?(Array) && %i[some_values_from all_values_from all_values_from_not
-                               min_cardinality max_cardinality exact_cardinality].include?(key.first)
+        key.is_a?(Array) && RESTRICTIONS.include?(key.first)
       end
 
       def normalize(type)
@@ -29,6 +31,7 @@ module Onto
 
       def describe(key)
         case key
+        in [:not_restriction, inner] then "「#{describe(inner)}を満たさない」という条件"
         in [:some_values_from, prop, inner] if restriction_key?(inner)
           "「:#{prop} に#{describe(inner)}を満たす個体が存在する」という条件"
         in [:some_values_from, prop, required] then "「:#{prop} に #{describe(required)} が存在する」という条件"
@@ -37,7 +40,7 @@ module Onto
         in [:all_values_from, prop, required] then "「:#{prop} の全要素が #{describe(required)} に属する」という条件"
         in [:all_values_from_not, prop, forbidden] then "「:#{prop} の全要素が :#{forbidden} と排他的」という条件"
         in [:min_cardinality | :max_cardinality | :exact_cardinality => kind, prop, count, *scope]
-          values = scope.empty? ? ":#{prop} の値" : ":#{prop} のうち #{describe(scope.first)} に属する値"
+          values = scope.empty? ? ":#{prop} の値" : counted_values(":#{prop}", scope.first)
           size = case kind
                  when :min_cardinality then "#{count} 個以上"
                  when :max_cardinality then "#{count} 個以下"
@@ -55,6 +58,10 @@ module Onto
         key.is_a?(Array) ? "（#{describe(key)}）" : describe(key)
       end
 
+      def counted_values(scope, key)
+        restriction_key?(key) ? "#{scope} のうち#{describe(key)}を満たす値" : "#{scope} のうち #{describe(key)} に属する値"
+      end
+
       def turtle(type)
         type.is_a?(Symbol) ? ":#{type}" : type.to_turtle_expr
       end
@@ -69,7 +76,7 @@ module Onto
 
       def exclusion(ctx, id, type)
         case type
-        when SomeValuesFrom, Universal, Cardinality then type.refutation(ctx, id)
+        when SomeValuesFrom, Universal, Cardinality, DeniedRestriction then type.refutation(ctx, id)
         when ClassExpression then type.exclusion(ctx, id)
         else
           ctx.exclusion_evidence(id, type) if ctx.disjoint_from?(id, type)
@@ -81,6 +88,7 @@ module Onto
         return true unless general
         return true if general.is_a?(MinCardinality) && general.minimum.zero?
         return false unless specific
+        return disjoint?(schema, general.original, specific) if general.is_a?(DeniedRestriction)
         if counted?(general) || counted?(specific)
           return false unless counted?(general) && counted?(specific)
 
@@ -114,6 +122,8 @@ module Onto
       end
 
       def disjoint?(schema, left, right)
+        return covers?(schema, left.original, right) if left.is_a?(DeniedRestriction)
+        return covers?(schema, right.original, left) if right.is_a?(DeniedRestriction)
         if counted?(left) && counted?(right)
           return exceeds?(schema, left, right) || exceeds?(schema, right, left)
         end

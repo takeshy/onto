@@ -41,12 +41,14 @@ module Onto
 
       # どの参照先か特定できなくても、下限を満たすものがあり、
       # すべてが同じ上限に従えば、ちょうどその個数の参照先が存在する。
-      def existence_evidence(ctx, id, outer, except: nil)
+      def existence_evidence(ctx, id, outer, minimum: 1, except: nil)
         lower, upper = @bounds
-        facts = ctx.minimum_evidence(id, outer, 1, lower, except: except)
+        facts = ctx.minimum_evidence(id, outer, minimum, lower, except: except)
         if facts && (all = ctx.universal_evidence(id, AllValuesFrom.new(outer, upper), except: except))
           return [*facts, all].uniq
         end
+        # 候補間の増分から保証できるのは一つだけ。別々の証人を仮定しない。
+        return unless minimum == 1
 
         owner = ctx.closure_owner(id, outer)
         return unless owner

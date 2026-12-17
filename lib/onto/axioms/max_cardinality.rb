@@ -48,7 +48,10 @@ module Onto
           reasons = [proof_for(id, [membership]), ctx.value_evidence(id, @prop, value), full]
           distinct.each { |other| reasons << ctx.difference_evidence(value, other) }
           # 和集合の外ならすべての枝の外、補集合の外なら元の型に属する。
-          if @qualifier.is_a?(UnionOf) && @qualifier.names.all?(Symbol)
+          if Filler.restriction?(@qualifier)
+            rule = DeniedRestriction.new(@qualifier)
+            yield rule.imposed_on(value, reasons), rule
+          elsif @qualifier.is_a?(UnionOf) && @qualifier.names.all?(Symbol)
             @qualifier.names.each do |name|
               yield Evidence.new(:limit_exclusion, value, :not_a, name, reasons) unless ctx.disjoint_from?(value, name)
             end
@@ -85,13 +88,15 @@ module Onto
       end
 
       def to_mermaid_lines(ctx, id, target)
+        lines = nested_lines(ctx, id, target)
         if (bound = limit(ctx, id, except: target))
           label = @qualifier ? "#{description}は #{@maximum} 個以下。#{bound.label}" : bound.label
           node = ["bound", id, @prop, @maximum, @qualifier && Filler.key(@qualifier)].compact.join("_")
-          [%Q(  i_#{id} --> #{node}["#{label}"])]
+          lines << %Q(  i_#{id} --> #{node}["#{label}"])
         else
-          explain_failure(ctx, id).map { |msg| %Q(  i_#{id} -.->|"#{msg}"| c_#{target}) }
+          explain_failure(ctx, id).each { |msg| lines << %Q(  i_#{id} -.->|"#{msg}"| c_#{target}) }
         end
+        lines
       end
 
       private

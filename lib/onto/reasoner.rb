@@ -179,7 +179,7 @@ module Onto
       @types_map.each do |id, types|
         # 自己参照で新たに得た制約は次の反復で調べる。
         @restrictions[id]&.values&.each do |rule, proof|
-          yield id, rule, proof if Axioms::Filler.counted?(rule)
+          yield id, rule, proof if Axioms::Filler.counted?(rule) || rule.is_a?(Axioms::DeniedRestriction)
         end
         types.to_a.each do |type|
           counts[type]&.each { |rule| yield id, rule, evidence(id, type) }
@@ -195,7 +195,7 @@ module Onto
         rule.each_consequence(self, id, membership) do |proof, scope|
           value, target = proof.subject, proof.object
           case proof.kind
-          when :nested_some, :nested_all, :nested_count
+          when :nested_some, :nested_all, :nested_count, :denied_restriction
             next unless add_restriction(scope, proof)
           when :universal_union, :required_union, :count_union,
                :universal_expression, :count_expression, :required_expression, :limit_expression
@@ -316,6 +316,7 @@ module Onto
 
             facts = [identity_evidence(id, proof.subject), proof]
             kind = case rule
+                   when Axioms::DeniedRestriction then :same_denial
                    when Axioms::Universal then :same_all
                    when Axioms::Cardinality then :same_count
                    else :same_some
@@ -467,22 +468,19 @@ module Onto
           if axiom.respond_to?(:dependency_path)
             path = axiom.dependency_path
             if path.size > 1
-              # 内側の存在・個数条件も、上位プロパティの閉鎖で反証され得る。
-              @schema.super_properties_of(path.last).each { |prop| paths.add([*path[0...-1], prop]) }
-              leaf = axiom
-              while leaf.is_a?(Axioms::SomeValuesFrom) || leaf.is_a?(Axioms::Universal)
-                leaf = leaf.is_a?(Axioms::SomeValuesFrom) ? leaf.required : leaf.target
+              paths.add(path)
+              inner = axiom
+              while Axioms::Filler.restriction?(inner)
+                counts.add(inner.prop) if inner.is_a?(Axioms::Cardinality)
+                inner = inner.is_a?(Axioms::Universal) ? inner.target : Axioms::Filler.scope(inner)
               end
-              counts.add(leaf.prop) if leaf.is_a?(Axioms::Cardinality) && leaf.requires_value?
             end
           end
           # 上位プロパティの閉鎖候補が対象外と判明すると下位の上限も変わる。
           if axiom.is_a?(Axioms::SomeValuesFrom) || (axiom.is_a?(Axioms::Cardinality) && axiom.qualifier)
             properties.merge(@schema.super_properties_of(axiom.prop))
           end
-          if axiom.is_a?(Axioms::MinCardinality) || axiom.is_a?(Axioms::ExactCardinality)
-            counts.merge(axiom.type_dependencies)
-          end
+          counts.merge(axiom.type_dependencies) if axiom.is_a?(Axioms::Cardinality)
         end
       end
       index = {}
@@ -506,12 +504,17 @@ module Onto
         @records.each_key do |source|
           current = [source]
           path.each_with_index do |prop, depth|
-            current = current.flat_map { |id| Array(property_value(id, prop)) }.uniq.select { |id| @records.key?(id) }
+            # 各段で上位プロパティの閉鎖候補も対象になる。間の型が変わらなくても根まで戻す。
+            current = current.flat_map do |id|
+              values = Array(property_value(id, prop))
+              closed_lists(id, prop) { |_, listed| values |= listed }
+              values
+            end.filter_map { |value| registered_alias(value) }.uniq
             break if current.empty?
             next if depth.zero?
 
             current.each { |id| (index[id] ||= []) << source unless id == source }
-            index_differences(index, source, current, restricted) if depth == path.size - 1 && counts.include?(prop)
+            index_differences(index, source, current, restricted) if counts.include?(prop)
           end
         end
       end

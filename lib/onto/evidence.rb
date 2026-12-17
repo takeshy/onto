@@ -171,6 +171,8 @@ module Onto
           "反例: :#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} は存在できません。"
         end
       when :nested_all, :nested_count then "参照先 :#{subject} に#{Axioms::Filler.describe(object)}が必要です。"
+      when :denied_restriction, :same_denial
+        ":#{subject} は#{Axioms::Filler.describe(object)}を満たせません。"
       when :impossible_count
         if premises.first.kind == :min_cardinality
           "反例: :#{subject} の :#{predicate} が上限 #{object[2]} 個を超えます。"
@@ -194,6 +196,9 @@ module Onto
         end
       when :qualified_value
         fact = premises.last
+        if Axioms::Filler::RESTRICTIONS.include?(fact.kind)
+          return ":#{subject} の :#{predicate} のうち :#{object} は個数の対象となる条件を満たします。"
+        end
         key = case fact.kind
               when :union_of, :intersection_of, :complement_of then [fact.kind, fact.object]
               else fact.object
@@ -257,9 +262,7 @@ module Onto
       scope = ":#{subject} の :#{predicate}"
       return "#{scope} " unless object.is_a?(Hash)
 
-      key = object.fetch(:is_a)
-      label = Axioms::Filler.describe(key)
-      Axioms::Filler.restriction_key?(key) ? "#{scope} のうち#{label}を満たす値" : "#{scope} のうち #{label} に属する値"
+      Axioms::Filler.counted_values(scope, object.fetch(:is_a))
     end
 
     # 同じ導出を複数の条件で共有する場合も一度だけ展開する。

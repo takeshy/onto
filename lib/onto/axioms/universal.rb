@@ -77,6 +77,9 @@ module Onto
 
       # 反例が一つあれば、一覧が未閉鎖でも全称条件を否定できる。
       def refutation(ctx, id)
+        denial = ctx.denial_evidence(id, self)
+        return denial if denial
+
         each_counterexample(ctx, id) { |_, proof| return proof }
         source = ctx.incompatible_minimum(id, self)
         Evidence.new(:impossible_all, id, @prop, schema_key, [source]) if source

@@ -53,7 +53,14 @@ module Onto
       def each_consequence(ctx, id, membership)
         return unless @minimum.positive?
 
-        ctx.each_closed_bound(id, @prop, @minimum, @qualifier) do |limit, candidates|
+        threshold = @qualifier.is_a?(Universal) ? Float::INFINITY : @minimum
+        ctx.each_closed_bound(id, @prop, threshold, @qualifier) do |limit, candidates|
+          if candidates.size > @minimum
+            @qualifier.each_common_consequence(ctx, candidates, [proof_for(id, [membership]), limit]) do |proof|
+              yield proof, @qualifier.target
+            end
+            next
+          end
           next unless candidates.size == @minimum
 
           reasons = [proof_for(id, [membership]), limit]
@@ -61,7 +68,9 @@ module Onto
             next unless @qualifier && ctx.records.key?(value)
             next if Filler.matches?(ctx, value, @qualifier)
 
-            if @qualifier.is_a?(ClassExpression)
+            if Filler.restriction?(@qualifier)
+              yield @qualifier.imposed_on(value, reasons), @qualifier
+            elsif @qualifier.is_a?(ClassExpression)
               yield @qualifier.imposed_on(value, reasons, :count), @qualifier
             else
               yield Evidence.new(:required_member, value, :type, @qualifier, reasons)
@@ -96,7 +105,7 @@ module Onto
           end
         elsif (facts = guaranteed_by(ctx, id, target))
           facts.each do |fact|
-            if %i[upper_bound nested_some same_some nested_all same_all nested_count same_count].include?(fact.kind)
+            if %i[upper_bound nested_some same_some nested_all same_all nested_count same_count exact_witness].include?(fact.kind)
               lines << %Q(  i_#{id} -.->|"#{Exporters::Mermaid.escape(fact.label)}"| c_#{target})
             else
               lines << %Q(  i_#{id} -->|"#{description} が #{@minimum} 個以上"| c_#{fact.object}["#{fact.object}"])
@@ -107,7 +116,7 @@ module Onto
             lines << %Q(  i_#{id} -.->|"#{message}"| c_#{target})
           end
         end
-        lines
+        lines.concat(nested_lines(ctx, id, target, proof&.values))
       end
 
       private
@@ -122,7 +131,10 @@ module Onto
       def qualified_predicate = "minQualifiedCardinality"
 
       def guaranteed_by(ctx, id, except = nil)
-        ctx.minimum_evidence(id, @prop, @minimum, @qualifier, except: except)
+        facts = ctx.minimum_evidence(id, @prop, @minimum, @qualifier, except: except)
+        return facts if facts || !@qualifier.is_a?(ExactCardinality)
+
+        @qualifier.existence_evidence(ctx, id, @prop, minimum: @minimum, except: except)
       end
 
       def failure(ctx, id)
