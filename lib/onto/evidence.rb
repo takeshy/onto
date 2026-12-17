@@ -1,0 +1,70 @@
+# frozen_string_literal: true
+
+module Onto
+  # 各前提はその時点ですでに成立した証拠を参照する。
+  Evidence = Data.define(:kind, :subject, :predicate, :object, :premises) do
+    def initialize(kind:, subject:, predicate:, object:, premises: [])
+      super(kind: kind, subject: subject, predicate: predicate, object: object, premises: premises.freeze)
+    end
+
+    def to_h
+      super.merge(premises: premises.map(&:to_h))
+    end
+
+    def to_text
+      lines = []
+      walk do |node, depth, _, _, repeated|
+        lines << "#{'  ' * depth}#{node.label}#{'（前掲）' if repeated}"
+      end
+      lines.join("\n")
+    end
+
+    def to_mermaid
+      lines = ["graph TD"]
+      walk do |node, _, index, parent, repeated|
+        unless repeated
+          text = node.label.gsub('"', "#quot;").gsub("\n", "<br/>")
+          lines << %Q(  e#{index}["#{text}"])
+        end
+        lines << "  e#{parent} --> e#{index}" if parent
+      end
+      lines.join("\n")
+    end
+
+    def label
+      case kind
+      when :asserted then ":#{subject} は :#{object} と明示されています。"
+      when :inferred then ":#{subject} は :#{object} と推論されました。"
+      when :inherited then ":#{subject} は下位概念を通じて :#{object} に属します。"
+      when :unproven then ":#{subject} は :#{object} と推論されていません。"
+      when :reason then object
+      when :method then ":#{subject} の #{predicate} は :#{object} が提供します。"
+      when :closed then ":#{subject} の :#{predicate} は閉鎖済みです。"
+      when :value then ":#{subject} の :#{predicate} に :#{object} が含まれます。"
+      when :disjoint then ":#{subject} と :#{object} は排他的です。"
+      when :different then ":#{subject} と :#{object} は別個体です（#{premises.empty? ? '明示' : '型の排他性'}）。"
+      when :some_values_from then ":#{subject} の :#{predicate} に :#{object} が存在します。"
+      when :all_values_from_not then ":#{subject} の :#{predicate} の全要素が :#{object} と排他的です。"
+      when :min_cardinality then ":#{subject} の :#{predicate} には異なる値が #{object} 個以上あります。"
+      when :axiom then ":#{subject} は #{object} の条件を満たします。"
+      end
+    end
+
+    private
+
+    # 同じ導出を複数の条件で共有する場合も一度だけ展開する。
+    def walk
+      seen = {}.compare_by_identity
+      stack = [[self, 0, nil]]
+      until stack.empty?
+        node, depth, parent = stack.pop
+        repeated = seen.key?(node)
+        index = seen[node] ||= seen.size
+        yield node, depth, index, parent, repeated
+        next if repeated
+
+        node.premises.reverse_each { |child| stack << [child, depth + 1, index] }
+      end
+    end
+  end
+end

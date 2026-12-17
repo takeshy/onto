@@ -15,7 +15,13 @@ module Onto
       end
 
       def satisfied?(ctx, id)
-        values(ctx, id).any? { |value| witness?(ctx, value) }
+        !witness(ctx, id).nil?
+      end
+
+      def evidence(ctx, id)
+        value = witness(ctx, id)
+        fact = Evidence.new(:value, id, @prop, value, [ctx.evidence(value, @required)])
+        Evidence.new(:some_values_from, id, @prop, @required, [fact])
       end
 
       def explain_failure(ctx, id)
@@ -63,6 +69,10 @@ module Onto
 
       def witness?(ctx, value)
         ctx.records.key?(value) && ctx.instance_of?(value, @required)
+      end
+
+      def witness(ctx, id)
+        values(ctx, id).find { |value| witness?(ctx, value) }
       end
     end
   end

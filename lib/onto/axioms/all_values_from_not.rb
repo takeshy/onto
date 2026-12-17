@@ -25,6 +25,15 @@ module Onto
         each_failure(ctx, id).map { |_, message| message }
       end
 
+      def evidence(ctx, id)
+        premises = [Evidence.new(:closed, id, @prop, true)]
+        Array(ctx.records.fetch(id).props[@prop]).uniq.each do |value|
+          exclusion = ctx.exclusion_evidence(value, @forbidden)
+          premises << Evidence.new(:value, id, @prop, value, [exclusion])
+        end
+        Evidence.new(:all_values_from_not, id, @prop, @forbidden, premises)
+      end
+
       def to_turtle_expr
         "[ a owl:Restriction ; owl:onProperty :#{@prop} ; " \
           "owl:allValuesFrom [ a owl:Class ; owl:complementOf :#{@forbidden} ] ]"

@@ -6,9 +6,10 @@ module Onto
 
     attr_reader :individuals
 
-    def initialize(schema, records, types_map, different_pairs = Set.new.freeze)
+    def initialize(schema, records, types_map, different_pairs = Set.new.freeze, proofs: nil)
       types_map.each_value(&:freeze)
       super(schema, records.freeze, types_map.freeze, different_pairs.freeze)
+      @proofs = proofs
       @individuals = records.transform_values { |rec| ProjectedIndividual.new(rec, self) }.freeze
       freeze
     end
@@ -19,6 +20,30 @@ module Onto
 
     def resolve(value)
       value.is_a?(Symbol) ? @individuals.fetch(value, value) : value
+    end
+
+    def evidence(obj, name)
+      id = obj.respond_to?(:id) ? obj.id : obj
+      meta = @schema.concepts.fetch(name)
+      kind = membership(id, meta)
+      return @proofs.fetch(id).fetch(name) if kind && @proofs
+      return Evidence.new(kind, id, :type, name) if kind
+
+      reasons = meta.explain_failure(self, id).map do |message|
+        Evidence.new(:reason, id, :reason, message.freeze)
+      end
+      Evidence.new(:unproven, id, :type, name, reasons)
+    end
+
+    def explain(obj, name)
+      evidence(obj, name).to_text
+    end
+
+    def explain_method(obj, method)
+      id = obj.respond_to?(:id) ? obj.id : obj
+      owners = ProjectedIndividual.method_owners(self[id], @schema)
+      type = owners.fetch(method) { raise ArgumentError, ":#{id} に概念の公開メソッド #{method} がありません" }
+      Evidence.new(:method, id, method, type, [evidence(id, type)]).to_text
     end
 
     def explain_not(obj, name)
@@ -54,6 +79,7 @@ module Onto
 
     def membership(id, meta)
       return unless instance_of?(id, meta.name)
+      return @proofs.fetch(id).fetch(meta.name).kind if @proofs
       return :asserted if @records.fetch(id).asserted_types.include?(meta.name)
       return :inferred if meta.satisfied?(self, id)
 

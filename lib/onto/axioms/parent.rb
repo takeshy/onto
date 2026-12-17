@@ -13,6 +13,10 @@ module Onto
         ctx.instance_of?(id, @name)
       end
 
+      def evidence(ctx, id)
+        ctx.evidence(id, @name)
+      end
+
       def explain_failure(ctx, id)
         satisfied?(ctx, id) ? [] : ["親概念 :#{@name} への所属が未確定です。"]
       end

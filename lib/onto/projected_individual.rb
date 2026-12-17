@@ -8,6 +8,20 @@ module Onto
 
     attr_reader :id, :asserted_types, :inferred_types, :all_types
 
+    # 実際のメソッド探索順を使い、概念が提供する公開メソッドだけを集める。
+    def self.method_owners(item, schema)
+      modules = item.all_types.to_h { |type| [schema.concepts.fetch(type).mod, type] }
+      owners = {}
+      modules.keys.flat_map(&:public_instance_methods).uniq.each do |name|
+        next unless item.respond_to?(name)
+
+        owner = Kernel.instance_method(:public_method).bind_call(item, name).owner
+        type = modules[owner] || modules.find { |mod, _| mod.ancestors.include?(owner) }&.last
+        owners[name] = type if type
+      end
+      owners.freeze
+    end
+
     def initialize(record, snapshot)
       @id = record.id
       @record, @snapshot = record, snapshot

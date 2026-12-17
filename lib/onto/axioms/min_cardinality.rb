@@ -21,6 +21,13 @@ module Onto
         !witnesses(ctx, values(ctx, id)).nil?
       end
 
+      def evidence(ctx, id)
+        proof = witnesses(ctx, values(ctx, id))
+        premises = proof.map { |value| Evidence.new(:value, id, @prop, value) }
+        proof.combination(2) { |left, right| premises << ctx.difference_evidence(left, right) }
+        Evidence.new(:min_cardinality, id, @prop, @minimum, premises)
+      end
+
       def explain_failure(ctx, id)
         candidates = values(ctx, id)
         return [] if witnesses(ctx, candidates)

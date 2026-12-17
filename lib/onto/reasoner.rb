@@ -10,6 +10,13 @@ module Onto
         end
       end
       super(schema, records, types, different_pairs)
+      @proofs = records.transform_values { {} }
+      records.each do |id, record|
+        record.asserted_types.each do |type|
+          @proofs[id][type] = Evidence.new(:asserted, id, :type, type)
+        end
+        record.asserted_types.each { |type| inherit_proof(id, type) }
+      end
     end
 
     def run
@@ -20,6 +27,15 @@ module Onto
             next if known.include?(name)
             next unless meta.satisfied?(self, id)
 
+            premises = meta.conditions.map do |condition|
+              if condition.respond_to?(:evidence)
+                condition.evidence(self, id)
+              else
+                Evidence.new(:axiom, id, :satisfies, condition.class.name)
+              end
+            end
+            @proofs[id][name] = Evidence.new(:inferred, id, :type, name, premises)
+            inherit_proof(id, name)
             known.merge(@schema.ancestors_of(name))
             changed = true
           end
@@ -28,10 +44,38 @@ module Onto
       end
 
       check_consistency!
-      Snapshot.new(@schema, @records, @types_map, @different_pairs)
+      @proofs.each_value(&:freeze)
+      Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze)
+    end
+
+    def evidence(id, type)
+      @proofs.fetch(id).fetch(type)
+    end
+
+    def exclusion_evidence(id, forbidden)
+      actual, excluded = disjoint_pair(@types_map.fetch(id), @schema.ancestors_of(forbidden))
+      Evidence.new(:disjoint, actual, :disjoint_with, excluded, [evidence(id, actual)])
+    end
+
+    def difference_evidence(left, right)
+      premises = []
+      unless @different_pairs.include?([left, right].sort)
+        a, b = disjoint_pair(@types_map.fetch(left), @types_map.fetch(right))
+        premises << Evidence.new(:disjoint, a, :disjoint_with, b, [evidence(left, a), evidence(right, b)])
+      end
+      Evidence.new(:different, left, :different_from, right, premises)
     end
 
     private
+
+    def inherit_proof(id, child)
+      @schema.concepts.fetch(child).parents.each do |parent|
+        next if @proofs[id].key?(parent)
+
+        @proofs[id][parent] = Evidence.new(:inherited, id, :type, parent, [evidence(id, child)])
+        inherit_proof(id, parent)
+      end
+    end
 
     def check_consistency!
       errors = []

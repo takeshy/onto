@@ -17,7 +17,7 @@ module Onto
     end
 
     def disjoint_from?(id, concept)
-      @types_map.fetch(id).any? { |t| @schema.concepts_disjoint?(t, concept) }
+      !disjoint_pair(@types_map.fetch(id), @schema.ancestors_of(concept)).nil?
     end
 
     def different?(left, right)
@@ -27,9 +27,18 @@ module Onto
       left_types, right_types = @types_map[left], @types_map[right]
       return false unless left_types && right_types
 
-      @schema.disjoint_pairs.any? do |a, b|
-        (left_types.include?(a) && right_types.include?(b)) || (left_types.include?(b) && right_types.include?(a))
+      !disjoint_pair(left_types, right_types).nil?
+    end
+
+    private
+
+    # 型集合は祖先を含む。宣言された排他ペアを引数に対応する向きで返す。
+    def disjoint_pair(left_types, right_types)
+      @schema.disjoint_pairs.each do |a, b|
+        return [a, b] if left_types.include?(a) && right_types.include?(b)
+        return [b, a] if left_types.include?(b) && right_types.include?(a)
       end
+      nil
     end
   end
 end
