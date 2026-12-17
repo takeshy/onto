@@ -59,6 +59,7 @@ module Onto
       when :source then "出典  #{object.fetch(:name)}（:#{subject}）"
       when :asserted then ":#{subject} は :#{object} と明示されています。"
       when :negative_type then ":#{subject} は :#{object} に属さないと明示されています。"
+      when :denied_value then ":#{subject} の :#{predicate} に #{object.inspect} は含まれません。"
       when :inferred then ":#{subject} は :#{object} と推論されました。"
       when :inherited then ":#{subject} は下位概念を通じて :#{object} に属します。"
       when :domain, :range then ":#{subject} は :#{predicate} の #{kind} により :#{object} に属します。"

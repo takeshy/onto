@@ -266,7 +266,7 @@ class IntersectionTest < Minitest::Test
                         when :missing then intersection_of(:A, complement_of(:Unknown))
                         when :single then intersection_of(:A, :A)
                         when :string then intersection_of(:A, "B")
-                        when :invalid then intersection_of(:A, some_values_from(:p, is_a: :B))
+                        when :invalid then intersection_of(:A, some_values_from(:missing_property, is_a: :B))
                         end
         end
         concept(:A) { property :p }

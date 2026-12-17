@@ -221,6 +221,12 @@ module Onto
       @expressions.dig(id, key)&.last
     end
 
+    def each_data_requirement(id, prop)
+      @restrictions[id]&.each_value do |rule, proof|
+        yield rule, proof if rule.is_a?(Axioms::DataValuesFrom) && rule.prop == prop
+      end
+    end
+
     def denial_evidence(id, rule)
       return unless @restrictions.key?(id)
 

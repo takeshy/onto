@@ -31,7 +31,7 @@ module Onto
 
       def schema_key
         key = [:has_value, @prop, @value]
-        key << { include_narrower: true, candidates: @candidates.sort.freeze }.freeze if @include_narrower
+        key << { include_narrower: true, candidates: @candidates&.sort&.freeze }.freeze if @include_narrower
         key.freeze
       end
 
@@ -72,6 +72,9 @@ module Onto
       end
 
       def refutation(ctx, id)
+        denial = ctx.denial_evidence(id, self)
+        return denial if denial
+
         if (negative = ctx.negative_property_proof(id, @prop, @value))
           return negative unless @include_narrower
 
@@ -79,6 +82,11 @@ module Onto
           return Evidence.new(:excluded_candidates, id, @prop, @value, negatives) if negatives.all?
         end
         if %i[integer string].include?(@match.property.type)
+          ctx.each_data_requirement(id, @prop) do |rule, proof|
+            next if rule.some? || rule.range.include?(@value)
+
+            return Evidence.new(:forbidden_value, id, @prop, @value, [proof])
+          end
           source = ctx.requirement_source(id) do |rule|
             rule.is_a?(DataValuesFrom) && !rule.some? && rule.prop == @prop && !rule.range.include?(@value)
           end

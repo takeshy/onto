@@ -38,7 +38,8 @@ module Onto
       end
     end
 
-    def expand(records, required)
+    def expand(records, required, denied = [])
+      denied.each { |_, prop, _, _| @graph[prop] ||= {} }
       records.each_value do |record|
         record.negative_assertions.each { |prop, _| @graph[prop] ||= {} }
       end
@@ -75,8 +76,8 @@ module Onto
       @graph
     end
 
-    def negatives(records)
-      NegativeRelations.new(@schema, @identity, records, @graph, @individual_ids)
+    def negatives(records, denied = [])
+      NegativeRelations.new(@schema, @identity, records, @graph, @individual_ids, denied)
     end
 
     def inverse_functional_sources

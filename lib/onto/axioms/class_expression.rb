@@ -61,6 +61,9 @@ module Onto
         if part.is_a?(Symbol)
           known = predicate == :type ? ctx.instance_of?(id, part) : ctx.disjoint_from?(id, part)
           yield Evidence.new(kind, id, predicate, part, facts) unless known
+        elsif Filler.condition?(part)
+          rule = predicate == :type ? part : DeniedRestriction.new(part)
+          yield Evidence.new(:expression_required, id, :satisfies, rule.schema_key, facts), rule
         else
           rule = predicate == :type ? part : ComplementOf.new(part)
           return if ctx.expression_evidence(id, rule.schema_key)
@@ -75,17 +78,25 @@ module Onto
 
       def initialize(*parts)
         # 順序・重複と同じ演算の括り方に依存しない、凍結した構造を使う。
-        parts = parts.map { |part| Filler.normalize(part) }.uniq { |part| Filler.key(part) }
+        parts = parts.map { |part| Filler.operand_type(part) }.uniq { |part| Filler.key(part) }
         raise ArgumentError, "#{kind} には異なる条件が 2 個以上必要です" if parts.size < 2
 
         parts = parts.flat_map { |part| part.is_a?(self.class) ? part.names : [part] }.uniq { |part| Filler.key(part) }
         @names = parts.sort_by { |part| part.is_a?(Symbol) ? [0, part.to_s] : [1, part.schema_key.inspect] }.freeze
-        @keys = @names.map { |part| Filler.key(part) }.freeze
-        @schema_key = [kind, @keys].freeze
+        build_key
+        freeze unless Filler.mixed?(self)
+      end
+
+      def validate!(schema)
+        @names.each { |part| Filler.validate!(schema, part) }
+        build_key unless frozen?
         freeze
       end
 
-      def validate!(schema) = @names.each { |part| Filler.validate!(schema, part) }
+      private def build_key
+        @keys = @names.map { |part| Filler.key(part) }.freeze
+        @schema_key = [kind, @keys].freeze
+      end
 
       def to_turtle_expr
         "[ a owl:Class ; owl:#{owl_predicate} ( #{@names.map { |part| Filler.turtle(part) }.join(' ')} ) ]"

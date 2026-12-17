@@ -21,8 +21,30 @@ module Onto
         type.is_a?(ClassExpression) ? type : Onto.name!(type)
       end
 
+      def condition?(type)
+        restriction?(type) || type.is_a?(HasValue) || type.is_a?(DataValuesFrom)
+      end
+
+      def operand_type(type)
+        condition?(type) ? type : normalize(type)
+      end
+
+      # 式内の制約は複数の参照経路を持てる。単一路径の依存索引は使わない。
+      def mixed?(type)
+        case type
+        when CompoundExpression then type.names.any? { |part| condition?(part) || mixed?(part) }
+        when ComplementOf then condition?(type.name) || mixed?(type.name)
+        when SomeValuesFrom, Cardinality then mixed?(scope(type))
+        when Universal then mixed?(type.target)
+        else false
+        end
+      end
+
       def validate!(schema, type)
-        type.is_a?(Symbol) ? schema.ancestors_of(type) : type.validate!(schema)
+        return schema.ancestors_of(type) if type.is_a?(Symbol)
+
+        type.validate!(schema)
+        type.freeze
       end
 
       def key(type)
@@ -31,6 +53,12 @@ module Onto
 
       def describe(key)
         case key
+        in [:has_value, prop, value, *] then "「:#{prop} に #{value.inspect} がある」という条件"
+        in [:data_some_values_from | :data_all_values_from => kind, prop, type, low, high]
+          scope = kind == :data_some_values_from ? "いずれか" : "すべて"
+          unit = type == :string ? "文字" : ""
+          limits = [low && "#{low}#{unit}以上", high && "#{high}#{unit}以下"].compact
+          "「:#{prop} の#{scope}が #{limits.join('かつ')}」という条件"
         in [:not_restriction, inner] then "「#{describe(inner)}を満たさない」という条件"
         in [:some_values_from, prop, inner] if restriction_key?(inner)
           "「:#{prop} に#{describe(inner)}を満たす個体が存在する」という条件"
@@ -76,7 +104,7 @@ module Onto
 
       def exclusion(ctx, id, type)
         case type
-        when SomeValuesFrom, Universal, Cardinality, DeniedRestriction then type.refutation(ctx, id)
+        when SomeValuesFrom, Universal, Cardinality, DeniedRestriction, HasValue, DataValuesFrom then type.refutation(ctx, id)
         when ClassExpression then type.exclusion(ctx, id)
         else
           ctx.exclusion_evidence(id, type) if ctx.disjoint_from?(id, type)
@@ -88,6 +116,10 @@ module Onto
         return true unless general
         return true if general.is_a?(MinCardinality) && general.minimum.zero?
         return false unless specific
+        return true if general.equal?(specific)
+        if general.is_a?(UnionOf) && condition?(specific)
+          return general.names.any? { |part| covers?(schema, part, specific) }
+        end
         return disjoint?(schema, general.original, specific) if general.is_a?(DeniedRestriction)
         if counted?(general) || counted?(specific)
           return false unless counted?(general) && counted?(specific)

@@ -16,6 +16,7 @@ module Onto
       @size_rules.freeze
       @universal_rules.freeze
       @definitions = concepts.select { |meta| !meta.axioms.empty? || meta.refutable? }.freeze
+      @mixed = concepts.any? { |meta| meta.requirements.any? { |rule| Axioms::Filler.mixed?(rule) } }
       # 全称のデータ範囲は値が未登録でも has_value の反例になる。
       bounded = Set.new
       @definitions.each do |meta|
@@ -38,9 +39,11 @@ module Onto
       @by_value.each_value { |values| values.each_value(&:freeze).freeze }
       @by_value.freeze
       @always.freeze
-      @indexed = @definitions.size - @always.size >= 2
+      @indexed = !@mixed && @definitions.size - @always.size >= 2
       freeze
     end
+
+    def mixed? = @mixed
 
     def candidates(record, relations)
       return @definitions unless @indexed

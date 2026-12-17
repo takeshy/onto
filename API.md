@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.36 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.37 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -20,6 +20,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.37 から `intersection_of`、`union_of`、`complement_of` に存在・全称・個数・値・データ範囲の制約を直接渡せます。匿名条件に Ruby の型は追加しません。
 
 - 0.36 から 検証プロファイルで `max_value`、`min_length`、`max_length`、`pattern`、`min_count`、`max_count`、`required_if` を使えます。件数は明示した値を重複なしで数えます。
 

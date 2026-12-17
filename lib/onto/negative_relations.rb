@@ -5,7 +5,7 @@ module Onto
   class NegativeRelations
     attr_reader :conflicts
 
-    def initialize(schema, identity, records, graph, ids)
+    def initialize(schema, identity, records, graph, ids, denied = [])
       @proofs, @differences, @conflicts = {}, {}, []
       check_reflexive_axioms(schema) if ids&.empty?
       @queue = []
@@ -14,6 +14,7 @@ module Onto
           add(record.id, prop, value, :negative_assertion, record.source_evidence(:negative, prop, value))
         end
       end
+      denied.each { |id, prop, value, proof| add(id, prop, value, :denied_value, [proof]) }
       schema.properties.each_value do |spec|
         next unless spec.irreflexive || spec.asymmetric
 

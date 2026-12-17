@@ -25,7 +25,7 @@ module Onto
 
       def some? = @quantifier == :some
       def type_dependencies = []
-      def schema_key = [kind, @prop, @range.type, @range.interval.lower, @range.interval.upper]
+      def schema_key = [kind, @prop, @range.type, @range.interval.lower, @range.interval.upper].freeze
 
       def satisfied?(ctx, id)
         !proof(ctx, id).nil?
@@ -57,7 +57,7 @@ module Onto
       end
 
       def refutation(ctx, id)
-        violations(ctx, id).first
+        ctx.denial_evidence(id, self) || violations(ctx, id).first
       end
 
       private def violations(ctx, id)
@@ -128,6 +128,9 @@ module Onto
 
       def restrictions(ctx, id, except: nil)
         all, some = [], []
+        ctx.each_data_requirement(id, @prop) do |rule, proof|
+          (rule.some? ? some : all) << [proof, rule]
+        end
         ctx.types_map.fetch(id).each do |type|
           next if type == except
 
@@ -145,7 +148,7 @@ module Onto
       end
 
       def premises(ctx, id, rules)
-        rules.map { |type, rule| rule.requirement(ctx.evidence(id, type)) }
+        rules.map { |type, rule| rule.requirement(type.is_a?(Evidence) ? type : ctx.evidence(id, type)) }
       end
 
       def proof(ctx, id, except: nil)

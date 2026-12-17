@@ -58,7 +58,9 @@ module Onto
       refresh = !required.empty?
       loop do
         # 新しい値は関係の推論、domain/range、全称制約や別の同値定義へ波及する。
-        @relations = Relations.new(@schema, @records, required: required, identity: @identity) if refresh
+        if refresh
+          @relations = Relations.new(@schema, @records, required: required, identity: @identity, denied: denied_values)
+        end
         infer_property_types
         propagate_universals(@records.each_key)
         classify
@@ -70,8 +72,8 @@ module Onto
           declarations.each { |key| merged = true if infer_key(type, key) }
         end
         shared = share_types
-        additions = value_rules.empty? ? [] : required_values(value_rules)
-        refresh = merged || counted || !additions.empty?
+        additions = value_rules.empty? && @restrictions.empty? ? [] : required_values(value_rules)
+        refresh = merged || counted || !additions.empty? || (expression_added && @schema.definition_index.mixed?)
         break unless refresh || shared || domain_added || expression_added
 
         required.concat(additions)
@@ -114,7 +116,8 @@ module Onto
       changed = false
       apply = lambda do |proof, rule = nil|
         if rule
-          changed = true if add_expression(rule, proof)
+          added = Axioms::Filler.condition?(rule) ? add_restriction(rule, proof) : add_expression(rule, proof)
+          changed = true if added
           next
         end
 
@@ -170,7 +173,8 @@ module Onto
       changed = false
       @types_map.each do |id, types|
         @restrictions[id]&.each_value do |rule, proof|
-          next unless rule.is_a?(Axioms::SomeValuesFrom) || (rule.is_a?(Axioms::Cardinality) && rule.requires_value?)
+          next unless rule.is_a?(Axioms::SomeValuesFrom) || (rule.is_a?(Axioms::Cardinality) && rule.requires_value?) ||
+                      (rule.is_a?(Axioms::DataValuesFrom) && rule.some?)
 
           domain = @schema.property!(rule.prop).domain
           next unless domain && !types.include?(domain)
@@ -390,6 +394,7 @@ module Onto
                    when Axioms::DeniedRestriction then :same_denial
                    when Axioms::Universal then :same_all
                    when Axioms::Cardinality then :same_count
+                   when Axioms::HasValue, Axioms::DataValuesFrom then :same_expression
                    else :same_some
                    end
             add_restriction(rule, Evidence.new(kind, id, rule.prop, proof.object, facts))
@@ -400,8 +405,28 @@ module Onto
       changed
     end
 
+    def denied_values
+      denied = []
+      @restrictions.each do |id, entries|
+        entries.each_value do |rule, proof|
+          next unless rule.is_a?(Axioms::DeniedRestriction) && rule.original.is_a?(Axioms::HasValue)
+
+          rule.original.candidates.each { |value| denied << [id, rule.prop, value, proof] }
+        end
+      end
+      denied
+    end
+
     def required_values(rules)
       additions = {}
+      @restrictions.each do |id, entries|
+        entries.each_value do |rule, membership|
+          next unless rule.respond_to?(:required_value)
+
+          proof = rule.required_value(self, id, membership)
+          additions[[id, proof.predicate, proof.object]] ||= proof if proof
+        end
+      end
       @types_map.each do |id, types|
         types.each do |type|
           rules[type]&.each do |rule|
@@ -524,6 +549,8 @@ module Onto
     end
 
     def index_dependents(definitions)
+      return :all if @schema.definition_index.mixed?
+
       properties = Set.new
       counts = Set.new
       paths = Set.new

@@ -8,15 +8,15 @@ module Onto
     EMPTY = {}.freeze
     private_constant :EMPTY
 
-    def initialize(schema, records, required: [], identity: Identity.new)
+    def initialize(schema, records, required: [], identity: Identity.new, denied: [])
       @inferred = {}
       @values = {}
       @proofs = {}
       @unregistered_ranges = []
       @functional_groups = []
       closure = RelationClosure.new(schema, identity)
-      graph = closure.expand(records, required)
-      @negatives = closure.negatives(records)
+      graph = closure.expand(records, required, denied)
+      @negatives = closure.negatives(records, denied)
       @inverse_functional_sources = closure.inverse_functional_sources
       store_results(graph, schema, records)
       @functional_groups.freeze

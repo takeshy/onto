@@ -20,6 +20,7 @@ require_relative "../examples/picks"
 require_relative "../examples/trays"
 require_relative "../examples/members"
 require_relative "../examples/shifts"
+require_relative "../examples/combinations"
 
 module HermitComparison
   module_function
@@ -416,6 +417,7 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return CombinationDemo::Menu.concepts.keys if name.start_with?("combination-")
     return CafeDemo::CafeOntology.concepts.keys if name.start_with?("negative-type-")
     return Codes.concepts.keys if name.start_with?("codes-")
     return ShiftsDemo::Cafe.concepts.keys if name.start_with?("shifts-")
@@ -475,6 +477,19 @@ module HermitComparison
 
     random = Random.new(seed)
     cases = { "regression" => regression }
+    cases["combination-direct"] = CombinationDemo.world
+    %w[open decided conflict].each do |mode|
+      w = CombinationDemo::Menu.new_world
+      w.individual(:x, type: :Special)
+      w.assert_not_type!(:x, :Seasonal) unless mode == "open"
+      w[:x].assert_type!(:Plain) if mode == "conflict"
+      cases["combination-#{mode}"] = w
+    end
+    w = CombinationDemo::Menu.new_world
+    w.individual(:d, type: [:Plain, :Choice]).items = [:bean]
+    w.individual(:bean)
+    w.assert_not_type!(:d, :Seasonal)
+    cases["combination-universal"] = w
     %w[open closed conflict].each do |state|
       world = CafeDemo::CafeOntology.new_world
       latte = world.individual(:latte, type: :Drink)

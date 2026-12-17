@@ -6,12 +6,16 @@ module Onto
       attr_reader :name, :schema_key
 
       def initialize(name)
-        @name = Filler.normalize(name)
+        @name = Filler.operand_type(name)
         @schema_key = [:complement_of, Filler.key(@name)].freeze
-        freeze
+        freeze unless Filler.mixed?(self)
       end
 
-      def validate!(schema) = Filler.validate!(schema, @name)
+      def validate!(schema)
+        Filler.validate!(schema, @name)
+        @schema_key = [:complement_of, Filler.key(@name)].freeze unless frozen?
+        freeze
+      end
       def satisfied?(ctx, id) = !Filler.exclusion(ctx, id, @name).nil?
 
       def evidence(ctx, id, except: nil)
@@ -40,7 +44,7 @@ module Onto
       def to_turtle_expr = "[ a owl:Class ; owl:complementOf #{Filler.turtle(@name)} ]"
 
       def require_true(ctx, id, membership, &block)
-        if @name.is_a?(Symbol)
+        if @name.is_a?(Symbol) || Filler.condition?(@name)
           impose(ctx, id, @name, :not_a, :complement_excluded, [membership], &block)
         else
           @name.require_false(ctx, id, [membership], &block)
