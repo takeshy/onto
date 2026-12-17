@@ -7,6 +7,7 @@ require_relative "../examples/latte"
 require_relative "../examples/origins"
 require_relative "../examples/orders"
 require_relative "../examples/accounts"
+require_relative "../examples/sets"
 
 module HermitComparison
   module_function
@@ -88,6 +89,24 @@ module HermitComparison
     world
   end
 
+  def generate_set(random)
+    world = SetsDemo::Menu.new_world
+    ids = %i[a b c d]
+    (ids + [:set]).shuffle(random: random).each do |id|
+      if id == :set
+        type = [:SetMenu, :SetMenu, :SingleDrinkSet, :DrinkPair].sample(random: random)
+        menu = world.individual(id, type: type)
+        menu.items = ids.sample(random.rand(5), random: random)
+        menu.close_property!(:items) if random.rand(2).zero?
+      else
+        world.individual(id, type: [[], :Latte, :Drink, :Dessert].sample(random: random))
+      end
+    end
+    ids.combination(2) { |a, b| world.assert_different!(a, b) if random.rand(3).zero? }
+    world.assert_same!(*ids.sample(2, random: random)) if random.rand(4).zero?
+    world
+  end
+
   def classify(world)
     snap = world.reason
     raise "Turtle differs from original facts" unless snap.to_turtle == world.to_turtle
@@ -148,6 +167,26 @@ module HermitComparison
     mixed.retract_same!(:online, :app)
     mixed[:receipt].buyer = [:store, :online]
     cases["accounts-functional"] = mixed
+    cases["sets-open"] = SetsDemo.new_world
+    cases["sets-closed"] = SetsDemo.new_world
+    cases["sets-closed"][:set].close_property!(:items)
+    cases["sets-conflict"] = SetsDemo.new_world
+    cases["sets-conflict"][:set].assert_type!(:SingleDrinkSet)
+    forced = SetsDemo.new_world
+    forced[:set].assert_type!(:DrinkPair)
+    forced[:set].close_property!(:items)
+    forced[:latte].retract_type!(:Latte)
+    forced[:tea].retract_type!(:Drink)
+    forced.retract_different!(:latte, :tea)
+    cases["sets-forced"] = forced
+    common = SetsDemo.new_world
+    common[:set].assert_type!(:DrinkPair)
+    common[:tea].assert_type!(:Latte)
+    common[:cake].retract_type!(:Dessert)
+    common[:cake].assert_type!(:Drink)
+    cases["sets-common-type"] = common
+    cases["sets-forced-identity"] = common.dup
+    cases["sets-forced-identity"].assert_different!(:cake, :tea)
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -156,6 +195,8 @@ module HermitComparison
     count.times { |i| cases["order-#{i}"] = generate_order(orders) }
     accounts = Random.new(seed)
     count.times { |i| cases["accounts-#{i}"] = generate_accounts(accounts) }
+    sets = Random.new(seed)
+    count.times { |i| cases["sets-#{i}"] = generate_set(sets) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each { |name, world| File.binwrite(File.join(dir, "#{name}.ttl"), world.to_turtle) }
@@ -176,8 +217,8 @@ module HermitComparison
         end
         "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
       end
-      puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} total=#{cases.size} " \
-           "inconsistent=#{conflicts} mismatches=#{failures.size}"
+      puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
+           "total=#{cases.size} inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")
         warn cases.fetch(failures.first.split(':').first).to_turtle

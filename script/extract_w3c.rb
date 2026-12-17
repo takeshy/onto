@@ -86,7 +86,8 @@ module W3C
       { notEntailed: [name(edge.subject), "someValuesFrom", name(edge.predicate), name(type)] }
     end
 
-    CARDINALITIES = [RDF::OWL.minCardinality, RDF::OWL.maxCardinality, RDF::OWL.cardinality].freeze
+    QUALIFIED = [RDF::OWL.minQualifiedCardinality, RDF::OWL.maxQualifiedCardinality].freeze
+    CARDINALITIES = ([RDF::OWL.minCardinality, RDF::OWL.maxCardinality, RDF::OWL.cardinality] + QUALIFIED).freeze
 
     # 選択した個数制約は名前付き、部分クラスの必要条件、個体への直接の制約のいずれか。
     def extract_counts(graph, rows)
@@ -113,7 +114,15 @@ module W3C
           kind = links.first.predicate == RDF.type ? "member" : "required"
           graph.delete(links.first)
         end
-        rows << [name(owner), name(st.predicate), name(prop), count, kind]
+        row = [name(owner), name(st.predicate), name(prop), count, kind]
+        if QUALIFIED.include?(st.predicate)
+          qualifier = graph.first_object([node, RDF::OWL.onClass, nil])
+          raise "Missing named owl:onClass" unless qualifier&.uri?
+
+          row << name(qualifier)
+          graph.delete([node, RDF::OWL.onClass, qualifier])
+        end
+        rows << row
         graph.delete(st, [node, RDF.type, RDF::OWL.Restriction], [node, RDF::OWL.onProperty, prop])
       end
     end

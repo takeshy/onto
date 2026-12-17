@@ -61,7 +61,7 @@ class W3CTest < Minitest::Test
     targets
   end
 
-  def assert_entails(snapshot, subject, predicate, object, count = nil, kind = nil)
+  def assert_entails(snapshot, subject, predicate, object, count = nil, kind = nil, qualifier = nil)
     s, o = subject.to_sym, object.to_sym
     type = W3C::WorldBuilder.concept_name(o)
     case predicate
@@ -79,6 +79,10 @@ class W3CTest < Minitest::Test
       assert snapshot.different?(s, o), "Missing difference between #{subject} and #{object}"
     when "owl:sameAs"
       assert snapshot.same_as?(s, o), "Missing identity between #{subject} and #{object}"
+    when "owl:minQualifiedCardinality"
+      assert_equal "member", kind
+      rule = Onto::Axioms::MinCardinality.new(o, count, is_a: W3C::WorldBuilder.concept_name(qualifier))
+      assert rule.satisfied?(snapshot, s)
     when "owl:minCardinality", "owl:maxCardinality", "owl:cardinality"
       assert_equal "required", kind
       probe = snapshot.schema.new_world

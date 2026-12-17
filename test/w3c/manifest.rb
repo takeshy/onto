@@ -12,6 +12,8 @@ module W3C
     New-Feature-ObjectPropertyChain-001
     New-Feature-ObjectPropertyChain-BJP-003
     New-Feature-ObjectPropertyChain-BJP-004
+    New-Feature-ObjectQCR-001
+    New-Feature-ObjectQCR-002
     rdfbased-sem-chain-def
     rdfbased-sem-char-functional-inst
     rdfbased-sem-char-symmetric-inst
@@ -40,6 +42,8 @@ module W3C
     rdfbased-sem-restrict-hasvalue-inst-subj
     rdfbased-sem-restrict-maxcard-inst-obj-one
     rdfbased-sem-restrict-maxcard-inst-obj-zero
+    rdfbased-sem-restrict-maxqcr-inst-obj-one
+    rdfbased-sem-restrict-maxqcr-inst-obj-zero
     rdfbased-sem-restrict-somevalues-inst-subj
     WebOnt-allValuesFrom-001
     WebOnt-allValuesFrom-002
