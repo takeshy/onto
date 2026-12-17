@@ -91,9 +91,27 @@ puts after[:latte].ingredients.first.id   # milk
 - `equivalent_to` があるときは、すべての親への所属と、指定したすべての公理を満たす個体をその概念に分類します。親だけを指定しても子には分類しません。
 - `close_property!` は「この個体について、このプロパティの値は列挙したものですべて」と指定します。空のリストを閉じると全称条件は成立します。値の代入後も閉鎖は続きます。`open_property!` で解除できます。
 - `all_values_from(:ingredients, not_a: :Dairy)` の判定には閉鎖と、各材料が Dairy と排他的だという証拠が必要です。未登録や型が不明な材料がある場合、分類は保留されます。
+- `some_values_from(:ingredients, is_a: :Coffee)` は、Coffee に属する既知の材料が一つあれば、未閉鎖でも成立します。閉鎖した材料が空か、すべての材料が Coffee と排他的なら反例です。未登録や型が不明な材料は候補として残ります。
 - 編集には `world[:latte]` を使います。配列・文字列は代入で差し替えます。`assert_type!` と `retract_type!` は明示した型を追加・撤回します。
 - `world.reason` は新しい型が増えなくなるまで推論し、毎回独立した `Snapshot` を返します。`snapshot[:latte]` から他の個体への参照も同じスナップショット内で解決されます。
-- 排他な型が同じ個体に成立した場合や、すでに所属する概念の全称制約に既知の反例がある場合、`world.reason` は `Onto::InconsistencyError` を送出します。最後に成功したスナップショットは引き続き使えます。
+- 排他な型が同じ個体に成立した場合や、すでに所属する概念の制約に既知の反例がある場合、`world.reason` は `Onto::InconsistencyError` を送出します。最後に成功したスナップショットは引き続き使えます。
+
+### 存在制約
+
+`Drink` にオブジェクトプロパティ `:ingredients` があり、`Coffee` を定義したスキーマでは、次の概念を追加できます。
+
+```ruby
+concept :ContainsCoffee do
+  sub_class_of :Drink
+  equivalent_to some_values_from(:ingredients, is_a: :Coffee)
+
+  def coffee_badge
+    "コーヒー入り"
+  end
+end
+```
+
+たとえばオーツミルクとエスプレッソのラテには、材料を閉鎖すると `DairyFree` と `ContainsCoffee` の両方を付与できます。オーツミルクを牛乳に替えて再推論すると、新しいラテには `ContainsCoffee` が残ります。Turtle では存在制約を `owl:someValuesFrom` で表します。存在制約から匿名の個体を生成したり、候補に型を補ったりする処理はありません。
 
 ### プロパティ
 

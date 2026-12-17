@@ -3,6 +3,27 @@
 require_relative "test_helper"
 
 class SnapshotTest < CafeTest
+  def test_concept_methods_cannot_intercept_extension_or_freezing_during_projection
+    schema = Onto.define(prefix: "https://example.org/projection#") do
+      concept :Overrides do
+        def extend(*) = raise("projection called the concept's extend")
+        def freeze = self
+      end
+      concept :Other do
+        def label = "other"
+      end
+    end
+    world = schema.new_world
+    world.individual(:item, type: %i[Overrides Other])
+
+    projected = world.reason[:item]
+    assert_kind_of schema::Overrides, projected
+    assert_kind_of schema::Other, projected
+    assert_equal "other", projected.label
+    assert_predicate projected, :frozen?
+    assert_raises(FrozenError) { projected.instance_variable_set(:@id, :changed) }
+  end
+
   def test_reprojection_removes_methods_and_resolves_references_in_each_snapshot
     CafeDemo.close_ingredients(@world)
     before = @world.reason
