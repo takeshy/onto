@@ -4,6 +4,13 @@ require "onto"
 
 module CatalogDemo
   Catalog = Onto.define(prefix: "https://example.org/catalog#") do
+    concept :CoffeeProduct do
+      sub_class_of :Product
+      equivalent_to has_value(:category, :Coffee, include_narrower: true)
+
+      def coffee_label = "コーヒー商品"
+    end
+
     concept :Product do
       property :category, vocabulary: :MenuTerms, domain: :Product
       property :made_by, domain: :Product, range: :Supplier
@@ -71,6 +78,8 @@ if $PROGRAM_NAME == __FILE__
     puts "上位語  #{terms.by_code("C01").ancestors.map { |t| t.label(:ja) }.join(' → ')}"
     puts "関連語  #{terms[:Coffee].related.first.label(:ja)}"
     puts "該当商品  #{snapshot.subjects(:category, :Latte).map(&:id).join(', ')}"
+    puts "コーヒーと下位語の商品  #{snapshot.subjects(:category, :Coffee, include_narrower: true).map(&:id).join(', ')}"
+    puts snapshot.explain_method(:latte, :coffee_label)
     puts snapshot[:latte].made_by.supplier_label
     puts snapshot.explain(:cafe, :Supplier)
     puts "検証結果  #{CatalogDemo::Profile.validate(snapshot).valid?}"

@@ -73,6 +73,16 @@ module Onto
         lines
       end
 
+      def property_value(schema, spec, value)
+        if spec.vocabulary
+          "<#{schema.vocabulary(spec.vocabulary)[value].iri}>"
+        elsif spec.object?
+          ":#{value}"
+        else
+          JSON.generate(value)
+        end
+      end
+
       def individuals(snapshot)
         lines = []
         snapshot.records.each do |id, rec|
@@ -81,13 +91,7 @@ module Onto
           rec.props.each do |prop, raw|
             spec = snapshot.schema.properties.fetch(prop)
             Array(raw).each do |v|
-              value = if spec.vocabulary
-                        "<#{snapshot.schema.vocabulary(spec.vocabulary)[v].iri}>"
-                      elsif spec.object?
-                        ":#{v}"
-                      else
-                        JSON.generate(v)
-                      end
+              value = property_value(snapshot.schema, spec, v)
               lines << ":#{id} :#{prop} #{value} ."
             end
           end

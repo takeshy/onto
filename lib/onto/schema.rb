@@ -60,6 +60,9 @@ module Onto
       mod.define_singleton_method(:some_values_from) do |prop, is_a:|
         Axioms::SomeValuesFrom.new(prop, is_a)
       end
+      mod.define_singleton_method(:has_value) do |prop, value, include_narrower: false|
+        Axioms::HasValue.new(prop, value, include_narrower: include_narrower)
+      end
       mod.define_singleton_method(:min_cardinality) do |prop, minimum|
         Axioms::MinCardinality.new(prop, minimum)
       end

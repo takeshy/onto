@@ -5,6 +5,11 @@ module Onto
     module Mermaid
       module_function
 
+      def escape(text)
+        text.gsub("#", "#35;").gsub('"', "#quot;").gsub("|", "#124;")
+            .gsub("<", "#60;").gsub(">", "#62;").gsub("\n", "<br/>")
+      end
+
       def taxonomy(schema)
         lines = ["graph TD"]
         schema.concepts.each_value do |meta|

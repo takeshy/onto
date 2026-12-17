@@ -31,8 +31,9 @@ module Onto
       reachable(:broader)
     end
 
-    def descendants
-      reachable(:narrower)
+    # ブロックには見つかった語と、最短経路上の一つ上の語を渡す。
+    def descendants(&block)
+      reachable(:narrower, &block)
     end
 
     def finalize!
@@ -54,10 +55,15 @@ module Onto
     private
 
     def reachable(direction)
-      queue = public_send(direction).dup
+      queue = [self]
       seen = Set.new
       queue.each do |term|
-        queue.concat(term.public_send(direction)) if seen.add?(term)
+        term.public_send(direction).each do |other|
+          next unless seen.add?(other)
+
+          yield other, term if block_given?
+          queue << other
+        end
       end
       seen.to_a.freeze
     end

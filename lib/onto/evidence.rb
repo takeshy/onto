@@ -31,7 +31,7 @@ module Onto
       lines = ["graph TD"]
       walk do |node, _, index, parent, repeated|
         unless repeated
-          text = node.label.gsub('"', "#quot;").gsub("\n", "<br/>")
+          text = Exporters::Mermaid.escape(node.label)
           lines << %Q(  e#{index}["#{text}"])
         end
         lines << "  e#{parent} --> e#{index}" if parent
@@ -49,7 +49,10 @@ module Onto
       when :reason then object
       when :method then ":#{subject} の #{predicate} は :#{object} が提供します。"
       when :closed then ":#{subject} の :#{predicate} は閉鎖済みです。"
-      when :value then ":#{subject} の :#{predicate} に :#{object} が含まれます。"
+      when :value then ":#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
+      when :has_value then ":#{subject} は :#{predicate} に #{object.inspect} を持つ条件を満たします。"
+      when :has_term then ":#{subject} の :#{predicate} に :#{object} またはその下位語が含まれます。"
+      when :broader then ":#{subject} の上位語は :#{object} です。"
       when :inverse then "逆関係により :#{subject} の :#{predicate} に :#{object} が含まれます。"
       when :transitive then "推移関係により :#{subject} の :#{predicate} に :#{object} が含まれます。"
       when :disjoint then ":#{subject} と :#{object} は排他的です。"
