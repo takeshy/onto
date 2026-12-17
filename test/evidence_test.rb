@@ -59,4 +59,24 @@ class EvidenceTest < CafeTest
     assert_includes proof.to_text, ":seed"
     assert_equal 3, proof.to_mermaid.scan("-->").size
   end
+
+  def test_shared_premises_are_expanded_only_once
+    schema = Onto.define(prefix: "https://example.org/shared#") do
+      concept :Pair do
+        property :left
+        property :right
+        equivalent_to some_values_from(:left, is_a: :Item)
+        equivalent_to some_values_from(:right, is_a: :Item)
+      end
+      concept :Item
+    end
+    world = schema.new_world
+    world.individual(:item, type: :Item)
+    world.individual(:pair, type: []) { |pair| pair.left = pair.right = :item }
+    proof = world.reason.evidence(:pair, :Pair)
+    left, right = proof.to_h[:premises]
+    assert_same left.dig(:premises, 0, :premises, 0), right.dig(:premises, 0, :premises, 0)
+    assert_includes proof.to_text, "前掲"
+    assert_equal 1, proof.to_mermaid.scan("明示されています").length
+  end
 end

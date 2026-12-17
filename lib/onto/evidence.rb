@@ -8,7 +8,15 @@ module Onto
     end
 
     def to_h
-      super.merge(premises: premises.map(&:to_h))
+      nodes = []
+      walk do |node, _, index, parent, repeated|
+        unless repeated
+          nodes << { kind: node.kind, subject: node.subject, predicate: node.predicate,
+                     object: node.object, premises: [] }
+        end
+        nodes[parent][:premises] << nodes[index] if parent
+      end
+      nodes.first
     end
 
     def to_text

@@ -51,17 +51,11 @@ module Onto
     end
 
     def explain_not(obj, name)
-      id = obj.respond_to?(:id) ? obj.id : obj
-      meta = @schema.concepts.fetch(name)
-      case membership(id, meta)
-      when :asserted  then return ":#{id} は :#{name} と明示されています。"
-      when :inherited then return ":#{id} は下位概念を通じて :#{name} に属します。"
-      when :inferred  then return ":#{id} は :#{name} と推論されました。"
-      end
+      proof = evidence(obj, name)
+      return proof.label unless proof.kind == :unproven
 
-      reasons = meta.explain_failure(self, id)
-      lines = reasons.each_with_index.map { |r, i| "#{i + 1}. #{r}" }
-      (["[#{id} が :#{name} と推論されない理由]"] + lines).join("\n")
+      lines = proof.premises.each_with_index.map { |reason, i| "#{i + 1}. #{reason.label}" }
+      (["[#{proof.subject} が :#{name} と推論されない理由]"] + lines).join("\n")
     end
 
     def to_mermaid(obj, name)
