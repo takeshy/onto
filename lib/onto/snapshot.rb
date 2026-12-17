@@ -7,9 +7,10 @@ module Onto
     attr_reader :individuals
 
     def initialize(schema, records, types_map, different_pairs = Set.new.freeze, proofs: nil, relations: nil,
-                   exclusions: {}.freeze)
+                   exclusions: {}.freeze, identity: Identity.new)
       types_map.each_value(&:freeze)
-      super(schema, records.freeze, types_map.freeze, different_pairs.freeze, relations: relations, exclusions: exclusions)
+      super(schema, records.freeze, types_map.freeze, different_pairs.freeze, relations: relations, exclusions: exclusions,
+            identity: identity.freeze)
       @proofs = proofs
       @individuals = records.transform_values { |rec| ProjectedIndividual.new(rec, self) }.freeze
       freeze
@@ -21,6 +22,14 @@ module Onto
 
     def diff(after)
       Diff.new(self, after)
+    end
+
+    def identity_pairs
+      pairs = Set.new
+      @identity.each_group do |members|
+        members.sort.combination(2) { |pair| pairs.add(pair.freeze) }
+      end
+      pairs.freeze
     end
 
     def save(path)
@@ -91,6 +100,11 @@ module Onto
       require "rdf/turtle"
       graph = RDF::Graph.new << RDF::Turtle::Reader.new(to_turtle, validate: true)
       if inferred
+        @identity.each_group do |members|
+          members.permutation(2) do |left, right|
+            graph << [RDF::URI("#{@schema.prefix}#{left}"), RDF::OWL.sameAs, RDF::URI("#{@schema.prefix}#{right}")]
+          end
+        end
         @individuals.each do |id, item|
           subject = RDF::URI("#{@schema.prefix}#{id}")
           item.inferred_types.each do |type|

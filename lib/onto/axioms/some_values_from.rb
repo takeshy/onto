@@ -62,11 +62,10 @@ module Onto
           return ["反例: :#{source} の全称制約により :#{@prop} に :#{@required} を含められません。"]
         end
 
-        record = ctx.records.fetch(id)
-        supers.filter_map do |prop|
-          next unless record.closed?(prop)
+        limit = ctx.required_upper_bound(id, @prop, 0)
+        return ["反例: #{limit.label}"] if limit
 
-          candidates = Array(record.props[prop])
+        ctx.closed_lists(id, @prop).filter_map do |prop, candidates|
           if candidates.empty?
             "反例: :#{prop} は空の値集合で閉鎖されています。"
           elsif candidates.all? { |value| ctx.records.key?(value) && ctx.disjoint_from?(value, @required) }

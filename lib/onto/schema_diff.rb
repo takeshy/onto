@@ -139,7 +139,7 @@ module Onto
       compare(path + [:vocabulary], :storage, left.vocabulary, right.vocabulary)
       compare(path + [:multiple], right.multiple == false ? :storage : :api, left.multiple, right.multiple)
       compare(path + [:inverse_of], :reasoning, before.inverses[left.name], after.inverses[right.name])
-      %i[domain range transitive symmetric super_properties].each do |field|
+      %i[domain range transitive symmetric super_properties functional].each do |field|
         compare(path + [field], :reasoning, left.public_send(field), right.public_send(field))
       end
     end

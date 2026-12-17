@@ -21,21 +21,28 @@ module Onto
 
     def run
       value_rules = {}
+      single_rules = {}
       @schema.concepts.each do |type, meta|
         rules = meta.requirements.grep(Axioms::HasValue)
         value_rules[type] = rules unless rules.empty?
+        singles = meta.requirements.select do |rule|
+          (rule.is_a?(Axioms::MaxCardinality) || rule.is_a?(Axioms::ExactCardinality)) && rule.maximum == 1
+        end
+        single_rules[type] = singles.map(&:prop) unless singles.empty?
       end
       required = value_rules.empty? ? [] : required_values(value_rules)
+      refresh = !required.empty?
       loop do
         # 新しい値は関係の推論、domain/range、全称制約や別の同値定義へ波及する。
-        @relations = Relations.new(@schema, @records, required: required) unless required.empty?
+        @relations = Relations.new(@schema, @records, required: required, identity: @identity) if refresh
         infer_property_types
         propagate_universals(@records.each_key)
         classify
-        break if value_rules.empty?
-
-        additions = required_values(value_rules)
-        break if additions.empty?
+        merged = infer_identity(single_rules)
+        shared = share_types
+        additions = value_rules.empty? ? [] : required_values(value_rules)
+        refresh = merged || !additions.empty?
+        break unless refresh || shared
 
         required.concat(additions)
       end
@@ -45,7 +52,7 @@ module Onto
       @exclusions.freeze
       @proofs.each_value(&:freeze)
       Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze,
-                   relations: @relations, exclusions: @exclusions)
+                   relations: @relations, exclusions: @exclusions, identity: @identity)
     end
 
     def evidence(id, type)
@@ -61,6 +68,62 @@ module Onto
     end
 
     private
+
+    # 大域的な functional と、個体の型や閉鎖から判明した上限 1 を検査する。
+    def infer_identity(single_rules)
+      changed = false
+      @relations.functional_groups.each do |edges|
+        first = edges.first
+        limit = Evidence.new(:functional, first.subject, first.predicate, 1)
+        changed = true if identify_targets(edges, limit)
+      end
+      @types_map.each do |id, types|
+        closed = @records.fetch(id).closed_properties
+        next if single_rules.empty? && closed.empty?
+
+        props = closed.select { |prop| inferred_properties(id).key?(prop) }
+        types.each { |type| props.concat(single_rules[type]) if single_rules.key?(type) }
+        props.uniq.each do |prop|
+          values = Array(property_value(id, prop)).uniq
+          next if values.size < 2
+
+          limit = upper_bound(id, prop, 1)
+          next unless limit && limit.object == 1
+
+          edges = values.map { |value| value_evidence(id, prop, value) }
+          changed = true if identify_targets(edges, limit)
+        end
+      end
+      changed
+    end
+
+    def identify_targets(edges, limit)
+      first = edges.first
+      changed = false
+      edges.drop(1).each do |other|
+        changed = true if @identity.connect(first.object, other.object, [limit, first, other])
+      end
+      changed
+    end
+
+    def share_types
+      changed = false
+      @identity.each_group do |members|
+        registered = members.select { |id| @records.key?(id) }
+        sources = {}
+        registered.each { |id| @types_map.fetch(id).each { |type| sources[type] ||= id } }
+        registered.each do |id|
+          sources.each do |type, source|
+            next unless @types_map.fetch(id).add?(type)
+
+            facts = [identity_evidence(id, source), evidence(source, type)]
+            @proofs[id][type] = Evidence.new(:same_type, id, :type, type, facts)
+            changed = true
+          end
+        end
+      end
+      changed
+    end
 
     def required_values(rules)
       additions = {}
@@ -178,7 +241,9 @@ module Onto
           return :all unless axiom.respond_to?(:type_dependencies)
 
           properties.merge(axiom.type_dependencies)
-          counts.merge(axiom.type_dependencies) if axiom.is_a?(Axioms::MinCardinality)
+          if axiom.is_a?(Axioms::MinCardinality) || axiom.is_a?(Axioms::ExactCardinality)
+            counts.merge(axiom.type_dependencies)
+          end
         end
       end
       index = {}
@@ -260,6 +325,9 @@ module Onto
 
     def check_consistency!
       errors = []
+      @different_pairs.each do |left, right|
+        errors << ":#{left} と :#{right} は別個体と明示されていますが、同一個体と推論されました。" if same_as?(left, right)
+      end
       @types_map.each do |id, types|
         check_closures(id, errors)
         # 各集合は祖先を含むため、宣言されたペアを一度ずつ調べればよい。

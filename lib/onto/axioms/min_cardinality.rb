@@ -57,15 +57,10 @@ module Onto
       end
 
       def contradictions(ctx, id)
-        record = ctx.records.fetch(id)
-        ctx.schema.super_properties_of(@prop).filter_map do |prop|
-          next unless record.closed?(prop)
+        limit = ctx.upper_bound(id, @prop, @minimum - 1)
+        return [] unless limit
 
-          count = Array(record.props[prop]).uniq.size
-          next if count >= @minimum
-
-          "反例: 閉鎖された :#{prop} は最大 #{count} 個で、必要な #{@minimum} 個に届きません。"
-        end
+        ["反例: #{limit.label} 必要な #{@minimum} 個に届きません。"]
       end
 
       def to_turtle_expr
@@ -98,9 +93,11 @@ module Onto
 
       def guaranteed_by(ctx, id, except = nil)
         ctx.requirement_source(id, except: except) do |rule|
-          next false unless rule.is_a?(MinCardinality) || rule.is_a?(SomeValuesFrom)
-
-          lower_bound = rule.is_a?(MinCardinality) ? rule.minimum : 1
+          lower_bound = case rule
+                        when MinCardinality, ExactCardinality then rule.minimum
+                        when SomeValuesFrom then 1
+                        else next false
+                        end
           lower_bound >= @minimum && ctx.schema.super_properties_of(rule.prop).include?(@prop)
         end
       end

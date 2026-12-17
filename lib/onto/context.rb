@@ -7,11 +7,13 @@ module Onto
 
     attr_reader :schema, :records, :types_map, :different_pairs
 
-    def initialize(schema, records, types_map, different_pairs = Set.new.freeze, relations: nil, exclusions: {}.freeze)
+    def initialize(schema, records, types_map, different_pairs = Set.new.freeze, relations: nil, exclusions: {}.freeze,
+                   identity: Identity.new)
       @schema, @records, @types_map = schema, records, types_map
+      @identity = identity
       @different_pairs = different_pairs
       @exclusions = exclusions
-      @relations = relations || Relations.new(schema, records)
+      @relations = relations || Relations.new(schema, records, identity: identity)
       @universal_rules = {}
       schema.concepts.each do |type, meta|
         rules = meta.requirements.grep(Axioms::Universal)
@@ -22,6 +24,63 @@ module Onto
 
     def property_value(id, prop)
       @relations.value(@records.fetch(id), prop)
+    end
+
+    def same_as?(left, right)
+      @identity.same?(left, right)
+    end
+
+    def identity_evidence(left, right)
+      @identity.proof(left, right)
+    end
+
+    def closed_lists(id, prop)
+      return enum_for(__method__, id, prop) unless block_given?
+
+      @schema.super_properties_of(prop).each do |name|
+        @identity.members(id).each do |owner|
+          record = @records[owner]
+          yield name, Array(record.props[name]).uniq, owner if record&.closed?(name)
+        end
+      end
+    end
+
+    # 閉鎖の上限は明示した候補だけで数える。同一と証明された別名は一つにまとめる。
+    def upper_bound(id, prop, threshold, except: nil)
+      return if threshold.negative?
+
+      if threshold >= 1
+        functional = @schema.super_properties_of(prop).find { |name| @schema.property!(name).functional }
+        return Evidence.new(:functional, id, functional, 1) if functional
+      end
+      closed_lists(id, prop) do |name, listed, owner|
+        groups = listed.group_by { |value| @identity.members(value).first }
+        next if groups.size > threshold
+
+        facts = [Evidence.new(:closed, owner, name, true)]
+        facts << identity_evidence(owner, id) if owner != id
+        groups.each_value do |values|
+          facts << value_evidence(owner, name, values.first)
+          values.drop(1).each { |other| facts << identity_evidence(values.first, other) }
+        end
+        return Evidence.new(:upper_bound, id, name, groups.size, facts)
+      end
+      required_upper_bound(id, prop, threshold, except: except)
+    end
+
+    def required_upper_bound(id, prop, threshold, except: nil)
+      supers = @schema.super_properties_of(prop)
+      @types_map.fetch(id).each do |type|
+        next if type == except
+
+        @schema.concepts.fetch(type).requirements.each do |rule|
+          next unless rule.is_a?(Axioms::MaxCardinality) || rule.is_a?(Axioms::ExactCardinality)
+          next unless rule.maximum <= threshold && supers.include?(rule.prop)
+
+          return Evidence.new(:upper_bound, id, rule.prop, rule.maximum, [evidence(id, type)])
+        end
+      end
+      nil
     end
 
     def inferred_properties(id)

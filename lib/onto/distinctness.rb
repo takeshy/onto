@@ -63,6 +63,18 @@ module Onto
     def direct_difference(left, right)
       return if left == right
       return Evidence.new(:different, left, :different_from, right) if @different_pairs.include?([left, right].sort)
+      unless @identity.empty? || @different_pairs.empty?
+        @identity.members(left).each do |a|
+          @identity.members(right).each do |b|
+            next unless @different_pairs.include?([a, b].sort)
+
+            facts = [Evidence.new(:different, a, :different_from, b)]
+            facts << identity_evidence(left, a) if a != left
+            facts << identity_evidence(right, b) if b != right
+            return Evidence.new(:different_alias, left, :different_from, right, facts)
+          end
+        end
+      end
 
       lt, rt = @types_map[left], @types_map[right]
       return unless lt && rt

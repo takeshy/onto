@@ -62,11 +62,10 @@ module Onto
       def contradictions(ctx, id)
         return [] unless @match.property.object?
 
-        record = ctx.records.fetch(id)
-        ctx.schema.super_properties_of(@prop).filter_map do |prop|
-          next unless record.closed?(prop)
+        limit = ctx.required_upper_bound(id, @prop, 0)
+        return ["反例: #{limit.label}"] if limit
 
-          listed = Array(record.props[prop])
+        ctx.closed_lists(id, @prop).filter_map do |prop, listed|
           if listed.empty?
             "反例: :#{prop} は空の値集合で閉鎖されています。"
           elsif listed.all? { |candidate| ctx.different?(candidate, @value) }

@@ -61,7 +61,8 @@ module Onto
       end
       mod.define_singleton_method(:sub_class_of) do |parent|
         case parent
-        when Axioms::Universal, Axioms::SomeValuesFrom, Axioms::HasValue, Axioms::MinCardinality
+        when Axioms::Universal, Axioms::SomeValuesFrom, Axioms::HasValue,
+             Axioms::MinCardinality, Axioms::MaxCardinality, Axioms::ExactCardinality
           meta.restrictions << parent
         else
           meta.parents << Onto.name!(parent)
@@ -86,6 +87,12 @@ module Onto
       end
       mod.define_singleton_method(:min_cardinality) do |prop, minimum|
         Axioms::MinCardinality.new(prop, minimum)
+      end
+      mod.define_singleton_method(:max_cardinality) do |prop, maximum|
+        Axioms::MaxCardinality.new(prop, maximum)
+      end
+      mod.define_singleton_method(:exact_cardinality) do |prop, count|
+        Axioms::ExactCardinality.new(prop, count)
       end
       mod.define_singleton_method(:property_chain) do |path, implies:|
         schema.property_chain(path, implies: implies)

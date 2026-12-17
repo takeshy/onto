@@ -87,6 +87,16 @@ module Onto
       when :all_values_from_not then ":#{subject} の :#{predicate} の全要素が :#{object} と排他的です。"
       when :all_values_from then ":#{subject} の :#{predicate} の全要素が :#{object} に属します。"
       when :min_cardinality then ":#{subject} の :#{predicate} には異なる値が #{object} 個以上あります。"
+      when :max_cardinality then ":#{subject} の :#{predicate} は #{object} 個以下です。"
+      when :exact_cardinality then ":#{subject} の :#{predicate} はちょうど #{object} 個です。"
+      when :upper_bound
+        source = premises.first.kind == :closed ? "閉鎖" : ":#{premises.first.object} の制約"
+        "#{source}により :#{subject} の :#{predicate} は最大 #{object} 個です。"
+      when :functional then ":#{predicate} は functional のため、値は最大 1 個です。"
+      when :same_as then ":#{subject} と :#{object} は同一個体です。"
+      when :same_type then "同一性により :#{subject} は :#{object} に属します。"
+      when :same_value then "同一性により :#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
+      when :different_alias then "同一性により :#{subject} と :#{object} は別個体です。"
       when :axiom then ":#{subject} は #{object} の条件を満たします。"
       end
     end

@@ -6,15 +6,18 @@ module Onto
     EMPTY = {}.freeze
     private_constant :EMPTY
 
-    def initialize(schema)
+    def initialize(schema, identity)
       @schema = schema
+      @identity = identity
       @graph = {}
       @incoming = {}
       @chains = {}
       @pending = []
       @transitive = Set.new
       schema.properties.each_value do |spec|
-        @graph[spec.name] = {} if spec.transitive || spec.symmetric || schema.inverses.key?(spec.name)
+        if !identity.empty? || spec.functional || spec.transitive || spec.symmetric || schema.inverses.key?(spec.name)
+          @graph[spec.name] = {}
+        end
         spec.super_properties.each do |parent|
           @graph[spec.name] ||= {}
           @graph[parent] ||= {}
@@ -74,6 +77,10 @@ module Onto
     def apply_rules(edge)
       source, prop, target = edge.subject, edge.predicate, edge.object
       spec = @schema.property!(prop)
+      @identity.each_neighbor(source) { |other, same| add(other, prop, target, :same_value, [edge, same]) }
+      if spec.object?
+        @identity.each_neighbor(target) { |other, same| add(source, prop, other, :same_value, [edge, same]) }
+      end
       spec.super_properties.each { |parent| add(source, parent, target, :sub_property, [edge]) }
       add(target, prop, source, :symmetric, [edge]) if spec.symmetric
       inverse = @schema.inverses[prop]

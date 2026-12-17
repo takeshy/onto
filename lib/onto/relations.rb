@@ -3,18 +3,20 @@
 module Onto
   # 展開済みのグラフから明示した値と推論した値を区別して投影する。
   class Relations
-    attr_reader :unregistered_ranges
+    attr_reader :unregistered_ranges, :functional_groups
 
     EMPTY = {}.freeze
     private_constant :EMPTY
 
-    def initialize(schema, records, required: [])
+    def initialize(schema, records, required: [], identity: Identity.new)
       @inferred = {}
       @values = {}
       @proofs = {}
       @unregistered_ranges = []
-      graph = RelationClosure.new(schema).expand(records, required)
+      @functional_groups = []
+      graph = RelationClosure.new(schema, identity).expand(records, required)
       store_results(graph, schema, records)
+      @functional_groups.freeze
       @unregistered_ranges.freeze
       @inferred.each_value(&:freeze)
       @inferred.freeze
@@ -43,6 +45,7 @@ module Onto
       graph.each do |prop, edges|
         spec = schema.property!(prop)
         edges.each do |id, targets|
+          @functional_groups << targets.values.freeze if spec.functional && targets.size > 1
           unless records.key?(id)
             # 未登録の始点は投影しない。登録済みの終点に対する range は有効。
             if spec.range
