@@ -4,10 +4,16 @@ module Onto
   class World
     attr_reader :schema, :asserted_identity_pairs
 
-    def initialize(schema)
-      @schema, @records = schema, {}
-      @different_pairs = Set.new.freeze
-      @asserted_identity_pairs = Set.new.freeze
+    def initialize(schema, source: nil)
+      unless source.nil? || (source.is_a?(Snapshot) && source.schema.equal?(schema))
+        raise ArgumentError, "同じスキーマの Snapshot が必要です"
+      end
+
+      @schema = schema
+      # Snapshot の Record が持つ明示した事実だけを編集可能なコピーに戻す。
+      @records = source ? source.records.transform_values(&:dup) : {}
+      @different_pairs = source ? source.different_pairs : Set.new.freeze
+      @asserted_identity_pairs = source ? source.asserted_identity_pairs : Set.new.freeze
     end
 
     def individual(id, type: [])
@@ -45,9 +51,18 @@ module Onto
       @asserted_identity_pairs = (@asserted_identity_pairs - [id_pair(left, right)]).freeze
     end
 
-    def reason
-      Reasoner.new(@schema, @records.transform_values(&:dup_frozen).freeze, @different_pairs,
-                   asserted_identity_pairs: @asserted_identity_pairs).run
+    def reason(strict_methods: false)
+      raise ArgumentError, "strict_methods は真偽値で指定してください" unless [true, false].include?(strict_methods)
+
+      snapshot = Reasoner.new(@schema, @records.transform_values(&:dup_frozen).freeze, @different_pairs,
+                              asserted_identity_pairs: @asserted_identity_pairs).run
+      strict_methods ? snapshot.check_method_conflicts! : snapshot
+    end
+
+    def what_if(&edit)
+      raise ArgumentError, "what_if に編集ブロックが必要です" unless edit
+
+      reason.what_if(&edit)
     end
 
     def save(path)

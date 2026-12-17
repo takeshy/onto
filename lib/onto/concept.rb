@@ -17,6 +17,17 @@ module Onto
       @parents, @axioms, @properties = [], [], []
       @restrictions = []
       @keys = []
+      @readers = {}
+    end
+
+    def register_reader(name)
+      @properties << name
+      reader = @mod.instance_method(name)
+      @readers[name] = reader if reader.owner.equal?(@mod)
+    end
+
+    def property_reader?(name)
+      @readers.key?(name) && @readers[name] == @mod.instance_method(name)
     end
 
     def finalize!(schema)
@@ -44,6 +55,7 @@ module Onto
       @axioms.freeze
       @restrictions.freeze
       @properties.freeze
+      @readers.freeze
       @annotations.freeze
       @mod.freeze
       freeze

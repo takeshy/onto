@@ -64,6 +64,8 @@ module Onto
         source = predicate == :nested ? "参照元の制約" : ":#{premises.first.object} の定義（#{predicate}）"
         "#{source}を :#{subject} に適用します。#{requirement_label}"
       when :method then ":#{subject} の #{predicate} は :#{object} が提供します。"
+      when :method_conflict
+        ":#{predicate} の競合。Ruby の探索順は #{object.map(&:inspect).join(' → ')} です。"
       when :closed then ":#{subject} の :#{predicate} は閉鎖済みです。"
       when :value then ":#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
       when :reflexive then ":#{predicate} は反射的なので :#{subject} は自身を指します。"

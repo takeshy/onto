@@ -65,6 +65,10 @@ module Onto
         change.changed_method_owners.each do |method, (old_type, new_type)|
           lines << "  #{method} の提供元  :#{old_type} → :#{new_type}"
         end
+        change.changed_method_conflicts.each do |method, pair|
+          states = pair.map { |types| types ? types.map(&:inspect).join("、") : "なし" }
+          lines << "  #{method} の競合  #{states.join(' → ')}"
+        end
         change.deltas.each do |label, names|
           lines << "  #{label}  #{names.join(', ')}" unless names.empty?
         end
@@ -79,7 +83,7 @@ module Onto
 
     class IndividualChange
       attr_reader :status, :added_types, :removed_types, :retained_types,
-                  :added_methods, :removed_methods, :changed_method_owners,
+                  :added_methods, :removed_methods, :changed_method_owners, :changed_method_conflicts,
                   :changed_properties, :changed_inferred_properties, :added_assertions, :removed_assertions,
                   :closed_properties, :opened_properties, :added_negatives, :removed_negatives
 
@@ -125,21 +129,24 @@ module Onto
         # 同じスキーマで所属する型が同じなら、概念の合成順も同じ。
         if before.schema.equal?(after.schema) && added_types.empty? && removed_types.empty?
           @added_methods = @removed_methods = [].freeze
-          @changed_method_owners = {}.freeze
+          @changed_method_owners = @changed_method_conflicts = {}.freeze
           return
         end
 
-        old_owners = method_owners(before, id)
-        new_owners = method_owners(after, id)
+        previous = resolution(before, id)
+        current = resolution(after, id)
+        old_owners = previous&.owners || {}
+        new_owners = current&.owners || {}
         @added_methods = (new_owners.keys - old_owners.keys).sort.freeze
         @removed_methods = (old_owners.keys - new_owners.keys).sort.freeze
         shared = old_owners.keys & new_owners.keys
         @changed_method_owners = changed_values(old_owners, new_owners, shared)
+        @changed_method_conflicts = changed_values(previous&.conflicts || {}, current&.conflicts || {})
       end
 
-      def method_owners(snapshot, id)
+      def resolution(snapshot, id)
         item = snapshot.individuals[id]
-        item ? ProjectedIndividual.method_owners(item, snapshot.schema) : {}
+        MethodResolution.new(item, snapshot.schema) if item
       end
 
       def changed_values(before, after, keys = before.keys | after.keys)
@@ -152,7 +159,8 @@ module Onto
         return :added unless old_record
         return :removed unless new_record
         return :changed unless added_types.empty? && removed_types.empty?
-        return :changed unless added_methods.empty? && removed_methods.empty? && changed_method_owners.empty?
+        return :changed unless added_methods.empty? && removed_methods.empty? &&
+                               changed_method_owners.empty? && changed_method_conflicts.empty?
         return :changed unless old_record.asserted_types == new_record.asserted_types
         return :changed unless old_record.closed_properties == new_record.closed_properties
         return :changed unless added_negatives.empty? && removed_negatives.empty?

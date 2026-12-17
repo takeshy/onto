@@ -27,6 +27,16 @@ module Onto
       Diff.new(self, after)
     end
 
+    def to_world
+      World.new(@schema, source: self)
+    end
+
+    def what_if(&edit)
+      raise ArgumentError, "what_if に編集ブロックが必要です" unless edit
+
+      Preview.new(self) { to_world.tap(&edit) }
+    end
+
     def asserted_identity_pairs
       @identity.asserted_pairs
     end
@@ -92,11 +102,44 @@ module Onto
       evidence(obj, name).to_text
     end
 
-    def explain_method(obj, method)
+    def method_providers(obj, method)
       id = obj.respond_to?(:id) ? obj.id : obj
-      owners = ProjectedIndividual.method_owners(self[id], @schema)
-      type = owners.fetch(method) { raise ArgumentError, ":#{id} に概念の公開メソッド #{method} がありません" }
-      Evidence.new(:method, id, method, type, [evidence(id, type)]).to_text
+      MethodResolution.new(self[id], @schema).providers.fetch(method) { [].freeze }
+    end
+
+    def method_conflicts(obj = nil)
+      unless obj.nil?
+        id = obj.respond_to?(:id) ? obj.id : obj
+        return MethodResolution.new(self[id], @schema).conflicts
+      end
+
+      @individuals.each_key.each_with_object({}) do |id, found|
+        conflicts = method_conflicts(id)
+        found[id] = conflicts unless conflicts.empty?
+      end.freeze
+    end
+
+    def check_method_conflicts!
+      found = method_conflicts
+      raise MethodConflictError.new(found) unless found.empty?
+
+      self
+    end
+
+    def method_evidence(obj, method)
+      id = obj.respond_to?(:id) ? obj.id : obj
+      resolution = MethodResolution.new(self[id], @schema)
+      type = resolution.owners.fetch(method) { raise ArgumentError, ":#{id} に概念の公開メソッド #{method} がありません" }
+      facts = [evidence(id, type)]
+      if (types = resolution.conflicts[method])
+        others = (types - [type]).map { |other| evidence(id, other) }
+        facts << Evidence.new(:method_conflict, id, method, types, others)
+      end
+      Evidence.new(:method, id, method, type, facts)
+    end
+
+    def explain_method(obj, method)
+      method_evidence(obj, method).to_text
     end
 
     def explain_not(obj, name)

@@ -2,49 +2,27 @@
 
 module Onto
   # 旧 Snapshot の明示した事実だけを新スキーマに写して再推論する。
-  class SchemaPreview
-    Issue = Data.define(:stage, :id, :field, :message) do
-      def explain
-        [id&.inspect, field&.inspect, message].compact.join("  ")
-      end
-    end
-
-    attr_reader :issues, :snapshot, :diff, :conflicts
-
+  class SchemaPreview < Preview
     def initialize(comparison, source)
       unless source.is_a?(Snapshot) && source.schema.equal?(comparison.before)
         raise ArgumentError, "変更前のスキーマで作成した Snapshot が必要です"
       end
 
-      @issues = []
-      @conflicts = [].freeze
-      if comparison.before.prefix != comparison.after.prefix
-        issue(:schema, nil, :prefix, "名前空間が異なるため、同じ ID として比較できません。")
-      else
+      super(source, comparison: comparison) do
+        if comparison.before.prefix != comparison.after.prefix
+          issue(:schema, nil, :prefix, "名前空間が異なるため、同じ ID として比較できません。")
+          next
+        end
+
         world = comparison.after.new_world
         source.records.each_value { |record| copy_record(source.schema, record, world) }
         source.different_pairs.each { |left, right| world.assert_different!(left, right) }
         source.asserted_identity_pairs.each { |left, right| world.assert_same!(left, right) }
-        @snapshot = reason(world) if @issues.empty?
-        @diff = Diff.new(source, @snapshot, comparison: comparison) if @snapshot
+        world
       end
-      @issues.freeze
-      freeze
-    end
-
-    def success?
-      issues.empty?
-    end
-
-    def explain
-      success? ? diff.explain : issues.map(&:explain).join("\n")
     end
 
     private
-
-    def issue(stage, id, field, message)
-      @issues << Issue.new(stage, id, field, message.freeze)
-    end
 
     def copy_record(schema, record, world)
       copy = world.individual(record.id)
@@ -80,14 +58,6 @@ module Onto
       rescue ArgumentError => e
         issue(:facts, record.id, name, e.message)
       end
-    end
-
-    def reason(world)
-      world.reason
-    rescue InconsistencyError, ArgumentError => e
-      @conflicts = e.conflicts if e.is_a?(InconsistencyError)
-      issue(:reasoning, nil, nil, e.message)
-      nil
     end
   end
 end

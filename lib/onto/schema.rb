@@ -128,7 +128,6 @@ module Onto
         end
         schema.properties[prop] = spec
         spec.disjoint_properties.each { |other| schema.disjoint_properties(prop, other) }
-        meta.properties << prop
         define_method(prop) do
           raw = @snapshot.property_value(@id, prop)
           next raw if spec.vocabulary
@@ -139,6 +138,7 @@ module Onto
             @snapshot.resolve(raw)
           end
         end
+        meta.register_reader(prop)
       end
 
       mod.module_eval(&block) if block
