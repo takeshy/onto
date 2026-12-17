@@ -1,19 +1,21 @@
 # Onto の公開 API
 
-0.12 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.13 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
 | スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`super_properties_of`、`property_chains`、`to_turtle` |
 | 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、閉鎖・解除 |
 | 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
-| 検索・検証 | `instances_of`、`subjects`、`shortest_path`、`different?`、`Onto.profile`、`validate`、`to_shacl` |
-| 根拠 | `evidence`、`value_evidence`、`relation_evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
+| 検索・検証 | `instances_of`、`subjects`、`shortest_path`、`different?`、`same_as?`、`identity_pairs`、`Onto.profile`、`validate`、`to_shacl` |
+| 根拠 | `evidence`、`value_evidence`、`relation_evidence`、`identity_evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
 | 保存・移行 | `save`、`load_world`、`diff`、`with_term_replacements`、スキーマ比較と `preview` |
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
 
+- 0.13 では `max_cardinality`、`exact_cardinality`、`functional: true` を追加しました。既存の閉鎖でも候補が一つに確定すれば別名の同一性を推論します。型・値・メソッドが増えたり、相異性や排他性との矛盾が判明したりすることがあります。複数の ID を返し得る参照では `multiple: false` の指定を確認してください。
+- `snapshot.same_as?(a, b)` は同一性を証明できたときに真を返します。`identity_evidence(a, b)` はその根拠または `nil`、`identity_pairs` は異なる ID 間の証明済みの組を Set で返します。`diff` で `added_identity_pairs` と `removed_identity_pairs` を確認できます。保存形式は変わりません。
 - 0.12 からオブジェクトプロパティに `sub_property_of`、`symmetric: true`、`property_chain` を指定できます。`relation_evidence` の根拠に `:sub_property`、`:symmetric`、`:property_chain` が加わります。連鎖の `premises` は始点から終点までの順です。これらの規則の変更はスキーマ差分で `:reasoning` に分類します。
 - 0.11 から `sub_class_of` に制約を渡して必要条件を指定できます。既存の `equivalent_to has_value(...)` も、型に所属していれば値を導出します。特に明示型を与えているデータでは、追加の値や型、閉鎖との矛盾、`multiple: false` の複数値エラーを確認してください。編集データの形式は変わりません。
 - `snapshot.value_evidence(id, prop, value)` は正規化済みの値（参照・語彙は Symbol、リテラルはその値）の根拠を返し、値がなければ `nil` を返します。`has_value` で追加した値の根拠は `:required_value` です。

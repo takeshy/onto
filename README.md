@@ -17,6 +17,7 @@ ruby -Ilib examples/library.rb
 ruby -Ilib examples/latte.rb
 ruby -Ilib examples/regions.rb
 ruby -Ilib examples/origins.rb
+ruby -Ilib examples/orders.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -54,7 +55,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.12.0.gem
+gem install ./pkg/onto-0.13.0.gem
 ```
 
 ## 最小例
@@ -420,7 +421,7 @@ end
 | `impact` | 比較する項目の例 |
 | --- | --- |
 | `:storage` | 名前空間・版の変更、概念・プロパティ・語彙・語の削除、値の型や参照語彙の変更、単一値への制限 |
-| `:reasoning` | 親とその順序、公理、排他関係、逆関係、推移性、対称性、プロパティ階層と連鎖、domain、range、語の上下関係 |
+| `:reasoning` | 親とその順序、公理、排他関係、逆関係、推移性、対称性、`functional`、プロパティ階層と連鎖、domain、range、語の上下関係 |
 | `:api` | 公開メソッドの追加・削除・引数、プロパティの読み取りメソッド、配列への変換 |
 | `:metadata` | タイトル、ラベル、語彙コード、非推奨・後継語、関連語や他の語彙との対応 |
 
@@ -549,9 +550,9 @@ before[:kyoto].country_badge                     # => "国内"
 - 逆関係の両方をオブジェクトプロパティとして宣言します。`inverse_of` は片側の指定で双方向に効きます。各プロパティに指定できる相手は一つで、自分自身も指定できます。
 - 推移関係では一歩以上の経路をたどります。循環があれば自分自身も参照先になります。明示した値の後に、新たに判明した ID を重複なく名前順に加えます。未登録の ID は Symbol のままです。
 - 複数の参照先があり得る場合は `multiple: true` を推奨します。`multiple: false` で推論後に複数の ID があると `ArgumentError` になります。
-- 閉鎖した一覧が空なら、新たな参照は矛盾です。一覧が空でなければ、新しい ID が列挙済みの全候補と別個体だと証明できたときに `Onto::InconsistencyError` になります。ID の違いだけでは別個体とみなしません。候補の同一性を推論して統合する機能はありません。
+- 閉鎖した一覧が空なら、新たな参照は矛盾です。一覧が空でなければ、新しい ID が列挙済みの全候補と別個体だと証明できたときに `Onto::InconsistencyError` になります。ID の違いだけでは別個体とみなしません。候補が一つに確定しているときは、追加の参照先もその候補と同一だと推論します。
 
-Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitiveProperty` で表します。OWL 2 DL では連鎖の定義に正則性が必要です。推移プロパティや連鎖の結論など、非単純なプロパティには `min_cardinality` を指定できません。Onto はこれらの [OWL 2 DL の制約](https://www.w3.org/TR/owl2-syntax/#Global_Restrictions_on_Axioms_in_OWL_2_DL)を検査しません。
+Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitiveProperty` で表します。OWL 2 DL では連鎖の定義に正則性が必要です。推移プロパティや連鎖の結論など、非単純なプロパティには個数制約や `functional: true` を指定できません。Onto はこれらの [OWL 2 DL の制約](https://www.w3.org/TR/owl2-syntax/#Global_Restrictions_on_Axioms_in_OWL_2_DL)を検査しません。
 
 ## 推論と編集
 
@@ -727,6 +728,62 @@ end
 
 閉鎖した候補の ID が必要数より少なければ反例です。候補が十分あっても相異性の証拠が不足していれば未確定です。三つ以上を数えるには、選んだすべての組について相異性が必要です。Turtle は制約を `owl:minCardinality`、明示した相異性を `owl:differentFrom` で表します。
 
+### 上限と厳密個数
+
+0.13 から `max_cardinality(:items, 2)` と `exact_cardinality(:items, 2)` を `equivalent_to` と `sub_class_of` に指定できます。対象はオブジェクトプロパティで、個数は 0 以上の整数です。
+
+[注文の例](examples/orders.rb)では、商品が 2 個以下の注文を `SmallOrder`、ちょうど 2 個の注文を `PairOrder` と定義します。ラテとケーキの ID を二つ登録した段階では、個数は確定しません。
+
+| 商品の情報 | 2 個以下 | ちょうど 2 個 |
+| --- | --- | --- |
+| 2 ID、未閉鎖、相異性が不明 | 未確定 | 未確定 |
+| 2 ID で閉鎖、相異性が不明 | 成立 | 未確定 |
+| 2 ID で閉鎖、別個体と証明済み | 成立 | 成立 |
+| 3 個が互いに別個体と証明済み | 反例 | 反例 |
+
+```ruby
+require_relative "examples/orders"
+
+world = OrdersDemo.new_world
+before = world.reason
+before[:order].is_a?(OrdersDemo::Shop::SmallOrder)  # => true
+before[:order].respond_to?(:offer)                  # => false
+puts before.explain_not(:order, :PairOrder)
+
+world.assert_different!(:latte, :cake)
+after = world.reason
+after[:order].offer                                 # => "ペア割引"
+puts after.explain_method(:order, :offer)
+```
+
+上限は閉鎖、所属する型の必要条件、または `functional` で証明できます。上位プロパティの上限は下位にも適用します。厳密個数には同じ数の下限と上限が必要です。型が値の存在だけを保証する場合、架空の ID は作りません。Turtle では上限を `owl:maxCardinality`、厳密個数を `owl:cardinality` で表します。
+
+### 購入者の別名と同一性
+
+注文の購入者は最大 1 人です。`property :buyer, multiple: true, functional: true` と宣言し、同じ注文にオンライン ID と店頭 ID があれば、両者は同じ購入者だと推論します。購入者の存在自体は保証しません。
+
+```ruby
+require_relative "examples/orders"
+
+world = OrdersDemo.new_world
+before = world.reason
+before.same_as?(:online, :store)          # => true
+before[:order].buyer.map(&:id)           # => [:online, :store]
+before[:store].member_badge              # => "会員"
+puts before.identity_evidence(:online, :store).to_text
+
+world[:order].buyer = [:online]
+after = world.reason
+after.same_as?(:online, :store)           # => false
+after.different?(:online, :store)         # => false
+before.diff(after).removed_identity_pairs # => Set[[:online, :store]]
+```
+
+- `functional: true` は全個体に対する上限 1 で、Turtle では `owl:FunctionalProperty` です。型の制約や閉鎖から上限 1 が分かった個体でも同じ推論が働きます。相異性や排他な型と衝突した場合は `Onto::InconsistencyError` になります。
+- 同じ個体を指す ID ごとに投影を保ち、型・値・参照を共有します。`multiple: false` は Ruby 側で単一の値を要求します。別名が複数返る場合にも `ArgumentError` になるため、配列で受け取る場合は `multiple: true` を使います。
+- 再推論で同一性の根拠が消えれば、共有されていたメソッドも新しい結果から外れます。保存と Turtle 出力には明示した事実だけを使います。推論込みの SPARQL では別名間の `owl:sameAs` も検索できます。
+- 同一性の明示入力、上限 2 以上で候補の組み合わせを網羅して同一性を導く推論、型で数える対象を絞る個数制約には対応していません。`same_as?` と `different?` が両方とも偽なら、同一か別個体かは未確定です。
+
 ### プロパティ
 
 | 宣言 | 値 | 閉鎖 |
@@ -780,15 +837,15 @@ bundle exec rake build
 
 ### W3C の OWL 2 テスト
 
-`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 31 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 39 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
 
-含意 26 件、非含意 2 件、不整合 3 件を検査します。対象は型の継承、排他性、個体の相異性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+含意 32 件、非含意 2 件、不整合 5 件を検査します。対象は型の継承、排他性、個体の相異性、個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-カフェ、図書リスト、ラテ、原料の固定例 10 件に加え、既定では乱数シード 1729 でカフェと原料の例を各 64 件生成します（合計 138 件）。`COUNT` はそれぞれの生成件数です。登録順、型、参照、閉鎖、相異性を変え、推論前の `world.to_turtle` を HermiT に読み込ませます。不整合の有無と、整合している場合は全個体の名前付きの型と個体間の参照を比較します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+カフェ、図書リスト、ラテ、原料、注文の固定例 13 件に加え、既定では乱数シード 1729 でカフェ、原料、注文の例を各 64 件生成します（合計 205 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300
@@ -797,7 +854,7 @@ bundle exec rake benchmark
 
 ### 推論の性能
 
-初回の分類後は、型が増えた個体とその型に依存する参照元を再検査します。最小個数の判定では、比較する個体の参照先も依存関係に含めます。依存先を宣言していない拡張公理がある場合は全件を再検査します。この索引は `reason` の呼び出しごとに必要になった時点で作ります。
+初回の分類後は、型が増えた個体とその型に依存する参照元を再検査します。最小個数と厳密個数の判定では、比較する個体の参照先も依存関係に含めます。依存先を宣言していない拡張公理がある場合は全件を再検査します。この索引は `reason` の呼び出しごとに必要になった時点で作ります。
 
 ベンチマークは登録順の異なる参照の連鎖と独立した個体群について、推論と投影の時間とオブジェクト数を計測します。`ruby -Ilib benchmark/reason.rb 3000 3` で個体数を 3,000、計測回数を 3 に指定できます。
 
