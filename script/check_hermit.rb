@@ -19,6 +19,7 @@ require_relative "../examples/review"
 require_relative "../examples/picks"
 require_relative "../examples/trays"
 require_relative "../examples/members"
+require_relative "../examples/shifts"
 
 module HermitComparison
   module_function
@@ -252,6 +253,22 @@ module HermitComparison
     world
   end
 
+  def generate_shifts(random)
+    world = ShiftsDemo::Cafe.new_world
+    ids = %i[aya kei morning]
+    ids.shuffle(random: random).each { |id| world.individual(id, type: :Staff) }
+    ids.each do |id|
+      %i[mentors replaces can_cover assigned unavailable].each do |prop|
+        world[id].public_send("#{prop}=", ids.sample(random: random)) if random.rand(4).zero?
+        world.assert_not!(id, prop, ids.sample(random: random)) if random.rand(6).zero?
+      end
+      world[id].confirmed = random.rand(2).zero?
+      world.assert_not!(id, :confirmed, false) if random.rand(6).zero?
+    end
+    world.assert_same!(*ids.sample(2, random: random)) if random.rand(4).zero?
+    world
+  end
+
   def generate_members(random)
     world = MembersDemo::Cafe.new_world
     tokens = %i[first second]
@@ -371,6 +388,7 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return ShiftsDemo::Cafe.concepts.keys if name.start_with?("shifts-")
     return %i[Group Limited Duo Trio] if name == "anonymous-tray"
     return %i[Local HasLocal NoLocal Two Small One NoSome NoAll NoMin NoMax NoExact] if name.start_with?("denial-")
     return TraysDemo::Cafe.concepts.keys if name.start_with?("tray-")
@@ -403,6 +421,11 @@ module HermitComparison
 
       snap.records.each_key do |id|
         Array(snap.property_value(id, prop)).uniq.each { |target| rows << "#{id} #{prop} #{target}" }
+        if snap.schema.equal?(ShiftsDemo::Cafe)
+          snap.records.each_key do |target|
+            rows << "#{id} not #{prop} #{target}" if snap.classify_value(id, prop, target) == :refuted
+          end
+        end
       end
     end
     rows.sort
@@ -648,6 +671,24 @@ module HermitComparison
     cases["members-missing"][:store].number = []
     cases["members-conflict"] = MembersDemo.new_world
     cases["members-conflict"].assert_different!(:app, :store)
+    cases["shifts-open"] = ShiftsDemo.new_world
+    cases["shifts-conflict"] = ShiftsDemo.new_world
+    cases["shifts-conflict"][:aya].assigned = :morning
+    cases["shifts-data"] = ShiftsDemo.new_world
+    cases["shifts-data"][:aya].confirmed = false
+    cases["shifts-data"].assert_not!(:aya, :confirmed, false)
+    cases["shifts-empty-asymmetric"] = Onto.define(prefix: "https://example.org/empty#") do
+      concept :Node do
+        property :p, reflexive: true, sub_property_of: :q
+        property :q, asymmetric: true
+      end
+    end.new_world
+    cases["shifts-empty-disjoint"] = Onto.define(prefix: "https://example.org/empty#") do
+      concept :Node do
+        property :p, reflexive: true, disjoint_with: :q
+        property :q, reflexive: true
+      end
+    end.new_world
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -680,6 +721,8 @@ module HermitComparison
     count.times { |i| cases["tray-#{i}"] = generate_tray(trays) }
     members = Random.new(seed)
     count.times { |i| cases["members-#{i}"] = generate_members(members) }
+    shifts = Random.new(seed)
+    count.times { |i| cases["shifts-#{i}"] = generate_shifts(shifts) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each do |name, world|
@@ -707,7 +750,8 @@ module HermitComparison
       end
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
            "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} " \
-           "bundles=#{count} review=#{count} picks=#{count} trays=#{count} members=#{count} total=#{cases.size} " \
+           "bundles=#{count} review=#{count} picks=#{count} trays=#{count} members=#{count} shifts=#{count} " \
+           "total=#{cases.size} " \
            "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")

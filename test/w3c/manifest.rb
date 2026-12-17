@@ -11,17 +11,24 @@ module W3C
     DisjointClasses-001
     DisjointClasses-002
     DisjointClasses-003
+    New-Feature-AsymmetricProperty-001
+    New-Feature-DisjointObjectProperties-001
+    New-Feature-DisjointObjectProperties-002
     New-Feature-DisjointUnion-001
+    New-Feature-IrreflexiveProperty-001
     New-Feature-Keys-001
     New-Feature-Keys-002
     New-Feature-Keys-003
     New-Feature-Keys-004
     New-Feature-Keys-005
+    New-Feature-NegativeDataPropertyAssertion-001
+    New-Feature-NegativeObjectPropertyAssertion-001
     New-Feature-ObjectPropertyChain-001
     New-Feature-ObjectPropertyChain-BJP-003
     New-Feature-ObjectPropertyChain-BJP-004
     New-Feature-ObjectQCR-001
     New-Feature-ObjectQCR-002
+    New-Feature-ReflexiveProperty-001
     owl2-rl-rules-ifp-differentFrom
     rdfbased-sem-bool-complement-inst
     rdfbased-sem-bool-intersection-inst-comp
@@ -30,11 +37,16 @@ module W3C
     rdfbased-sem-bool-union-inst-comp
     rdfbased-sem-bool-union-term
     rdfbased-sem-chain-def
+    rdfbased-sem-char-asymmetric-inst
+    rdfbased-sem-char-asymmetric-term
     rdfbased-sem-char-functional-inst
+    rdfbased-sem-char-irreflexive-inst
     rdfbased-sem-char-symmetric-inst
     rdfbased-sem-char-transitive-inst
     rdfbased-sem-eqdis-different-sameas
     rdfbased-sem-eqdis-disclass-inst
+    rdfbased-sem-eqdis-disprop-inst
+    rdfbased-sem-eqdis-disprop-irrflxv
     rdfbased-sem-eqdis-sameas-rflxv
     rdfbased-sem-eqdis-sameas-sym
     rdfbased-sem-eqdis-sameas-trans
@@ -43,6 +55,9 @@ module W3C
     rdfbased-sem-ndis-alldifferent-fw
     rdfbased-sem-ndis-alldifferent-fw-distinctmembers
     rdfbased-sem-ndis-alldisjointclasses-fw
+    rdfbased-sem-ndis-alldisjointproperties-fw
+    rdfbased-sem-npa-dat-fw
+    rdfbased-sem-npa-ind-fw
     rdfbased-sem-rdfs-domain-cond
     rdfbased-sem-rdfs-range-cond
     rdfbased-sem-rdfs-subclass-cond

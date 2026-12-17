@@ -58,6 +58,16 @@ public final class HermitCheck {
                         }
                     }
                     for (var property : properties) {
+                        // A missing edge alone does not entail a negative assertion.
+                        if (file.getFileName().toString().startsWith("shifts-")) {
+                            for (var target : individuals) {
+                                var edge = factory.getOWLObjectHasValue(property, target);
+                                if (!reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(singleton, edge))) {
+                                    rows.add(individual.getIRI().getShortForm() + " not " + property.getIRI().getShortForm()
+                                            + " " + target.getIRI().getShortForm());
+                                }
+                            }
+                        }
                         for (var target : reasoner.getObjectPropertyValues(individual, property).getFlattened()) {
                             rows.add(individual.getIRI().getShortForm() + " " + property.getIRI().getShortForm()
                                     + " " + target.getIRI().getShortForm());

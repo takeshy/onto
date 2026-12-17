@@ -139,7 +139,7 @@ class W3CTest < Minitest::Test
       probe.individual(:target)
       endpoint = predicate == "rdfs:domain" ? :source : :target
       assert probe.reason.instance_of?(endpoint, type), "Missing #{predicate} #{object} for #{subject}"
-    when "p", "q", "p2", "hasAunt"
+    when "p", "q", "p2", "hasAunt", "knows"
       assert_includes Array(snapshot.property_value(s, predicate.to_sym)), o
     else
       flunk "Unsupported conclusion predicate #{predicate}"

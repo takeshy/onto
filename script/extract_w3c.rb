@@ -112,6 +112,9 @@ module W3C
       declarations = [RDF::OWL.Ontology, RDF::OWL.Class, RDF::OWL.Thing, RDF::OWL.ObjectProperty,
                       RDF::OWL.DatatypeProperty, RDF::OWL.NamedIndividual]
       graph.query({ predicate: RDF.type }).to_a.each do |statement|
+        # 反射性の前提では、辺を持たない個体の宣言も必要。
+        next if statement.object == RDF::OWL.NamedIndividual && graph.query({ object: RDF::OWL.ReflexiveProperty }).any?
+
         graph.delete(statement) if declarations.include?(statement.object)
       end
       graph
@@ -214,9 +217,31 @@ module W3C
       end
     end
 
+    def extract_negatives(graph, rows)
+      # rdfbased-sem-npa-* は型宣言なしで三つの述語だけを使う。
+      graph.query({ predicate: RDF::OWL.sourceIndividual }).to_a.each do |st|
+        node = st.subject
+        source = st.object
+        prop = graph.first_object([node, RDF::OWL.assertionProperty, nil])
+        target = graph.first_object([node, RDF::OWL.targetIndividual, nil])
+        if target
+          rows << [name(source), "negativeObject", name(prop), name(target)]
+          graph.delete([node, RDF::OWL.targetIndividual, target])
+        else
+          value = graph.first_object([node, RDF::OWL.targetValue, nil])
+          raise "Unexpected data value" unless [RDF::XSD.integer, RDF::XSD.string].include?(value.datatype)
+
+          rows << [name(source), "negativeData", name(prop), value.object]
+          graph.delete([node, RDF::OWL.targetValue, value])
+        end
+        graph.delete(st, [node, RDF.type, RDF::OWL.NegativePropertyAssertion], [node, RDF::OWL.assertionProperty, prop])
+      end
+    end
+
     def triples(xml)
       graph = logical_graph(xml)
       rows = []
+      extract_negatives(graph, rows)
       extract_counts(graph, rows)
       extract_existentials(graph, rows)
       # 匿名の全称制約を部分クラスの必要条件として保持する。
@@ -235,7 +260,7 @@ module W3C
       graph.each_statement do |statement|
         s, p, o = statement.to_triple
         # 宣言は残りの公理に現れる名前から復元する。
-        next if p == RDF.type && [RDF::OWL.AllDisjointClasses, RDF::OWL.AllDifferent].include?(o)
+        next if p == RDF.type && [RDF::OWL.AllDisjointClasses, RDF::OWL.AllDifferent, RDF::OWL.AllDisjointProperties].include?(o)
         next if [RDF.first, RDF.rest].include?(p)
         next if p == RDF::OWL.complementOf && s.node? # rdf:type の目的語として処理する。
 
@@ -254,6 +279,8 @@ module W3C
           rows << [name(s), name(p), key]
         elsif o.literal? && o.datatype == RDF::XSD.string
           rows << [name(s), "stringValue", name(p), o.to_s]
+        elsif o.literal? && o.datatype == RDF::XSD.integer
+          rows << [name(s), "integerValue", name(p), o.object]
         elsif p == RDF::OWL.propertyChainAxiom
           path = RDF::List.new(subject: o, graph: graph).map { |step| name(step) }
           raise "Invalid property chain" if path.size < 2
@@ -264,6 +291,7 @@ module W3C
           relation = case kind
                      when RDF::OWL.AllDisjointClasses then "owl:disjointWith"
                      when RDF::OWL.AllDifferent then "owl:differentFrom"
+                     when RDF::OWL.AllDisjointProperties then "owl:propertyDisjointWith"
                      else raise "Unsupported list owner #{kind}"
                      end
           members = RDF::List.new(subject: o, graph: graph).map { |item| name(item) }

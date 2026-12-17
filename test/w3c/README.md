@@ -1,6 +1,6 @@
 # W3C OWL 2 の回帰テスト
 
-[OWL 2 Conformance 第3節](https://www.w3.org/TR/owl2-test/#Test_Cases) に基づき、[W3C のアーカイブ](https://www.w3.org/2009/11/owl-test/approved/semantics-direct.rdf) のうち `Approved` かつ `DIRECT` のテストから、前提と結論を Onto で検査できるものを選んでいます。対象は [manifest.rb](manifest.rb) に明記した 68 件です。未選択のケースについては合否を判定しません。
+[OWL 2 Conformance 第3節](https://www.w3.org/TR/owl2-test/#Test_Cases) に基づき、[W3C のアーカイブ](https://www.w3.org/2009/11/owl-test/approved/semantics-direct.rdf) のうち `Approved` かつ `DIRECT` のテストから、前提と結論を Onto で検査できるものを選んでいます。対象は [manifest.rb](manifest.rb) に明記した 83 件です。未選択のケースについては合否を判定しません。
 
 | 検査する内容 | 件数 | Onto での扱い |
 | --- | ---: | --- |
@@ -8,6 +8,9 @@
 | 和集合と補集合 | 4 | 枝からの所属と部分クラスの含意、排他的和集合からの候補の絞り込み、補集合との衝突を検査 |
 | 積集合 | 3 | 全条件からの所属、所属から各条件への逆向き推論、各条件への部分クラスの含意を検査 |
 | 対称・推移・逆関係 | 3 | `symmetric: true`、`transitive: true`、`inverse_of` で導かれる辺を検査 |
+| 反射・非反射・非対称 | 6 | 自己参照の含意、非反射性と自己参照の衝突、逆向きの辺や対称性との衝突 |
+| プロパティの排他性 | 5 | 二つ以上の排他なプロパティから相異性を導出し、同じ辺を共有する場合の不整合を検査 |
+| 否定表明 | 4 | 個体参照・整数・文字列の肯定との衝突を検査 |
 | プロパティ階層 | 4 | 上位への直接・間接の包含と、下位の辺に対する domain・range の適用を検査 |
 | プロパティ連鎖 | 5 | 経路から得られる辺と推移性の含意・非含意を検査 |
 | domain・range・継承 | 6 | 型と祖先を検査。上位クラスへの domain・range の含意は、新しい主語と目的語を持つ任意の辺で検査 |
@@ -23,7 +26,7 @@
 
 [抽出処理](../../script/extract_w3c.rb) は整数の 2 件を除いて RDF/XML の前提と結論を読み、IRI をケース内で一意なローカル名に短縮します。元の識別子と作成者は [cases.json](cases.json) に収録しています。クラス名には Ruby の定数名にするため接頭辞を付けます。テスト用の変換処理は gem に含まれません。
 
-[実行時](../w3c_test.rb) は前提だけで World を作ります。含意テストでは推論に成功し、結論の全項目が成立する必要があります。不整合テストでは `world.reason` からの `Onto::InconsistencyError` だけを成功とします。テスト用の抽出処理では `owl:AllDifferent` の `owl:members` と `owl:distinctMembers` を各ペアの相異性に展開します。製品の Turtle 読み込みが対象とするのは個体間の `owl:sameAs` と `owl:differentFrom` です。プロパティ名の置換やプロファイル判定は扱いません。
+[実行時](../w3c_test.rb) は前提だけで World を作ります。含意テストでは推論に成功し、結論の全項目が成立する必要があります。不整合テストでは `world.reason` からの `Onto::InconsistencyError` だけを成功とします。テスト用の抽出処理では `owl:AllDifferent` の `owl:members` と `owl:distinctMembers` を各ペアの相異性に展開します。`owl:AllDisjointProperties` は各ペアの `owl:propertyDisjointWith` に展開します。`rdfbased-sem-npa-*` の 2 件は型宣言を省いた否定表明を三つの述語から復元します。製品の Turtle 読み込みは `facts_to_turtle` が出力する型宣言付きの否定表明に対応します。プロパティ名の置換やプロファイル判定は扱いません。
 
 ### キーと逆機能性
 

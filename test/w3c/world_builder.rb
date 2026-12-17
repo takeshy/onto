@@ -14,6 +14,7 @@ module W3C
       @edges = Hash.new { |h, pair| h[pair] = [] }
       @different = []
       @same = []
+      @negative = []
       @chains = []
     end
 
@@ -26,6 +27,7 @@ module W3C
       @edges.each { |(id, property), values| world[id].public_send("#{property}=", values) }
       @different.each { |a, b| world.assert_different!(a, b) }
       @same.each { |a, b| world.assert_same!(a, b) }
+      @negative.each { |triple| world.assert_not!(*triple) }
       world
     end
 
@@ -74,14 +76,31 @@ module W3C
         case object
         when "owl:TransitiveProperty" then @properties[s][:transitive] = true
         when "owl:SymmetricProperty" then @properties[s][:symmetric] = true
+        when "owl:AsymmetricProperty" then @properties[s][:asymmetric] = true
+        when "owl:ReflexiveProperty" then @properties[s][:reflexive] = true
+        when "owl:IrreflexiveProperty" then @properties[s][:irreflexive] = true
+        when "owl:NamedIndividual" then @types[s]
         when "owl:FunctionalProperty" then @properties[s][:functional] = true
         when "owl:InverseFunctionalProperty" then @properties[s][:inverse_functional] = true
         when /:/ then raise "Unsupported rdf:type #{object}"
         else @types[s] << declare(o)
         end
-      when "stringValue"
+      when "owl:propertyDisjointWith"
+        (@properties[s][:disjoint_with] ||= []) << o
+        @properties[o]
+      when "negativeObject", "negativeData"
         @types[s]
-        @properties[o][:type] = :string
+        if predicate == "negativeObject"
+          filler = filler.to_sym
+          @types[filler]
+          @properties[o]
+        else
+          @properties[o][:type] = filler.is_a?(Integer) ? :integer : :string
+        end
+        @negative << [s, o, filler]
+      when "stringValue", "integerValue"
+        @types[s]
+        @properties[o][:type] = predicate == "stringValue" ? :string : :integer
         @edges[[s, object]] << filler
       when "notType"
         negative = declare("Complement_#{o}")
@@ -122,7 +141,8 @@ module W3C
         owner = kind == "member" ? declare("Restriction_#{s}") : declare(s)
         @types[s] << owner if kind == "member"
         @classes[owner] << [predicate, o, filler, kind, qualifier && declare(qualifier)]
-      when "p", "q", "p1", "p2", "hasMother", "hasSister", "prop", "fatherOf", "f", "ifp"
+      when "p", "q", "p1", "p2", "hasMother", "hasSister", "prop", "fatherOf", "f", "ifp",
+           "hasFather", "hasChild", "parentOf", "marriedTo", "hasSon"
         @types[s]
         @types[o]
         @properties[predicate.to_sym]
