@@ -5,6 +5,7 @@ require_relative "../examples/cafe"
 require_relative "../examples/library"
 require_relative "../examples/latte"
 require_relative "../examples/origins"
+require_relative "../examples/orders"
 
 module HermitComparison
   module_function
@@ -60,11 +61,24 @@ module HermitComparison
     world
   end
 
+  def generate_order(random)
+    world = OrdersDemo.new_world
+    order = world[:order]
+    order.open_property!(:items) if random.rand(2).zero?
+    order.items = [:latte, :cake, :online].sample(random.rand(4), random: random)
+    order.buyer = [:online] if random.rand(2).zero?
+    [:latte, :cake, :online, :store].combination(2) do |left, right|
+      world.assert_different!(left, right) if random.rand(4).zero?
+    end
+    world
+  end
+
   def classify(world)
     snap = world.reason
     raise "Turtle differs from original facts" unless snap.to_turtle == world.to_turtle
 
     rows = snap.types_map.flat_map { |id, types| types.map { |type| "#{id} #{type}" } }
+    snap.identity_pairs.each { |a, b| rows << "#{a} sameAs #{b}" }
     snap.schema.properties.each do |prop, spec|
       next unless spec.object?
 
@@ -99,10 +113,23 @@ module HermitComparison
     cases["origins"] = OriginsDemo.new_world
     cases["origins-closed-empty"] = OriginsDemo.new_world
     cases["origins-closed-empty"][:latte].close_property!(:ingredients)
+    # 非決定的な候補の同一視は、商品の会員資格を含意しない。
+    order = OrdersDemo.new_world
+    order[:order].open_property!(:items)
+    order[:order].items = [:latte, :cake, :online]
+    order.assert_different!(:cake, :latte)
+    order.assert_different!(:cake, :store)
+    cases["order-membership"] = order
+    cases["order-pair"] = OrdersDemo.new_world
+    cases["order-pair"].assert_different!(:latte, :cake)
+    cases["order-conflict"] = OrdersDemo.new_world
+    cases["order-conflict"].assert_different!(:online, :store)
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
     count.times { |i| cases["origins-#{i}"] = generate_origins(origins) }
+    orders = Random.new(seed)
+    count.times { |i| cases["order-#{i}"] = generate_order(orders) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each { |name, world| File.binwrite(File.join(dir, "#{name}.ttl"), world.to_turtle) }
@@ -123,7 +150,8 @@ module HermitComparison
         end
         "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
       end
-      puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} total=#{cases.size} inconsistent=#{conflicts} mismatches=#{failures.size}"
+      puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} total=#{cases.size} " \
+           "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")
         warn cases.fetch(failures.first.split(':').first).to_turtle

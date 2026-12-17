@@ -13,6 +13,7 @@ module W3C
     New-Feature-ObjectPropertyChain-BJP-003
     New-Feature-ObjectPropertyChain-BJP-004
     rdfbased-sem-chain-def
+    rdfbased-sem-char-functional-inst
     rdfbased-sem-char-symmetric-inst
     rdfbased-sem-char-transitive-inst
     rdfbased-sem-eqdis-disclass-inst
@@ -31,10 +32,17 @@ module W3C
     rdfbased-sem-restrict-allvalues-inst-obj
     rdfbased-sem-restrict-hasvalue-inst-obj
     rdfbased-sem-restrict-hasvalue-inst-subj
+    rdfbased-sem-restrict-maxcard-inst-obj-one
+    rdfbased-sem-restrict-maxcard-inst-obj-zero
     rdfbased-sem-restrict-somevalues-inst-subj
     WebOnt-allValuesFrom-001
     WebOnt-allValuesFrom-002
+    WebOnt-cardinality-001
+    WebOnt-cardinality-002
+    WebOnt-cardinality-003
+    WebOnt-cardinality-004
     WebOnt-differentFrom-001
     WebOnt-disjointWith-001
+    WebOnt-maxCardinality-001
   ].freeze
 end

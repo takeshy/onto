@@ -7,6 +7,7 @@
   "New-Feature-ObjectPropertyChain-BJP-003": {"creator":"Bijan Parsia","premise":[["a","p","b"],["b","q","c"],["p","owl:propertyChainAxiom",["p","q"]]],"expected":[["a","p","c"]]},
   "New-Feature-ObjectPropertyChain-BJP-004": {"creator":"Bijan Parsia","premise":[["a","q","b"],["b","q","c"],["p","owl:propertyChainAxiom",["p","q"]]],"expected":{"notEntailed":["p","rdf:type","owl:TransitiveProperty"]}},
   "rdfbased-sem-chain-def": {"creator":"Michael Schneider","premise":[["p","owl:propertyChainAxiom",["p1","p2"]],["x","p1","y"],["y","p2","z"]],"expected":[["x","p","z"]]},
+  "rdfbased-sem-char-functional-inst": {"creator":"Michael Schneider","premise":[["p","rdf:type","owl:FunctionalProperty"],["x","p","y1"],["x","p","y2"]],"expected":[["y1","owl:sameAs","y2"]]},
   "rdfbased-sem-char-symmetric-inst": {"creator":"Michael Schneider","premise":[["p","rdf:type","owl:SymmetricProperty"],["x","p","y"]],"expected":[["y","p","x"]]},
   "rdfbased-sem-char-transitive-inst": {"creator":"Michael Schneider","premise":[["p","rdf:type","owl:TransitiveProperty"],["x","p","y"],["y","p","z"]],"expected":[["x","p","z"]]},
   "rdfbased-sem-eqdis-disclass-inst": {"creator":"Michael Schneider","premise":[["c1","owl:disjointWith","c2"],["w","rdf:type","c1"],["w","rdf:type","c2"]],"expected":"InconsistencyTest"},
@@ -25,9 +26,16 @@
   "rdfbased-sem-restrict-allvalues-inst-obj": {"creator":"Michael Schneider","premise":[["w","p","x"],["w","rdf:type","z"],["z","owl:allValuesFrom","c"],["z","owl:onProperty","p"]],"expected":[["x","rdf:type","c"]]},
   "rdfbased-sem-restrict-hasvalue-inst-obj": {"creator":"Michael Schneider","premise":[["w","rdf:type","z"],["z","owl:hasValue","u"],["z","owl:onProperty","p"]],"expected":[["w","p","u"]]},
   "rdfbased-sem-restrict-hasvalue-inst-subj": {"creator":"Michael Schneider","premise":[["w","p","u"],["z","owl:hasValue","u"],["z","owl:onProperty","p"]],"expected":[["w","rdf:type","z"]]},
+  "rdfbased-sem-restrict-maxcard-inst-obj-one": {"creator":"Michael Schneider","premise":[["w","p","x1"],["w","p","x2"],["w","rdf:type","z"],["z","owl:maxCardinality","p",1,"defined"]],"expected":[["x1","owl:sameAs","x2"]]},
+  "rdfbased-sem-restrict-maxcard-inst-obj-zero": {"creator":"Michael Schneider","premise":[["w","p","x"],["w","rdf:type","z"],["z","owl:maxCardinality","p",0,"defined"]],"expected":"InconsistencyTest"},
   "rdfbased-sem-restrict-somevalues-inst-subj": {"creator":"Michael Schneider","premise":[["w","p","x"],["x","rdf:type","c"],["z","owl:onProperty","p"],["z","owl:someValuesFrom","c"]],"expected":[["w","rdf:type","z"]]},
   "WebOnt-allValuesFrom-001": {"creator":"Jeremy J. Carroll","premise":[["i","p","o"],["i","rdf:type","r"],["r","subClassOfAll","p","c"]],"expected":[["o","rdf:type","c"]]},
   "WebOnt-allValuesFrom-002": {"creator":"Jeremy J. Carroll","premise":[["i","rdf:type","r"],["r","subClassOfAll","p","c"]],"expected":{"notEntailed":["i","someValuesFrom","p","c"]}},
+  "WebOnt-cardinality-001": {"creator":"Jeremy J. Carroll","premise":[["c","owl:cardinality","p",1,"required"]],"expected":[["c","owl:maxCardinality","p",1,"required"],["c","owl:minCardinality","p",1,"required"]]},
+  "WebOnt-cardinality-002": {"creator":"Jeremy J. Carroll","premise":[["c","owl:maxCardinality","p",1,"required"],["c","owl:minCardinality","p",1,"required"]],"expected":[["c","owl:cardinality","p",1,"required"]]},
+  "WebOnt-cardinality-003": {"creator":"Jeremy J. Carroll","premise":[["c","owl:cardinality","p",2,"required"]],"expected":[["c","owl:maxCardinality","p",2,"required"],["c","owl:minCardinality","p",2,"required"]]},
+  "WebOnt-cardinality-004": {"creator":"Jeremy J. Carroll","premise":[["c","owl:maxCardinality","p",2,"required"],["c","owl:minCardinality","p",2,"required"]],"expected":[["c","owl:cardinality","p",2,"required"]]},
   "WebOnt-differentFrom-001": {"creator":"Jos De Roo","premise":[["a","owl:differentFrom","b"]],"expected":[["b","owl:differentFrom","a"]]},
-  "WebOnt-disjointWith-001": {"creator":"Jeremy J. Carroll","premise":[["A","owl:disjointWith","B"],["a","rdf:type","A"],["b","rdf:type","B"]],"expected":[["a","owl:differentFrom","b"]]}
+  "WebOnt-disjointWith-001": {"creator":"Jeremy J. Carroll","premise":[["A","owl:disjointWith","B"],["a","rdf:type","A"],["b","rdf:type","B"]],"expected":[["a","owl:differentFrom","b"]]},
+  "WebOnt-maxCardinality-001": {"creator":"Jos De Roo","premise":[["ob1","owl:differentFrom","ob2"],["ob1","owl:differentFrom","ob3"],["ob2","owl:differentFrom","ob3"],["sb1","owl:maxCardinality","prop",2,"member"],["sb1","prop","ob1"],["sb1","prop","ob2"],["sb1","prop","ob3"]],"expected":"InconsistencyTest"}
 }

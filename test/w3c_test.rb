@@ -61,7 +61,7 @@ class W3CTest < Minitest::Test
     targets
   end
 
-  def assert_entails(snapshot, subject, predicate, object)
+  def assert_entails(snapshot, subject, predicate, object, count = nil, kind = nil)
     s, o = subject.to_sym, object.to_sym
     type = W3C::WorldBuilder.concept_name(o)
     case predicate
@@ -77,6 +77,16 @@ class W3CTest < Minitest::Test
       assert snapshot.disjoint_from?(s, type), "Missing exclusion of #{object} for #{subject}"
     when "owl:differentFrom"
       assert snapshot.different?(s, o), "Missing difference between #{subject} and #{object}"
+    when "owl:sameAs"
+      assert snapshot.same_as?(s, o), "Missing identity between #{subject} and #{object}"
+    when "owl:minCardinality", "owl:maxCardinality", "owl:cardinality"
+      assert_equal "required", kind
+      probe = snapshot.schema.new_world
+      probe.individual(:probe, type: W3C::WorldBuilder.concept_name(s))
+      constraint = { "owl:minCardinality" => Onto::Axioms::MinCardinality,
+                     "owl:maxCardinality" => Onto::Axioms::MaxCardinality,
+                     "owl:cardinality" => Onto::Axioms::ExactCardinality }.fetch(predicate)
+      assert constraint.new(o, count).satisfied?(probe.reason, :probe)
     when "rdfs:subClassOf"
       assert_includes snapshot.schema.ancestors_of(W3C::WorldBuilder.concept_name(s)), type
     when "rdfs:subPropertyOf"

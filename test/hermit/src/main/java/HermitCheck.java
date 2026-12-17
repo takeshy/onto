@@ -29,9 +29,20 @@ public final class HermitCheck {
                 rows.add("INCONSISTENT");
             } else {
                 var properties = ontology.getObjectPropertiesInSignature();
+                var factory = manager.getOWLDataFactory();
                 for (var individual : ontology.getIndividualsInSignature()) {
-                    for (var type : reasoner.getTypes(individual, false).getFlattened()) {
-                        if (!type.isOWLThing()) {
+                    for (var alias : reasoner.getSameIndividuals(individual).getEntities()) {
+                        String left = individual.getIRI().getShortForm();
+                        String right = alias.getIRI().getShortForm();
+                        if (left.compareTo(right) < 0) {
+                            rows.add(left + " sameAs " + right);
+                        }
+                    }
+                    // A type is entailed iff the individual cannot belong to its complement.
+                    var singleton = factory.getOWLObjectOneOf(individual);
+                    for (var type : ontology.getClassesInSignature()) {
+                        if (!type.isOWLThing() && !reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(
+                                singleton, factory.getOWLObjectComplementOf(type)))) {
                             rows.add(individual.getIRI().getShortForm() + " " + type.getIRI().getShortForm());
                         }
                     }

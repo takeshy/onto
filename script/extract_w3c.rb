@@ -86,9 +86,42 @@ module W3C
       { notEntailed: [name(edge.subject), "someValuesFrom", name(edge.predicate), name(type)] }
     end
 
+    CARDINALITIES = [RDF::OWL.minCardinality, RDF::OWL.maxCardinality, RDF::OWL.cardinality].freeze
+
+    # 選択した個数制約は名前付き、部分クラスの必要条件、個体への直接の制約のいずれか。
+    def extract_counts(graph, rows)
+      graph.query({ predicate: RDF::RDFS.subClassOf }).to_a.each do |st|
+        list = graph.first_object([st.object, RDF::OWL.intersectionOf, nil])
+        next unless list
+
+        graph.delete(st, [st.object, RDF::OWL.intersectionOf, list])
+        RDF::List.new(subject: list, graph: graph).each { |node| graph << [st.subject, st.predicate, node] }
+      end
+      graph.select { |st| CARDINALITIES.include?(st.predicate) }.each do |st|
+        node = st.subject
+        prop = graph.first_object([node, RDF::OWL.onProperty, nil])
+        count = Integer(st.object.to_s)
+        raise "Invalid cardinality" unless prop && count >= 0
+
+        if node.uri?
+          owner, kind = node, "defined"
+        else
+          links = graph.query({ object: node }).select { |link| [RDF.type, RDF::RDFS.subClassOf].include?(link.predicate) }
+          raise "Unsupported cardinality owner" unless links.one?
+
+          owner = links.first.subject
+          kind = links.first.predicate == RDF.type ? "member" : "required"
+          graph.delete(links.first)
+        end
+        rows << [name(owner), name(st.predicate), name(prop), count, kind]
+        graph.delete(st, [node, RDF.type, RDF::OWL.Restriction], [node, RDF::OWL.onProperty, prop])
+      end
+    end
+
     def triples(xml)
       graph = logical_graph(xml)
       rows = []
+      extract_counts(graph, rows)
       # 匿名の全称制約を部分クラスの必要条件として保持する。
       graph.query({ predicate: RDF::RDFS.subClassOf }).to_a.each do |statement|
         node = statement.object

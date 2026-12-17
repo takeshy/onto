@@ -33,7 +33,7 @@ module W3C
       name
     end
 
-    def register(subject, predicate, object, filler = nil)
+    def register(subject, predicate, object, filler = nil, kind = nil)
       if predicate == "owl:propertyChainAxiom"
         path = object.map(&:to_sym)
         (path + [subject.to_sym]).each { |prop| @properties[prop] }
@@ -47,6 +47,7 @@ module W3C
         case object
         when "owl:TransitiveProperty" then @properties[s][:transitive] = true
         when "owl:SymmetricProperty" then @properties[s][:symmetric] = true
+        when "owl:FunctionalProperty" then @properties[s][:functional] = true
         when /:/ then raise "Unsupported rdf:type #{object}"
         else @types[s] << declare(o)
         end
@@ -75,7 +76,12 @@ module W3C
       when "owl:hasValue"
         @types[o]
         @classes[declare(s)] << [predicate, o]
-      when "p", "q", "p1", "p2", "hasMother", "hasSister"
+      when "owl:maxCardinality", "owl:minCardinality", "owl:cardinality"
+        @properties[o]
+        owner = kind == "member" ? declare("Restriction_#{s}") : declare(s)
+        @types[s] << owner if kind == "member"
+        @classes[owner] << [predicate, o, filler, kind]
+      when "p", "q", "p1", "p2", "hasMother", "hasSister", "prop"
         @types[s]
         @types[o]
         @properties[predicate.to_sym]
@@ -96,7 +102,7 @@ module W3C
         classes.each do |name, rules|
           concept name do
             on_property = rules.assoc("owl:onProperty")&.last
-            rules.each do |predicate, other, filler|
+            rules.each do |predicate, other, filler, kind|
               case predicate
               when "rdfs:subClassOf" then sub_class_of other
               when "subClassOfAll" then sub_class_of all_values_from(other, is_a: filler)
@@ -104,6 +110,13 @@ module W3C
               when "owl:someValuesFrom" then equivalent_to some_values_from(on_property, is_a: other)
               when "owl:allValuesFrom" then equivalent_to all_values_from(on_property, is_a: other)
               when "owl:hasValue" then equivalent_to has_value(on_property, other)
+              when "owl:minCardinality", "owl:maxCardinality", "owl:cardinality"
+                rule = case predicate
+                       when "owl:minCardinality" then min_cardinality(other, filler)
+                       when "owl:maxCardinality" then max_cardinality(other, filler)
+                       when "owl:cardinality" then exact_cardinality(other, filler)
+                       end
+                kind == "defined" ? equivalent_to(rule) : sub_class_of(rule)
               end
             end
           end
