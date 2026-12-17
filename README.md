@@ -27,6 +27,7 @@ ruby -Ilib examples/flights.rb
 ruby -Ilib examples/roasts.rb
 ruby -Ilib examples/pantry.rb
 ruby -Ilib examples/bundles.rb
+ruby -Ilib examples/review.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -64,7 +65,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.22.0.gem
+gem install ./pkg/onto-0.23.0.gem
 ```
 
 ## 最小例
@@ -345,6 +346,58 @@ menu.to_shacl(snapshot: before)  # before で対象になった個体に適用�
 
 `current_terms` と `allowed_terms` は、対象の型または個体に限って適用する `sh:in` を追加します。語彙全体の登録語を検査する既存の `sh:targetSubjectsOf` はそのまま出力します。
 
+### 所属・非所属・未確定を区別する
+
+0.23 から `snapshot.classify(id, concept)` は次のいずれかを返します。第 1 引数には個体の ID または個体を渡せます。
+
+| 判定 | 意味 | `instance_of?` | `disjoint_from?` |
+| --- | --- | --- | --- |
+| `:entailed` | 所属を証明できた | true | false |
+| `:refuted` | 非所属を証明できた | false | true |
+| `:unknown` | どちらの証拠も足りない | false | false |
+
+[注文を確認する例](examples/review.rb) では、注文に `DairyFree` に属さない商品が少なくとも一つあると `NeedsReview` を導きます。
+
+```ruby
+concept :NeedsReview do
+  sub_class_of :Order
+  equivalent_to some_values_from(:items, is_a: complement_of(:DairyFree))
+
+  def review_notice = "注文内容を要確認"
+end
+```
+
+オーツ麦だけが登録されていても、材料の列挙が未閉鎖ならラテの判定は未確定です。一方、牛乳が一つでもあれば、未閉鎖でも `DairyFree` の必要条件に反します。非所属の証拠を注文の分類にも使えます。
+
+```ruby
+require_relative "examples/review"
+
+world = ReviewDemo.new_world
+p world.reason.classify(:latte, :DairyFree)          # :unknown
+
+world[:latte].ingredients = [:milk]
+before = world.reason
+result = before.classification(:latte, :DairyFree)
+p result.status                                      # :refuted
+puts result.evidence.to_text                         # 牛乳が反例
+puts before[:order].review_notice                    # 注文内容を要確認
+
+world[:latte].ingredients = [:oats]
+world[:latte].close_property!(:ingredients)
+p world.reason.classify(:latte, :DairyFree)          # :entailed
+p world.reason.classify(:order, :NeedsReview)        # :unknown
+world[:order].close_property!(:items)
+after = world.reason
+p after.classify(:order, :NeedsReview)               # :refuted
+p after[:order].respond_to?(:review_notice)          # false
+puts before[:order].review_notice                    # 変更前の結果はそのまま
+```
+
+- `classification` は判定と根拠をまとめて返します。`result.evidence.to_mermaid` で前提を図にできます。判定だけが必要な場合は `classify` を使います。
+- 排他関係、親概念への非所属、`equivalent_to` や `sub_class_of` が課す必要条件への反例を使います。例えば閉鎖済みの一覧が空なら、その一覧に値を要求する存在制約に反します。単に値が未入力だったり、別個体であることが分からなかったりする場合は非所属を導きません。
+- 注文の例で `NeedsReview` が意味するのは、`DairyFree` への非所属を証明できる商品があることです。未確定のまま掲載したくない場合は `classify` の結果を確認するか、検証プロファイルを使います。
+- `DairyFree` と明示したラテに牛乳が入っていれば、`world.reason` が `Onto::InconsistencyError` を送出します。不整合なスナップショットは返しません。`:unknown` は Onto の対応範囲で証明が得られないことを示します。
+
 ### 型とメソッドの根拠をたどる
 
 ```ruby
@@ -357,7 +410,7 @@ proof.to_h[:premises].map { |p| p[:kind] }
 puts proof.to_mermaid
 ```
 
-型の根拠は `:asserted`（明示）、`:inherited`（継承）、`:inferred`（推論）、`:unproven`（未成立）で区別します。未成立のときは不足する事実や反例を返します。導出に複数の経路がある場合は、最初にその型を得た根拠を記録します。`proof.to_text` と `proof.to_mermaid` は前提を再帰的に表示し、共通部分を一度だけ展開します。`explain_method` は実際に選ばれた公開メソッドの提供元から根拠をたどります。概念が提供する公開メソッドが見つからない場合は `ArgumentError` になります。
+型の根拠は `:asserted`（明示）、`:inherited`（継承）、`:inferred`（推論）、`:refuted`（非所属）、`:unproven`（未確定）などで区別します。導出に複数の経路がある場合は、最初にその型を得た根拠を記録します。`proof.to_text` と `proof.to_mermaid` は前提を再帰的に表示し、共通部分を一度だけ展開します。`explain_method` は実際に選ばれた公開メソッドの提供元から根拠をたどります。概念が提供する公開メソッドが見つからない場合は `ArgumentError` になります。
 
 ### 編集による影響を比較する
 
@@ -1213,6 +1266,8 @@ before[:receipt].points                      # => 10
 
 | 呼び出し | 取得するもの |
 | --- | --- |
+| `after.classify(:latte, :DairyFree)` | 所属・非所属・未確定の判定 |
+| `after.classification(:latte, :DairyFree)` | 判定と根拠を持つ不変の結果 |
 | `after.explain_not(:latte, :DairyFree)` | 未成立の条件、または現在の所属理由 |
 | `after.to_mermaid(:latte, :DairyFree)` | 親条件・材料・反例を含む判定の図 |
 | `Cafe.to_turtle` | スキーマの OWL 定義 |
@@ -1258,9 +1313,9 @@ bundle exec rake build
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意や、複数の商品に共通する材料などの固定例 57 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文の例を各 64 件生成します（合計 825 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意や、複数の商品に共通する材料などの固定例 61 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認の例を各 64 件生成します（合計 893 件）。`COUNT` はそれぞれの生成件数です。
 
-推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。注文方法の例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet、注文と材料の例では Plant、Dairy、セット注文の例では Drink、Snack について、所属が不可能かどうかも別に検査し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、注文方法、地元産の豆、注文と材料、セット注文、注文確認の各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。これを `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300

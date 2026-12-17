@@ -1,12 +1,12 @@
 # Onto の公開 API
 
-0.22 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.23 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
 | スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`super_properties_of`、`property_chains`、`to_turtle` |
 | 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、`assert_same!`、`retract_same!`、閉鎖・解除 |
-| 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
+| 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`classify`、`classification`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
 | 検索・検証 | `instances_of`、`subjects`、`shortest_path`、`different?`、`same_as?`、`identity_pairs`、`Onto.profile`、`validate`、`to_shacl` |
 | 根拠 | `evidence`、`value_evidence`、`relation_evidence`、`identity_evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
 | 保存・移行 | `save`、`load_world`、`diff`、`with_term_replacements`、スキーマ比較と `preview` |
@@ -14,6 +14,9 @@
 
 ## 互換性を確認するポイント
 
+- 0.23 から `snapshot.classify(obj, name)` は所属を `:entailed`、非所属を `:refuted`、未確定を `:unknown` で返します。`snapshot.classification(obj, name)` は `status` と `evidence` を持つ不変の `Onto::Snapshot::Classification` を返します。第 1 引数は ID または個体、第 2 引数は概念名の Symbol です。未登録の ID や未定義の概念を直接問い合わせると `KeyError` になります。
+- **根拠の互換性**　0.22 まで非所属と未確定の両方に使っていた `evidence.kind == :unproven` は未確定だけを表します。非所属の根は `:refuted`、述語は `:not_a` です。従来の「所属していないか未確定」という判定には `classify(obj, name) != :entailed` を使えます。
+- 必要条件に対する既知の反例を `:requirement_excluded` として伝播します。補集合、和集合の候補の絞り込み、相異性の判定などを経由して、既存のデータでも型やメソッドが増える場合があります。推論した非所属は保存せず、再推論で計算します。保存形式は変わりません。
 - 0.22 からオブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に `min_cardinality`、`max_cardinality`、`exact_cardinality` を指定できます。個数制約の対象は全値、または概念名、和集合、補集合で指定した値です。内側の式は根拠の `object` に、例えば `[:exact_cardinality, :contents, 2, :Drink]` として保持します。条件の変更はスキーマ差分で `:reasoning` になります。保存形式は変わりません。
 - 参照先に課された個数制約は `:nested_count`、同一個体から引き継いだ制約は `:same_count`、反例は `:impossible_count` です。特定の候補を選ばず、候補間の増分から厳密個数を満たす参照先の存在を導いた場合は `:exact_witness`、その途中の比較は `:count_step` です。
 - 既存の個数制約でも、正の下限が保証されていれば値の ID が不明でもプロパティに指定した `domain` から主語の型を推論します。上限だけでは存在を導きません。型指定のない下限でも、閉鎖した候補数が必要数と同じなら候補同士の相異性を導きます。これにより型やメソッドが増えたり、同一性との矛盾が検出されたりする場合があります。
@@ -43,6 +46,6 @@
 - 編集中の参照は Symbol です。スナップショットでは登録済みの参照を同じスナップショットの個体に解決します。再推論後も以前の型・メソッド・値は保持されます。
 - 保存と Turtle 出力は明示した事実を使います。推論の修正で同じ入力に対する型やメソッドが増減することがあります。更新時は代表的な入力で分類と業務上の検証結果を確認してください。
 - 説明文と図は人が読むためのものです。プログラムで根拠をたどる場合は `Evidence#kind`、`subject`、`predicate`、`object`、`premises` を使います。根拠の種類は追加されることがあります。複数の証明がある場合の選択順は保証しません。
-- 非所属を証明できた場合も、対象の型が付いていないことを示す根は `:unproven` です。全称制約から得た非所属には `:excluded` または `:excluded_subclass` の前提が付きます。単に型が付いていないだけでは非所属とはいえません。
+- 全称制約から得た非所属には `:excluded` または `:excluded_subclass` の前提が付きます。単に型が付いていないだけでは非所属とはいえません。
 
 推論器の内部クラス、依存関係の索引、各公理の内部メソッド、保存ファイルの内部表現は変更することがあります。推論は README に記載した規則の範囲に限られます。
