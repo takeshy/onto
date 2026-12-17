@@ -1,19 +1,27 @@
 # Onto の公開 API
 
-0.28 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.29 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
 | スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`super_properties_of`、`property_chains`、`to_turtle` |
 | 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、`assert_same!`、`retract_same!`、`assert_not!`、`retract_not!`、閉鎖・解除 |
 | 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`classify`、`classification`、`classify_value`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
+| 仮編集 | `world.what_if`、`snapshot.what_if`、`snapshot.to_world`、`Onto::Preview` の `before`、`after`（`snapshot`）、`diff`、`success?`、`issues`、`conflicts`、`explain` |
+| メソッドの競合 | `method_providers`、`method_conflicts`、`check_method_conflicts!`、`world.reason(strict_methods: true)`、`Onto::MethodConflictError` |
 | 検索・検証 | `instances_of`、`subjects`、`shortest_path`、`different?`、`same_as?`、`identity_pairs`、`Onto.profile`、`validate`、`to_shacl` |
-| 根拠 | `evidence`、`value_evidence`、`relation_evidence`、`negative_evidence`、`identity_evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
+| 根拠 | `evidence`、`value_evidence`、`relation_evidence`、`negative_evidence`、`identity_evidence`、`method_evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
 | 不整合 | `InconsistencyError#conflicts`、`SchemaPreview#conflicts`、`Onto::Conflict` の `subject`、`kind`、`message`、`evidence`、`to_text`、`to_mermaid`、`to_h` |
 | 保存・移行 | `save`、`load_world`、`diff`、`with_term_replacements`、スキーマ比較と `preview` |
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.29 から `snapshot.method_providers(id, name)` で概念が提供する公開メソッドの探索順を確認できます。`method_conflicts(id)` は競合したメソッド名から概念名の配列への Hash、`method_conflicts` は競合のある個体 ID からその Hash への対応です。親子の上書きと自動生成された同じ読み取りメソッド同士は競合から除きます。
+- 既定のメソッド選択順は変わりません。`reason(strict_methods: true)` では競合があると `Onto::MethodConflictError` を送出します。例外の `conflicts` は `snapshot.method_conflicts` と同じ形式です。`snapshot.method_evidence(id, name)` は選択された概念の根拠と、競合時には `:method_conflict` の前提を含みます。`diff[id].changed_method_conflicts` は選択された提供元が変わらない競合の増減も含みます。
+- `world.what_if { |copy| ... }` と `snapshot.what_if { |copy| ... }` は編集用のコピーを渡して再推論し、`Onto::Preview` を返します。成功時の `after` と `snapshot` は同じ不変の結果です。再推論の失敗は `issues`、論理的不整合の詳細は `conflicts` で確認します。基準の推論と編集ブロックで発生した例外はそのまま伝わります。
+- `snapshot.to_world` で明示した事実だけを独立して編集できます。保存形式の変更はありません。スキーマ変更の `Onto::SchemaPreview` も `Onto::Preview` の API を共有します。
+
 
 - 0.28 から `property` に `reflexive:`、`irreflexive:`、`asymmetric:`、`disjoint_with:` を指定できます。スキーマの `disjoint_properties(*names)` で複数のプロパティを相互に排他にできます。変更の影響は `:reasoning` です。
 - `world.assert_not!(id, prop, value)` で値を否定し、`world.retract_not!(id, prop, value)` で撤回します。Record からは最初の ID を省きます。個体に追加した `negative_assertions` はプロパティ名に使えません。明示した否定の差分は `diff[id].added_negatives` と `removed_negatives` に `[prop, value]` の配列として残ります。

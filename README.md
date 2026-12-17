@@ -34,6 +34,7 @@ ruby -Ilib examples/picks.rb
 ruby -Ilib examples/trays.rb
 ruby -Ilib examples/members.rb
 ruby -Ilib examples/shifts.rb
+ruby -Ilib examples/offers.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -71,7 +72,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.28.0.gem
+gem install ./pkg/onto-0.29.0.gem
 ```
 
 ## 最小例
@@ -476,6 +477,56 @@ puts diff.explain
 同じスキーマで作成した二つのスナップショットを ID ごとに比較します。`status` は `:added`、`:removed`、`:changed`、`:unchanged` のいずれかです。型は `added_types`、`removed_types`、`retained_types`、概念の公開メソッドは `added_methods`、`removed_methods` で確認できます。同名メソッドの提供元の変更は `changed_method_owners` に `{ label: [:Alpha, :Zeta] }` の形で入ります。
 
 明示した型と閉鎖状態の変更も比較します。個体間の相異性の宣言は `diff.added_different_pairs` と `diff.removed_different_pairs` で確認できます。同一性の宣言は `added_asserted_identity_pairs` と `removed_asserted_identity_pairs`、推論を含む同一性の変化は `added_identity_pairs` と `removed_identity_pairs` で確認できます。宣言だけが変わり個体の事実や型に影響がない場合、`changed_ids` は空でも `diff.empty?` は `false` です。
+
+### 同名メソッドの競合を仮編集で確認する
+
+0.29 から、編集中の World を変更せずに、事実を変えた場合の推論結果を `what_if` で比較できます。[割引の例](examples/offers.rb) では会員割引とクーポンがそれぞれ `offer` を定義しています。注文にクーポンを足すと、両方の型に所属したまま、呼ばれるメソッドの提供元が変わります。
+
+```ruby
+require_relative "examples/offers"
+
+world = OffersDemo.new_world
+trial = world.what_if { |copy| copy[:order].coupon = "SPRING" }
+trial.success?                                      # => true
+trial.before[:order].offer                          # => "会員割引"
+trial.after[:order].offer                           # => "春のクーポン"
+world[:order].coupon                                # => nil
+trial.after.method_providers(:order, :offer)        # => [:CouponOffer, :MemberOffer]
+trial.after.method_conflicts(:order)                # => { offer: [:CouponOffer, :MemberOffer] }
+trial.diff[:order].changed_method_owners[:offer]    # => [:MemberOffer, :CouponOffer]
+puts trial.after.explain_method(:order, :offer)
+puts trial.after.method_evidence(:order, :offer).to_mermaid
+```
+
+`method_providers(id, name)` はその公開メソッドを提供する概念を Ruby の探索順で返します。先頭が選ばれた概念で、該当する公開メソッドがなければ空配列です。`method_conflicts(id)` は独立した実装が競合するメソッドに絞り、子が上書きした親の実装と、同じプロパティの自動生成リーダー同士を除きます。引数を省略した `method_conflicts` は競合のある個体だけを ID 別に返します。
+
+- 独立した概念では従来どおり概念名順、複数の親では Ruby の `include` 順に従います。例でクーポンが先に選ばれるのは `CouponOffer` が `MemberOffer` より名前順で先だからです。割引の業務上の優先順位を指定したい場合は両方の概念を継承する子に `offer` を定義し、該当する注文をその子に分類してください。
+- 競合があっても通常の推論は成功します。競合を例外として扱う場合は `world.reason(strict_methods: true)` または `snapshot.check_method_conflicts!` を使います。`Onto::MethodConflictError#conflicts` で全件を調べられます。OWL の不整合は従来どおり `Onto::InconsistencyError` です。
+- `changed_method_conflicts` はメソッドごとに競合する概念の変更前後の組を返します。競合のなかった側は `nil` です。選ばれた提供元が変わらず、競合だけが解消した場合も差分に残ります。
+
+### 変更案を分岐させる
+
+`world.what_if` は現在の World を一度推論して基準を作ります。同じ基準から複数案を試すなら `snapshot.what_if` でその推論を省けます。ブロックには明示した型と値、閉鎖、相異性、同一性、否定表明を引き継いだ編集用の World を渡します。推論した型・値・同一性は再計算します。
+
+```ruby
+require_relative "examples/cafe"
+
+world = CafeDemo.new_world
+CafeDemo.close_ingredients(world)
+before = world.reason
+milk = before.what_if { |copy| copy[:oat_latte].ingredients = [:espresso, :cow_milk] }
+milk.diff[:oat_latte].removed_methods               # => [:allergy_badge]
+before[:oat_latte].respond_to?(:allergy_badge)      # => true
+
+blocked = before.what_if { |copy| copy.assert_not!(:oat_latte, :ingredients, :espresso) }
+blocked.success?                                     # => false
+blocked.after                                        # => nil
+puts blocked.conflicts.first.to_text
+```
+
+結果は不変の `Onto::Preview` です。`before` は基準、`after` と `snapshot` は同じ変更後の結果です。成功時は `diff` と `explain` で変更を確認できます。採用した案をさらに編集するには `milk.after.to_world` で独立した World を作ります。元の World に変更が自動で反映されることはありません。
+
+変更後の推論で不整合や投影時の入力エラーが起きると `after` と `diff` は `nil` になり、`issues` と `explain` に理由が残ります。`conflicts` は論理的不整合の根拠を返します。基準の推論に失敗した場合や、編集ブロック内で例外が起きた場合はその例外が呼び出し元に伝わります。ブロックや Ruby のフックがコピーの外で行った操作は取り消されません。
 
 ## 編集内容の保存と復元
 
