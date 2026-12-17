@@ -1,0 +1,55 @@
+# frozen_string_literal: true
+
+module Onto
+  # type を省略した場合は個体参照。リテラルには専用の型を指定する。
+  class Property
+    attr_reader :name, :type, :multiple
+
+    def initialize(name, type, multiple)
+      raise ArgumentError, "未対応の型: #{type.inspect}" unless %i[object integer string boolean].include?(type)
+      raise ArgumentError, "multiple は真偽値で指定してください" unless [true, false, nil].include?(multiple)
+
+      @name, @type, @multiple = Onto.name!(name), type, multiple
+      # 読み取りメソッドが個体の ID や freeze などを上書きするのを防ぐ。
+      if Record.method_defined?(name) || ProjectedIndividual.method_defined?(name)
+        raise ArgumentError, "プロパティ :#{name} は個体の既存メソッドと重複します"
+      end
+      freeze
+    end
+
+    def object?
+      @type == :object
+    end
+
+    def normalize(value)
+      return nil if value.nil?
+      if value.is_a?(Array)
+        raise ArgumentError, ":#{@name} は単一値です" if @multiple == false
+        return value.map { |v| normalize_one(v) }.freeze
+      end
+
+      v = normalize_one(value)
+      @multiple ? [v].freeze : v
+    end
+
+    def to_turtle
+      return ":#{@name} a owl:ObjectProperty ." if object?
+
+      ":#{@name} a owl:DatatypeProperty ; rdfs:range xsd:#{@type} ."
+    end
+
+    private
+
+    def normalize_one(v)
+      case @type
+      when :object
+        v = v.id if v.is_a?(Record) || v.is_a?(ProjectedIndividual)
+        return Onto.name!(v)
+      when :integer then return v if v.is_a?(Integer)
+      when :string  then return String.new(v).freeze if v.is_a?(String)
+      when :boolean then return v if v.equal?(true) || v.equal?(false)
+      end
+      raise ArgumentError, ":#{@name} の値には :#{@type} が必要です"
+    end
+  end
+end

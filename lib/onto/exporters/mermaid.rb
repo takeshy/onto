@@ -1,0 +1,21 @@
+# frozen_string_literal: true
+
+module Onto
+  module Exporters
+    module Mermaid
+      module_function
+
+      def render(snapshot, id, meta, kind)
+        name = meta.name
+        lines = ["graph LR", %Q(  i_#{id}["#{id}"]), %Q(  c_#{name}(["#{name}"]))]
+        if kind.nil? || kind == :inferred
+          meta.conditions.each { |c| lines.concat(c.to_mermaid_lines(snapshot, id, name)) }
+          lines << %Q(  i_#{id} -.->|"equivalent_to の定義なし"| c_#{name}) if meta.axioms.empty?
+        end
+        # 成功の矢印は個別の条件から出さず、概念全体で一度だけ出す。
+        lines << %Q(  i_#{id} ==>|"#{kind}"| c_#{name}) if kind
+        lines.uniq.join("\n")
+      end
+    end
+  end
+end

@@ -1,0 +1,36 @@
+# frozen_string_literal: true
+
+require "set"
+
+require_relative "onto/version"
+require_relative "onto/axioms/parent"
+require_relative "onto/axioms/all_values_from_not"
+require_relative "onto/concept"
+require_relative "onto/property"
+require_relative "onto/schema"
+require_relative "onto/record"
+require_relative "onto/projected_individual"
+require_relative "onto/context"
+require_relative "onto/reasoner"
+require_relative "onto/world"
+require_relative "onto/snapshot"
+require_relative "onto/exporters/turtle"
+require_relative "onto/exporters/mermaid"
+
+module Onto
+  class InconsistencyError < StandardError; end
+
+  def self.define(prefix:, &block)
+    schema = Module.new.extend(SchemaMethods)
+    schema.init_schema(prefix)
+    schema.module_eval(&block)
+    schema.finalize!
+  end
+
+  # Turtle のローカル名と Mermaid のノード ID に共通で使える名前に絞る。
+  def self.name!(value)
+    return value if value.is_a?(Symbol) && /\A[[:alnum:]_][[:alnum:]_-]*\z/.match?(value.to_s)
+
+    raise ArgumentError, "名前は文字・数字・_・- からなる Symbol で、先頭の - は使えません: #{value.inspect}"
+  end
+end

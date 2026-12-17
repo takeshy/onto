@@ -1,0 +1,111 @@
+# frozen_string_literal: true
+
+module Onto
+  module SchemaMethods
+    attr_reader :prefix, :concepts, :disjoint_pairs, :properties
+
+    def init_schema(prefix)
+      @prefix = String.new(prefix).freeze
+      @concepts, @properties, @ancestors_cache = {}, {}, {}
+      @disjoint_pairs = Set.new
+    end
+
+    def concept(name, &block)
+      raise ArgumentError, "概念の重複: #{name}" if @concepts.key?(name)
+
+      schema = self
+      meta = ConceptMeta.new(Onto.name!(name))
+      mod = meta.mod
+      mod.define_singleton_method(:sub_class_of) { |parent| meta.parents << Onto.name!(parent) }
+      mod.define_singleton_method(:disjoint_with) do |other|
+        schema.disjoint_pairs.add([name, Onto.name!(other)].sort.freeze)
+      end
+      mod.define_singleton_method(:equivalent_to) { |ax| meta.axioms << ax }
+      mod.define_singleton_method(:all_values_from) do |prop, not_a:|
+        Axioms::AllValuesFromNot.new(prop, not_a)
+      end
+      mod.define_singleton_method(:property) do |prop, type: :object, multiple: nil|
+        spec = Property.new(prop, type, multiple)
+        old = schema.properties[prop]
+        if old && [old.type, old.multiple] != [type, multiple]
+          raise ArgumentError, "プロパティ :#{prop} の宣言が一致しません"
+        end
+        schema.properties[prop] = spec
+        meta.properties << prop
+        define_method(prop) do
+          raw = @record.props[prop]
+          if raw.is_a?(Array)
+            raw.map { |v| @snapshot.resolve(v) }.freeze
+          else
+            @snapshot.resolve(raw)
+          end
+        end
+      end
+
+      mod.module_eval(&block) if block
+      @concepts[name] = meta
+      const_set(name, mod)
+    end
+
+    def property_names
+      @properties.keys.to_set.freeze
+    end
+
+    def object_property!(name)
+      prop = @properties.fetch(name) { raise ArgumentError, "未定義のプロパティ :#{name}" }
+      raise ArgumentError, ":#{name} はオブジェクトプロパティではありません" unless prop.object?
+
+      prop
+    end
+
+    def finalize!
+      @concepts.each_key { |name| wire_inheritance!(name, Set.new) }
+      @disjoint_pairs.each do |a, b|
+        ancestors_of(a)
+        ancestors_of(b)
+      end
+      @concepts.each_value { |meta| meta.finalize!(self) }
+      @ancestors_cache.freeze
+      @concepts.freeze
+      @properties.freeze
+      @disjoint_pairs.freeze
+      freeze
+    end
+
+    def ancestors_of(name)
+      @ancestors_cache.fetch(name) { raise ArgumentError, "未定義の概念 :#{name}" }
+    end
+
+    def concepts_disjoint?(a, b)
+      left, right = ancestors_of(a), ancestors_of(b)
+      @disjoint_pairs.any? do |x, y|
+        (left.include?(x) && right.include?(y)) || (left.include?(y) && right.include?(x))
+      end
+    end
+
+    def new_world
+      World.new(self)
+    end
+
+    def to_turtle
+      Exporters::Turtle.schema(self)
+    end
+
+    private
+
+    def wire_inheritance!(name, visiting)
+      return if @ancestors_cache.key?(name)
+      raise ArgumentError, "循環継承: :#{name}" unless visiting.add?(name)
+
+      meta = @concepts.fetch(name) { raise ArgumentError, "未定義の親概念 :#{name}" }
+      ancestors = Set[name]
+      meta.parents.each do |parent|
+        wire_inheritance!(parent, visiting)
+        meta.mod.include(@concepts.fetch(parent).mod)
+        ancestors.merge(ancestors_of(parent))
+      end
+      @ancestors_cache[name] = ancestors.freeze
+      visiting.delete(name)
+    end
+  end
+end

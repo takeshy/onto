@@ -1,0 +1,126 @@
+# Onto
+
+Onto は、個体のデータから所属する概念を推論し、その概念に定義した Ruby メソッドを使えるようにするライブラリです。カフェの例では、材料がすべて乳製品と排他的だと分かると、ラテに `allergy_badge` が加わります。牛乳に替えて再推論すると、新しいラテからそのメソッドが外れます。
+
+## デモを試す
+
+Ruby 3.2 以上を使います。ソースを展開したディレクトリで実行してください。
+
+```sh
+ruby -Ilib examples/cafe.rb
+ruby -Ilib examples/cafe.rb --turtle > cafe.ttl
+ruby -Ilib examples/cafe.rb --mermaid > cafe.mmd
+```
+
+[カフェの例](examples/cafe.rb)では、飲み物を先に登録し、あとで登録した原料からオーツミルク、ラテの順に分類します。引数なしで実行すると、閉鎖前の説明、閉鎖後のバッジ、牛乳への変更後の反例を確認できます。出力オプションは閉鎖後の状態を使います。
+
+## アプリケーションに組み込む
+
+手元のソースを使うなら、アプリケーションの Gemfile でプロジェクトの場所を指定します。
+
+```ruby
+gem "onto", path: "../onto"
+```
+
+ビルド済みのファイルからローカルにインストールすることもできます。
+
+```sh
+gem install --local onto-0.1.0.gem
+```
+
+## 最小例
+
+```ruby
+require "onto"
+
+Cafe = Onto.define(prefix: "https://example.org/cafe#") do
+  concept :Drink do
+    property :ingredients, multiple: true
+  end
+
+  concept :Plant do
+    disjoint_with :Dairy
+  end
+
+  concept :Dairy
+
+  concept :DairyFree do
+    sub_class_of :Drink
+    equivalent_to all_values_from(:ingredients, not_a: :Dairy)
+
+    def allergy_badge
+      "🌿 乳製品不使用"
+    end
+  end
+end
+
+world = Cafe.new_world
+world.individual(:oats, type: :Plant)
+world.individual(:milk, type: :Dairy)
+latte = world.individual(:latte, type: :Drink)
+latte.ingredients = [:oats]
+
+puts world.reason.explain_not(:latte, :DairyFree)
+# 1. :ingredients が未閉鎖です。
+
+latte.close_property!(:ingredients)
+before = world.reason
+puts before[:latte].is_a?(Cafe::DairyFree)  # true
+puts before[:latte].allergy_badge           # 🌿 乳製品不使用
+
+latte.ingredients = [:milk]
+after = world.reason
+puts after[:latte].respond_to?(:allergy_badge)  # false
+puts after.explain_not(:latte, :DairyFree)
+# 1. 反例: :milk は :Dairy に属します。
+
+puts before[:latte].ingredients.first.id  # oats
+puts after[:latte].ingredients.first.id   # milk
+```
+
+## 推論と編集
+
+- `Onto.define` は概念を Ruby の Module として定義し、定義完了時にスキーマを凍結します。概念名は Ruby の定数名にできる Symbol、個体 ID は `:latte` のような Symbol を使います。
+- `sub_class_of` は親の型とメソッドを継承します。`disjoint_with` は対称で、双方の子孫に適用されます。前方参照も可能です。
+- `equivalent_to` があるときは、すべての親への所属と、指定したすべての公理を満たす個体をその概念に分類します。親だけを指定しても子には分類しません。
+- `close_property!` は「この個体について、このプロパティの値は列挙したものですべて」と指定します。空のリストを閉じると全称条件は成立します。値の代入後も閉鎖は続きます。`open_property!` で解除できます。
+- `all_values_from(:ingredients, not_a: :Dairy)` の判定には閉鎖と、各材料が Dairy と排他的だという証拠が必要です。未登録や型が不明な材料がある場合、分類は保留されます。
+- 編集には `world[:latte]` を使います。配列・文字列は代入で差し替えます。`assert_type!` と `retract_type!` は明示した型を追加・撤回します。
+- `world.reason` は新しい型が増えなくなるまで推論し、毎回独立した `Snapshot` を返します。`snapshot[:latte]` から他の個体への参照も同じスナップショット内で解決されます。
+- 排他な型が同じ個体に成立した場合や、すでに所属する概念の全称制約に既知の反例がある場合、`world.reason` は `Onto::InconsistencyError` を送出します。最後に成功したスナップショットは引き続き使えます。
+
+### プロパティ
+
+| 宣言 | 値 | 閉鎖 |
+| --- | --- | --- |
+| `property :ingredients, multiple: true` | 個体 ID の配列。個体オブジェクトも代入時に ID に変換 | 可 |
+| `property :supplier, type: :object` | 個体参照。型の省略時もこの扱い | 可 |
+| `property :price, type: :integer` | 整数 | 不可 |
+| `property :note, type: :string` | 文字列 | 不可 |
+| `property :available, type: :boolean` | 真偽値 | 不可 |
+
+`multiple: true` は単一値も配列に変換し、`multiple: false` は配列を拒否します。省略時は与えた形を保ちます。`id` や `all_types` など既存の公開メソッドと同じプロパティ名は使えません。
+
+### 説明と出力
+
+| 呼び出し | 取得するもの |
+| --- | --- |
+| `after.explain_not(:latte, :DairyFree)` | 未成立の条件、または現在の所属理由 |
+| `after.to_mermaid(:latte, :DairyFree)` | 親条件・材料・反例を含む判定の図 |
+| `Cafe.to_turtle` | スキーマの OWL 定義 |
+| `after.closure_to_turtle` | 明示した事実と閉鎖公理の Turtle 断片 |
+| `after.to_turtle` | 接頭辞、スキーマ、事実、閉鎖公理を含む Turtle 文書 |
+
+Turtle には推論後の型を事実として書き戻しません。閉鎖した値は `owl:oneOf`、空なら `owl:Nothing` を使います。Ruby のメソッドは出力対象外です。Onto の推論は上記の規則による前向き推論に限られ、OWL 2 全体の推論や Turtle の読み込みは対象外です。
+
+## 開発
+
+```sh
+bundle install
+bundle exec rake test
+bundle exec rake build
+```
+
+テストには Minitest を使います。ビルドした gem は `pkg/` に出力されます。
+
+推論は [Reasoner](lib/onto/reasoner.rb)、定義全体の条件は [ConceptMeta](lib/onto/concept.rb) が扱います。公理を追加するときは [AllValuesFromNot](lib/onto/axioms/all_values_from_not.rb) を参考に、判定・未成立の説明・Turtle 式・Mermaid の線を同じクラスにまとめます。型の追加によって成立済みの判定が覆らないようにし、矛盾の検査は不動点に到達してから行います。
