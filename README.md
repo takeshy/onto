@@ -30,6 +30,7 @@ ruby -Ilib examples/bundles.rb
 ruby -Ilib examples/review.rb
 ruby -Ilib examples/conflicts.rb
 ruby -Ilib examples/conflicts.rb --mermaid > conflict.mmd
+ruby -Ilib examples/picks.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -67,7 +68,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.24.0.gem
+gem install ./pkg/onto-0.25.0.gem
 ```
 
 ## 最小例
@@ -678,6 +679,53 @@ Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitivePrope
 - 投影では、所属する型のうち、ほかの所属型の親や祖先にあたらない概念を名前順で優先します。たとえば独立した `Alpha` と `Zeta` が同じメソッドを定義すると、両方に属する個体では `Alpha` が先です。親のメソッド探索には Ruby の `include` 順が使われます。複数の親を宣言した場合は、Ruby では後から `include` した親を先に探索します。
 - 排他な型が同じ個体に成立した場合や、すでに所属する概念の制約に既知の反例がある場合、`world.reason` は `Onto::InconsistencyError` を送出します。最後に成功したスナップショットは引き続き使えます。
 
+### 同じ商品に複数の条件を課す
+
+0.25 から `intersection_of`（積集合）で、同じ個体がすべての条件を満たすことを指定できます。[特典の例](examples/picks.rb) では「コーヒーか紅茶で、かつ無糖」を一つの式にまとめています。
+
+```ruby
+concept :Pick do
+  equivalent_to intersection_of(union_of(:Coffee, :Tea), complement_of(:Sweet))
+
+  def badge = "無糖のコーヒー・紅茶"
+end
+
+concept :PickOrder do
+  sub_class_of :Order
+  equivalent_to some_values_from(:items, is_a: intersection_of(union_of(:Coffee, :Tea), complement_of(:Sweet)))
+
+  def offer = "対象ドリンクあり"
+end
+```
+
+`PickOrder` は、一つの商品が両方の条件を満たすときに成立します。コーヒーと無糖の水を別々に注文しても、コーヒーが無糖かどうかは分かりません。存在条件を二つに分けると、それぞれを別の商品が満たしても成立するため、意味が変わります。
+
+```ruby
+require_relative "examples/picks"
+
+world = PicksDemo.new_world
+world.reason.classify(:order, :PickOrder)  # => :unknown
+
+world[:iced].assert_type!(:Plain)          # Plain は Sweet と排他的
+before = world.reason
+before[:order].offer                       # => "対象ドリンクあり"
+puts before.explain_method(:iced, :badge)
+
+world[:iced].retract_type!(:Plain)
+world[:iced].assert_type!(:Sweet)
+world[:order].close_property!(:items)
+after = world.reason
+after.classify(:order, :PickOrder)         # => :refuted
+after[:order].respond_to?(:offer)          # => false
+before[:order].respond_to?(:offer)         # => true
+```
+
+- `intersection_of` と `union_of` には異なる条件を 2 個以上指定します。各条件は概念名の Symbol、積集合、和集合、補集合のいずれかです。`complement_of` にも同じ種類の条件を一つ指定できます。Turtle の出力はそれぞれ `owl:intersectionOf`、`owl:unionOf`、`owl:complementOf` です。
+- `equivalent_to` に親や他の条件を併記した場合、推論による所属には定義全体の成立が必要です。`sub_class_of intersection_of(:A, :B)` は、所属済みの個体に A と B を要求する片方向の制約です。
+- `intersection_of(:A, :B)` はどちらか一方への非所属が分かると反証できます。逆に `complement_of(intersection_of(:A, :B))` だけからは、どちらの条件が成立しないかは決まりません。A への所属も分かれば B への非所属を導けます。
+- `some_values_from`、`all_values_from`、`min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` にも合成した式を指定できます。例えば `min_cardinality(:items, 2, is_a: intersection_of(:Coffee, :Plain))` には両条件を満たし、互いに別個体と証明できる商品が 2 個以上必要です。
+- 匿名の式は `all_types` に追加されません。積集合・和集合・補集合の引数にプロパティ制約を直接書く構文は対象外です。制約に概念名を付けて参照できます。
+
 ### 「店内または持ち帰り」と「店内ではない」を組み合わせる
 
 0.17 から、名前付きの概念を `union_of`（和集合）と `complement_of`（補集合）で組み合わせられます。[注文方法の例](examples/service.rb) では、店内注文と持ち帰り注文はどちらも `Order` に属します。
@@ -719,7 +767,7 @@ p after[:coffee].pack                       # "持ち帰り用に包装"
 - `complement_of(:A)` には、排他関係や全称制約などによる非所属の証拠が必要です。`is_a?` が偽でも、未確定なら補集合に分類しません。補集合への所属を明示すれば、A の下位概念への所属も除外されます。
 - `sub_class_of union_of(:A, :B)` は所属済みの個体の候補を制約します。A に属するだけではその概念に分類しません。`equivalent_to` で親や別の条件を併記した場合は、定義全体が必要です。逆にその概念への非所属から和集合への非所属を導くには、他の条件がすべて成立している必要があります。
 
-Turtle には [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に沿って `owl:unionOf` と `owl:complementOf` を出力します。引数は概念名の Symbol に限ります。候補ごとに仮定を置いてあらゆる帰結を探索する推論には対応していません。和集合の候補は Ruby の親モジュールや `children_of` の子には追加されません。
+Turtle には [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に沿って `owl:unionOf` と `owl:complementOf` を出力します。0.25 からは引数に積集合・和集合・補集合も指定できます。候補ごとに仮定を置いてあらゆる帰結を探索する推論には対応していません。和集合の候補は Ruby の親モジュールや `children_of` の子には追加されません。
 
 ### 片方向の制約と値の推論
 
@@ -898,7 +946,7 @@ p after[:sample].steep                       # "茶葉を蒸らす"
 
 - 所属済みの型が `some_values_from` を要求し、閉鎖したリストで条件を満たせる個体が一つだけなら、その個体に条件を適用します。これは名前付き概念にも適用します。同一性が証明された ID はまとめ、未登録の ID は候補に残します。全候補に反例があれば不整合です。
 - 商品の ID が分からなくても、「商品が一つ以上ある」と「すべてコーヒー以外」から `HasNonCoffee` の存在条件を導けます。条件のために架空の商品や参照を追加することはありません。
-- `all_values_from(:items, is_a: complement_of(:Coffee))` は `all_values_from(:items, not_a: :Coffee)` と同じです。Turtle では `owl:someValuesFrom` と `owl:allValuesFrom` の対象に `owl:unionOf` や `owl:complementOf` の式を出力します。和集合や補集合の引数は引き続き概念名です。
+- `all_values_from(:items, is_a: complement_of(:Coffee))` は `all_values_from(:items, not_a: :Coffee)` と同じです。Turtle では `owl:someValuesFrom` と `owl:allValuesFrom` の対象に `owl:unionOf` や `owl:complementOf` の式を出力します。複合式を否定するときは `is_a: complement_of(intersection_of(:Coffee, :Plain))` のように指定します。
 
 ### 注文から商品を経由して豆の産地を調べる
 
@@ -983,7 +1031,7 @@ puts before[:order].dairy_free_menu              # 変更前の結果はその�
 - 注文に `PlantOption` を明示し、商品をお茶とラテの 2 件で閉じたとします。牛乳を含むラテを候補から外せれば、お茶の各材料を `Plant` と推論します。どちらが該当するか絞れなくても、両方で使う材料は `Plant` です。片方だけの材料の型は保留します。
 - 既知の型や参照元が同じか、より強い全称条件を保証する場合は、その根拠が使えます。例えば「材料はすべて植物性」なら、`Plant` と `Dairy` の排他性から「材料に乳製品を含まない」と分かります。既知の材料だけが植物性で、列挙が未閉鎖なら、この結論は得られません。
 
-式の末端には概念名、`union_of`、`complement_of` を指定できます。`all_values_from` の `not_a:` は概念名専用です。0.22 からは末端に個数制約も指定できます。
+式の末端には概念名、`intersection_of`、`union_of`、`complement_of` を指定できます。`all_values_from` の `not_a:` は概念名専用です。0.22 からは末端に個数制約も指定できます。
 
 ### 価格の範囲や商品名の長さで分類する
 
@@ -1232,7 +1280,7 @@ puts before[:order].pair_offer                     # 変更前の結果はその
 - **逆向きの推論**　`PairOrder` を明示し、注文を 1 セットで閉じ、さらに中身を 2 個体で閉じると、どちらも `Drink` で互いに別個体だと分かります。逆に両者の同一性も明示すると矛盾です。閉鎖がなくても正の下限から `contents` の `domain` である `Bundle` は導けます。未知の飲み物の ID は生成しません。
 - **該当するセットを特定できない場合**　例えば注文を A と B の 2 セットで閉じ、A の中身を `[x, y]`、B を `[x, y, z]` で閉じます。`GroupOrder` ならどちらかに飲み物が 2 杯以上あります。A は最大 2 杯で、B は A より最大 1 杯しか増えないため、少なくとも一方はちょうど 2 杯です。どちらか一方を選ばずに `PairOrder` を導きます。この判定では、閉鎖した候補をたどり、新たに含まれ得る値が各段階で高々 1 個かを調べます。
 
-個数を数えるプロパティはオブジェクトプロパティです。対象の型は省略でき、指定する場合は概念名、`union_of`、`complement_of` を使えます。個数制約自身の `is_a:` に別の制約を入れる構文は対象外です。
+個数を数えるプロパティはオブジェクトプロパティです。対象の型は省略でき、指定する場合は概念名、`intersection_of`、`union_of`、`complement_of` を使えます。個数制約自身の `is_a:` に別の制約を入れる構文は対象外です。
 
 ### 購入者の別名と同一性
 
@@ -1350,17 +1398,17 @@ bundle exec rake build
 
 ### W3C の OWL 2 テスト
 
-`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 57 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 60 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
 
-含意 41 件、非含意 2 件、不整合 12 件、整合性 2 件を検査します。対象は型の継承、和集合と補集合、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from`、入れ子の存在制約、整数の範囲制約です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+含意 44 件、非含意 2 件、不整合 12 件、整合性 2 件を検査します。対象は型の継承、積集合・和集合・補集合、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from`、入れ子の存在制約、整数の範囲制約です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意や、複数の商品に共通する材料などの固定例 61 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認の例を各 64 件生成します（合計 893 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意や、複数の商品に共通する材料などの固定例 71 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典の例を各 64 件生成します（合計 967 件）。`COUNT` はそれぞれの生成件数です。
 
-推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、注文方法、地元産の豆、注文と材料、セット注文、注文確認の各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。これを `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典の各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。これを `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300

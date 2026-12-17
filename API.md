@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.24 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.25 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -14,6 +14,10 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.25 から `intersection_of(:A, :B, ...)`、`union_of`、`complement_of` を相互に入れ子にできます。`equivalent_to`、`sub_class_of`、オブジェクトプロパティの存在・全称・個数制約の `is_a:` で使えます。`all_values_from` の `not_a:` には引き続き概念名を指定します。
+- 同じ演算の積集合同士、和集合同士は平坦化し、順序や重複を無視してスキーマを比較します。積集合の成立の根拠は `:intersection_of` で、`object` に各条件を並べます。例えば `intersection_of(:A, union_of(:B, :C))` なら `[:A, [:union_of, [:B, :C]]]` です。積集合から導く名前付きの所属は `:intersection_member`、他の条件の成立から最後の項を除外する根拠は `:intersection_branch_excluded` です。
+- 参照先に課された匿名式も同一個体の別名に伝わります。矛盾は `InconsistencyError#conflicts` から調べられます。匿名式自体は個体の型一覧や保存する事実には含みません。保存形式は変わりません。
 
 - 0.24 から `world.reason` が送出する `Onto::InconsistencyError` の `conflicts` は、不変の `Onto::Conflict` を格納した凍結配列です。`error.message` は `error.conflicts.map(&:message).join("\n")` と同じです。従来どおり不整合時は Snapshot を返しません。保存形式は変わりません。
 - `subject` は検査対象の ID です。種類は `:identity`（同一性と相異性）、`:closure`（閉鎖）、`:disjoint`（排他）、`:exclusion`（所属と非所属）、`:requirement`（必要条件）です。同一性を検査する組では片方を `subject` とし、もう片方も根拠に含めます。一つの原因が複数の検査に現れる場合があります。

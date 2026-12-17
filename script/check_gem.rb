@@ -66,6 +66,7 @@ Dir.mktmpdir("onto-gem-") do |dir|
     ["review", nil, "NeedsReview"],
     ["conflicts", nil, "latte  requirement"],
     ["conflicts", "--mermaid", "e0 --> e1"],
+    ["picks", nil, "Pick"],
     ["regions", nil, "InsideCountry"],
     ["catalog", "--replace", "coffee_label"],
     ["upgrade", nil, "CoffeeProduct"]
