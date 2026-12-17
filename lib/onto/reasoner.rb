@@ -9,7 +9,7 @@ module Onto
           set.merge(schema.ancestors_of(t))
         end
       end
-      super(schema, records, types, different_pairs)
+      super(schema, records, types, different_pairs, exclusions: {})
       @proofs = records.transform_values { {} }
       records.each do |id, record|
         record.asserted_types.each do |type|
@@ -21,33 +21,13 @@ module Onto
 
     def run
       infer_property_types
-      loop do
-        changed = false
-        @types_map.each do |id, known|
-          @schema.concepts.each do |name, meta|
-            next if known.include?(name)
-            next unless meta.satisfied?(self, id)
-
-            premises = meta.conditions.map do |condition|
-              if condition.respond_to?(:evidence)
-                condition.evidence(self, id)
-              else
-                Evidence.new(:axiom, id, :satisfies, condition.class.name)
-              end
-            end
-            @proofs[id][name] = Evidence.new(:inferred, id, :type, name, premises)
-            inherit_proof(id, name)
-            known.merge(@schema.ancestors_of(name))
-            changed = true
-          end
-        end
-        break unless changed
-      end
-
+      propagate_exclusions
+      classify
       check_consistency!
       check_single_values!
       @proofs.each_value(&:freeze)
-      Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze, relations: @relations)
+      Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze,
+                   relations: @relations, exclusions: @exclusions)
     end
 
     def evidence(id, type)
@@ -64,19 +44,119 @@ module Onto
 
     def exclusion_evidence(id, forbidden)
       actual, excluded = disjoint_pair(@types_map.fetch(id), @schema.ancestors_of(forbidden))
+      return exclusion_proof(id, forbidden) unless actual
+
       Evidence.new(:disjoint, actual, :disjoint_with, excluded, [evidence(id, actual)])
     end
 
-    def difference_evidence(left, right)
-      premises = []
-      unless @different_pairs.include?([left, right].sort)
-        a, b = disjoint_pair(@types_map.fetch(left), @types_map.fetch(right))
-        premises << Evidence.new(:disjoint, a, :disjoint_with, b, [evidence(left, a), evidence(right, b)])
+    private
+
+    # 明示・継承・domain/range による所属から非所属の証拠を作る。
+    # 以降の条件判定で得る型は、親も含め全称条件をすでに満たしている。
+    def propagate_exclusions
+      unless @universal_rules.empty?
+        @types_map.each do |id, types|
+          types.each do |type|
+            @universal_rules[type]&.each do |rule|
+              rule.each_exclusion(self, id, evidence(id, type)) do |value, forbidden, proof|
+                (@exclusions[value] ||= {})[forbidden] ||= proof
+              end
+            end
+          end
+        end
       end
-      Evidence.new(:different, left, :different_from, right, premises)
+      @exclusions.each_value(&:freeze)
+      @exclusions.freeze
     end
 
-    private
+    # 関係が確定した後で変わるのは型だけ。親条件を持つ本人と参照元を再検査する。
+    def classify
+      definitions = @schema.concepts.values.reject { |meta| meta.axioms.empty? }
+      return if definitions.empty?
+
+      ids = @records.keys
+      pending = ids
+      dependents = nil
+      loop do
+        changed = pending.select { |id| classify_individual(id, definitions) }
+        break if changed.empty?
+
+        # 全員に型が付いたときは索引を作らずにもう一巡する。
+        if changed.size == ids.size
+          pending = ids
+          next
+        end
+
+        dependents ||= index_dependents(definitions)
+        if dependents == :all
+          pending = ids
+        else
+          pending = changed.dup
+          changed.each { |id| pending.concat(dependents[id]) if dependents.key?(id) }
+          pending.uniq!
+        end
+      end
+    end
+
+    def classify_individual(id, definitions)
+      known = @types_map.fetch(id)
+      previous_size = known.size
+      definitions.each do |meta|
+        name = meta.name
+        next if known.include?(name)
+        next unless meta.satisfied?(self, id)
+
+        premises = meta.conditions.map do |condition|
+          if condition.respond_to?(:evidence)
+            condition.evidence(self, id)
+          else
+            Evidence.new(:axiom, id, :satisfies, condition.class.name)
+          end
+        end
+        @proofs[id][name] = Evidence.new(:inferred, id, :type, name, premises)
+        inherit_proof(id, name)
+        known.merge(@schema.ancestors_of(name))
+      end
+      known.size > previous_size
+    end
+
+    def index_dependents(definitions)
+      properties = Set.new
+      counts = Set.new
+      definitions.each do |meta|
+        meta.axioms.each do |axiom|
+          # 参照先への依存を宣言していない拡張公理では従来どおり全件を調べる。
+          return :all unless axiom.respond_to?(:type_dependencies)
+
+          properties.merge(axiom.type_dependencies)
+          counts.merge(axiom.type_dependencies) if axiom.is_a?(Axioms::MinCardinality)
+        end
+      end
+      index = {}
+      restricted = @universal_rules.values.flatten.map(&:prop).uniq
+      properties.each do |property|
+        @records.each_key do |source|
+          targets = Array(property_value(source, property))
+          targets.each do |target|
+            next if target == source || !@records.key?(target)
+
+            (index[target] ||= []) << source
+          end
+          # 相異性は、比較する二者の辺の先で判明した型にも依存する。
+          next unless counts.include?(property) && targets.size >= 2
+
+          closures = targets.flat_map { |id| @records[id]&.closed_properties&.to_a || [] }
+          (closures | restricted).each do |prop|
+            targets.each do |target|
+              next unless @records.key?(target)
+
+              Array(property_value(target, prop)).each { |v| (index[v] ||= []) << source }
+            end
+          end
+        end
+      end
+      index
+    end
 
     # 関係は型推論の前に確定済み。未登録の参照先に個体を生成しない。
     def infer_property_types

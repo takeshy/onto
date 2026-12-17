@@ -1,0 +1,108 @@
+# frozen_string_literal: true
+
+module Onto
+  module Distinctness
+    def different?(left, right)
+      !difference_evidence(left, right).nil?
+    end
+
+    def difference_evidence(left, right)
+      direct = direct_difference(left, right)
+      return direct if direct || left == right
+      return unless @records.key?(left) && @records.key?(right)
+
+      unless @universal_rules.empty?
+        conflict = universal_conflict(left, right) || universal_conflict(right, left)
+        return Evidence.new(:different, left, :different_from, right, [conflict]) if conflict
+      end
+      return if @records[left].closed_properties.empty? && @records[right].closed_properties.empty?
+
+      conflict = coincidence_conflict([left, right])
+      Evidence.new(:different, left, :different_from, right, [conflict]) if conflict
+    end
+
+    # 全候補が同一なら、どの候補の辺も同じ閉鎖を満たす必要がある。
+    # 仮定から得た同一性を他の問い合わせの事実としては使わない。
+    def coincidence_conflict(ids)
+      ids.each do |owner|
+        record = @records[owner]
+        next unless record
+
+        record.closed_properties.each do |prop|
+          listed = Array(record.props[prop]).uniq
+          edges = {}
+          ids.each do |id|
+            next unless @records.key?(id)
+
+            Array(property_value(id, prop)).each { |v| edges[v] ||= id }
+          end
+          reasons = closure_conflict(ids, prop, listed, edges)
+          next unless reasons
+
+          premises = [Evidence.new(:closed, owner, prop, true), *reasons]
+          return Evidence.new(:closure_conflict, owner, prop, ids.dup.freeze, premises)
+        end
+      end
+      nil
+    end
+
+    private
+
+    # 一方の全称制約に対してもう一方が反例を持つなら、両者は別個体。
+    def universal_conflict(owner, other)
+      @types_map.fetch(owner).each do |type|
+        @universal_rules[type]&.each do |rule|
+          value = rule.counterexamples(self, other).first
+          next unless value
+
+          facts = [evidence(owner, type), relation_evidence(other, rule.prop, value), evidence(value, rule.forbidden)]
+          return Evidence.new(:universal_conflict, owner, rule.prop, rule.forbidden, facts)
+        end
+      end
+      nil
+    end
+
+    # 閉鎖の検査からさらに閉鎖をたどらない。自己参照や循環でも停止する。
+    def direct_difference(left, right)
+      return if left == right
+      return Evidence.new(:different, left, :different_from, right) if @different_pairs.include?([left, right].sort)
+
+      lt, rt = @types_map[left], @types_map[right]
+      return unless lt && rt
+
+      a, b = disjoint_pair(lt, rt)
+      if a
+        premises = [Evidence.new(:disjoint, a, :disjoint_with, b, [evidence(left, a), evidence(right, b)])]
+      elsif (type = excluded_type(left, rt))
+        premises = [exclusion_proof(left, type), evidence(right, type)]
+      elsif (type = excluded_type(right, lt))
+        premises = [exclusion_proof(right, type), evidence(left, type)]
+      else
+        return
+      end
+      Evidence.new(:different, left, :different_from, right, premises)
+    end
+
+    def closure_conflict(ids, prop, listed, edges)
+      edges.each do |value, source|
+        next if listed.include?(value)
+
+        # 空の閉鎖では、辺が一つあるだけで矛盾する。
+        proofs = listed.filter_map { |candidate| direct_difference(value, candidate) }
+        return [relation_evidence(source, prop, value), *proofs] if proofs.size == listed.size
+      end
+      return unless edges.size > 1 && (listed.one? || (listed - ids).empty?)
+
+      # 仮定によって閉鎖の全候補が一つにまとまる場合も、行き先は同一。
+      forced = edges.keys
+      forced |= ids if forced.intersect?(ids)
+      forced.combination(2) do |a, b|
+        proof = direct_difference(a, b)
+        next unless proof
+
+        return [*edges.map { |v, id| relation_evidence(id, prop, v) }, proof]
+      end
+      nil
+    end
+  end
+end

@@ -85,26 +85,30 @@ module Onto
       end
 
       def individuals(snapshot)
+        facts(snapshot.schema, snapshot.records, snapshot.different_pairs)
+      end
+
+      def facts(schema, records, different_pairs)
         lines = []
-        snapshot.records.each do |id, rec|
+        records.each do |id, rec|
           lines << ":#{id} a owl:NamedIndividual ."
           rec.asserted_types.each { |t| lines << ":#{id} a :#{t} ." }
           rec.props.each do |prop, raw|
-            spec = snapshot.schema.properties.fetch(prop)
+            spec = schema.properties.fetch(prop)
             Array(raw).each do |v|
-              value = property_value(snapshot.schema, spec, v)
+              value = property_value(schema, spec, v)
               lines << ":#{id} :#{prop} #{value} ."
             end
           end
           rec.closed_properties.each do |prop|
-            snapshot.schema.object_property!(prop)
+            schema.object_property!(prop)
             ids = Array(rec.props[prop]).map { |v| ":#{v}" }
             filler = ids.empty? ? "owl:Nothing" : "[ a owl:Class ; owl:oneOf ( #{ids.join(' ')} ) ]"
             lines << ":#{id} a [ a owl:Restriction ; owl:onProperty :#{prop} ; " \
                      "owl:allValuesFrom #{filler} ] ."
           end
         end
-        snapshot.different_pairs.sort.each do |left, right|
+        different_pairs.sort.each do |left, right|
           lines << ":#{left} owl:differentFrom :#{right} ."
         end
         lines.join("\n")

@@ -18,6 +18,10 @@ module Onto
         @schema = schema
       end
 
+      def type_dependencies
+        []
+      end
+
       def schema_key
         key = [:has_value, @prop, @value]
         key << { include_narrower: true, candidates: @match.candidates.sort.freeze }.freeze if @include_narrower

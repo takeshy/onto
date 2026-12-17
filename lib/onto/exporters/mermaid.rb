@@ -22,7 +22,9 @@ module Onto
       def render(snapshot, id, meta, kind)
         name = meta.name
         lines = ["graph LR", %Q(  i_#{id}["#{id}"]), %Q(  c_#{name}(["#{name}"]))]
-        if kind.nil? || kind == :inferred
+        if kind.nil? && (exclusion = snapshot.exclusion_proof(id, name))
+          lines << %Q(  i_#{id} -.->|"#{escape(exclusion.label)}"| c_#{name})
+        elsif kind.nil? || kind == :inferred
           meta.conditions.each { |c| lines.concat(c.to_mermaid_lines(snapshot, id, name)) }
           lines << %Q(  i_#{id} -.->|"equivalent_to の定義なし"| c_#{name}) if meta.axioms.empty?
         end

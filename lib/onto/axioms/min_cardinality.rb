@@ -3,6 +3,9 @@
 module Onto
   module Axioms
     class MinCardinality
+      Witnesses = Data.define(:values, :conflict)
+      private_constant :Witnesses
+
       def initialize(prop, minimum)
         @prop = Onto.name!(prop)
         unless minimum.is_a?(Integer) && minimum >= 0
@@ -17,6 +20,10 @@ module Onto
         schema.object_property!(@prop)
       end
 
+      def type_dependencies
+        [@prop]
+      end
+
       def schema_key
         [:min_cardinality, @prop, @minimum].freeze
       end
@@ -26,9 +33,14 @@ module Onto
       end
 
       def evidence(ctx, id)
-        proof = witnesses(ctx, values(ctx, id))
-        premises = proof.map { |value| ctx.value_evidence(id, @prop, value) }
-        proof.combination(2) { |left, right| premises << ctx.difference_evidence(left, right) }
+        candidates = values(ctx, id)
+        proof = witnesses(ctx, candidates)
+        premises = proof.values.map { |value| ctx.value_evidence(id, @prop, value) }
+        if proof.conflict
+          premises << proof.conflict
+        else
+          proof.values.combination(2) { |left, right| premises << ctx.difference_evidence(left, right) }
+        end
         Evidence.new(:min_cardinality, id, @prop, @minimum, premises)
       end
 
@@ -53,8 +65,10 @@ module Onto
         lines = candidates.map do |value|
           %Q(  i_#{id} -->|":#{@prop}"| i_#{value}["#{value}"])
         end
-        if proof
-          proof.combination(2) do |left, right|
+        if proof&.conflict
+          lines << %Q(  i_#{id} -->|"#{proof.conflict.label}"| c_#{target})
+        elsif proof
+          proof.values.combination(2) do |left, right|
             lines << %Q(  i_#{left} ---|"別個体"| i_#{right})
           end
         else
@@ -90,15 +104,24 @@ module Onto
 
       # 候補は選んだ値のすべてと相異性が確認できる値に絞る。
       def witnesses(ctx, values)
+        if @minimum == 2
+          values.combination(2) do |left, right|
+            return Witnesses.new([left, right], nil) if ctx.different?(left, right)
+          end
+          # 特定の二者を区別できなくても全員が同一ではあり得ない場合がある。
+          conflict = ctx.coincidence_conflict(values) if values.size > 2
+          return conflict && Witnesses.new(values, conflict)
+        end
+
         pending = [[[], values]]
         until pending.empty?
           chosen, candidates = pending.pop
           needed = @minimum - chosen.size
-          return chosen if needed.zero?
+          return Witnesses.new(chosen, nil) if needed.zero?
           next if candidates.size < needed
 
           first, *rest = candidates
-          return chosen + [first] if needed == 1
+          return Witnesses.new(chosen + [first], nil) if needed == 1
 
           pending << [chosen, rest] if rest.size >= needed
           compatible = rest.select { |value| ctx.different?(first, value) }

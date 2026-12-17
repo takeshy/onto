@@ -36,6 +36,11 @@ module Onto
       Storage.save(path, @schema, @records, @different_pairs)
     end
 
+    # 不整合で Snapshot を作れない場合も、同じ入力を外部推論器に渡せる。
+    def to_turtle
+      [@schema.to_turtle, Exporters::Turtle.facts(@schema, @records, @different_pairs)].join("\n\n")
+    end
+
     # 語の置換は明示的に依頼されたときだけ行い、比較用に元の World を残す。
     def with_term_replacements
       copy = dup

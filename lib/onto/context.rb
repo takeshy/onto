@@ -3,12 +3,21 @@
 module Onto
   # 推論中と確定後で同じ問い合わせを使う。
   class Context
+    include Distinctness
+
     attr_reader :schema, :records, :types_map, :different_pairs
 
-    def initialize(schema, records, types_map, different_pairs = Set.new.freeze, relations: nil)
+    def initialize(schema, records, types_map, different_pairs = Set.new.freeze, relations: nil, exclusions: {}.freeze)
       @schema, @records, @types_map = schema, records, types_map
       @different_pairs = different_pairs
+      @exclusions = exclusions
       @relations = relations || Relations.new(schema, records)
+      @universal_rules = {}
+      schema.concepts.each do |type, meta|
+        rules = meta.axioms.grep(Axioms::AllValuesFromNot)
+        @universal_rules[type] = rules.freeze unless rules.empty?
+      end
+      @universal_rules.freeze
     end
 
     def property_value(id, prop)
@@ -36,20 +45,24 @@ module Onto
     end
 
     def disjoint_from?(id, concept)
-      !disjoint_pair(@types_map.fetch(id), @schema.ancestors_of(concept)).nil?
+      ancestors = @schema.ancestors_of(concept)
+      !disjoint_pair(@types_map.fetch(id), ancestors).nil? || !excluded_type(id, ancestors).nil?
     end
 
-    def different?(left, right)
-      return false if left == right
-      return true if @different_pairs.include?([left, right].sort)
+    def exclusion_proof(id, concept)
+      type = excluded_type(id, @schema.ancestors_of(concept))
+      return unless type
 
-      left_types, right_types = @types_map[left], @types_map[right]
-      return false unless left_types && right_types
-
-      !disjoint_pair(left_types, right_types).nil?
+      proof = @exclusions.fetch(id).fetch(type)
+      type == concept ? proof : Evidence.new(:excluded_subclass, id, :not_a, concept, [proof])
     end
 
     private
+
+    def excluded_type(id, types)
+      exclusions = @exclusions[id]
+      types.find { |type| exclusions.key?(type) } if exclusions
+    end
 
     # 型集合は祖先を含む。宣言された排他ペアを引数に対応する向きで返す。
     def disjoint_pair(left_types, right_types)

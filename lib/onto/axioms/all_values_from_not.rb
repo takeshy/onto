@@ -16,6 +16,20 @@ module Onto
         schema.ancestors_of(@forbidden)
       end
 
+      def type_dependencies
+        [@prop]
+      end
+
+      # 所属済みの個体には全称制約が必要条件として働く。既知の値への適用には閉鎖不要。
+      def each_exclusion(ctx, id, membership)
+        Array(ctx.property_value(id, @prop)).each do |value|
+          next unless ctx.records.key?(value)
+
+          edge = ctx.value_evidence(id, @prop, value)
+          yield value, @forbidden, Evidence.new(:excluded, value, :not_a, @forbidden, [membership, edge])
+        end
+      end
+
       def schema_key
         [:all_values_from_not, @prop, @forbidden].freeze
       end
@@ -55,10 +69,14 @@ module Onto
 
       # 既にこの型に属する場合は、未閉鎖でも既知の反例と両立しない。
       def contradictions(ctx, id)
-        Array(ctx.property_value(id, @prop)).filter_map do |v|
-          if ctx.records.key?(v) && ctx.instance_of?(v, @forbidden)
-            ":#{@prop} の値 :#{v} が禁止された :#{@forbidden} に属します。"
-          end
+        counterexamples(ctx, id).map do |v|
+          ":#{@prop} の値 :#{v} が禁止された :#{@forbidden} に属します。"
+        end
+      end
+
+      def counterexamples(ctx, id)
+        Array(ctx.property_value(id, @prop)).select do |v|
+          ctx.records.key?(v) && ctx.instance_of?(v, @forbidden)
         end
       end
 

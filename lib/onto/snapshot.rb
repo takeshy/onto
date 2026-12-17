@@ -6,9 +6,10 @@ module Onto
 
     attr_reader :individuals
 
-    def initialize(schema, records, types_map, different_pairs = Set.new.freeze, proofs: nil, relations: nil)
+    def initialize(schema, records, types_map, different_pairs = Set.new.freeze, proofs: nil, relations: nil,
+                   exclusions: {}.freeze)
       types_map.each_value(&:freeze)
-      super(schema, records.freeze, types_map.freeze, different_pairs.freeze, relations: relations)
+      super(schema, records.freeze, types_map.freeze, different_pairs.freeze, relations: relations, exclusions: exclusions)
       @proofs = proofs
       @individuals = records.transform_values { |rec| ProjectedIndividual.new(rec, self) }.freeze
       freeze
@@ -37,6 +38,9 @@ module Onto
       return @proofs.fetch(id).fetch(name) if kind && @proofs
       return Evidence.new(kind, id, :type, name) if kind
 
+      exclusion = exclusion_proof(id, name)
+      return Evidence.new(:unproven, id, :type, name, [exclusion]) if exclusion
+
       reasons = meta.explain_failure(self, id).map do |message|
         Evidence.new(:reason, id, :reason, message.freeze)
       end
@@ -58,7 +62,7 @@ module Onto
       proof = evidence(obj, name)
       return proof.label unless proof.kind == :unproven
 
-      lines = proof.premises.each_with_index.map { |reason, i| "#{i + 1}. #{reason.label}" }
+      lines = proof.premises.each_with_index.map { |reason, i| "#{i + 1}. #{reason.to_text}" }
       (["[#{proof.subject} が :#{name} と推論されない理由]"] + lines).join("\n")
     end
 

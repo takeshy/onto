@@ -14,6 +14,10 @@ module Onto
         schema.ancestors_of(@required)
       end
 
+      def type_dependencies
+        [@prop]
+      end
+
       def schema_key
         [:some_values_from, @prop, @required].freeze
       end
