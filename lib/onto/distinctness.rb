@@ -22,7 +22,7 @@ module Onto
         return Evidence.new(:different_alias, left, :different_from, right, facts)
       end
 
-      unless @universal_rules.empty?
+      unless @universal_rules.empty? && @restrictions.empty?
         conflict = universal_conflict(left, right) || universal_conflict(right, left)
         return Evidence.new(:different, left, :different_from, right, [conflict]) if conflict
       end
@@ -61,11 +61,9 @@ module Onto
 
     # 一方の全称制約に対してもう一方が反例を持つなら、両者は別個体。
     def universal_conflict(owner, other)
-      @types_map.fetch(owner).each do |type|
-        @universal_rules[type]&.each do |rule|
-          proof = rule.conflict_with(self, owner, type, other)
-          return proof if proof
-        end
+      each_universal(owner) do |rule, membership|
+        proof = rule.conflict_with(self, owner, membership, other)
+        return proof if proof
       end
       nil
     end

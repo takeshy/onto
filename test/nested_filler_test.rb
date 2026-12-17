@@ -168,7 +168,13 @@ class NestedFillerTest < Minitest::Test
     assert_kind_of schema::HasChoice, snap[:other]
     assert_includes snap.explain(:other, :OtherBox), "Selection"
     assert_includes snap.to_mermaid(:other, :OtherBox), "または"
-    refute_kind_of schema::OtherBox, snap[:source]
+    # 値の列挙は開いているが、Selection の全称制約が全候補を保証する。
+    assert_kind_of schema::OtherBox, snap[:source]
+    assert_includes snap.explain(:source, :OtherBox), "Selection"
+    refute_includes snap.to_mermaid(:source, :OtherBox), "未閉鎖"
+    w[:source].retract_type!(:Selection)
+    w[:item].assert_type!(:A)
+    refute_kind_of schema::OtherBox, w.reason[:source]
     refute_includes snap.facts_to_turtle, ":item a :Base"
   end
 

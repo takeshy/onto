@@ -8,14 +8,14 @@ module Onto
     attr_reader :schema, :records, :types_map, :different_pairs
 
     def initialize(schema, records, types_map, different_pairs = Set.new.freeze, relations: nil, exclusions: {}.freeze,
-                   identity: Identity.new, count_differences: {}.freeze, unions: {}.freeze, existentials: {}.freeze)
+                   identity: Identity.new, count_differences: {}.freeze, unions: {}.freeze, restrictions: {}.freeze)
       @schema, @records, @types_map = schema, records, types_map
       @identity = identity
       @different_pairs = different_pairs
       @count_differences = count_differences
       @exclusions = exclusions
       @unions = unions
-      @existentials = existentials
+      @restrictions = restrictions
       @relations = relations || Relations.new(schema, records, identity: identity)
       @universal_rules = {}
       schema.concepts.each do |type, meta|
@@ -124,12 +124,9 @@ module Onto
         return [source] if covers_type?(qualifier, scope)
 
         # 全称条件は同じ参照先すべてに効くため、必要数を保ったまま範囲を絞れる。
-        all = requirement_source(id, except: except) do |constraint|
-          constraint.is_a?(Axioms::Universal) && supers.include?(constraint.prop) &&
-            constraint.implies?(@schema, qualifier)
-        end
-        if all
-          proof = evidence(id, all)
+        each_universal(id, except: except) do |constraint, proof|
+          next unless supers.include?(constraint.prop) && constraint.implies?(@schema, qualifier)
+
           return proof.equal?(source) ? [source] : [source, proof]
         end
         next unless scope.is_a?(Axioms::UnionOf)
@@ -139,6 +136,34 @@ module Onto
 
         limits = outside.map { |name| required_upper_bound(id, rule.prop, 0, qualifier: name, except: except) }
         return [source, *limits] if limits.all?
+      end
+      nil
+    end
+
+    def each_universal(id, except: nil)
+      @restrictions[id]&.each_value do |rule, proof|
+        yield rule, proof if rule.is_a?(Axioms::Universal)
+      end
+      @types_map.fetch(id).each do |type|
+        next if type == except
+
+        @universal_rules[type]&.each { |rule| yield rule, evidence(id, type) }
+      end
+    end
+
+    # 既知の必要条件だけを使う。定義の成立判定をここから再帰的に呼び出さない。
+    def universal_evidence(id, requested, except: nil)
+      each_universal(id, except: except) do |rule, proof|
+        return proof if covers_type?(requested, rule)
+      end
+      nil
+    end
+
+    def incompatible_minimum(id, universal)
+      each_minimum(id, nil) do |rule, proof, count, scope|
+        next unless count.positive? && scope && @schema.super_properties_of(rule.prop).include?(universal.prop)
+
+        return proof if universal.excludes?(@schema, scope)
       end
       nil
     end
@@ -209,7 +234,9 @@ module Onto
     private
 
     def each_minimum(id, except)
-      @existentials[id]&.each_value { |rule, proof| yield rule, proof, 1, rule.required }
+      @restrictions[id]&.each_value do |rule, proof|
+        yield rule, proof, 1, rule.required if rule.is_a?(Axioms::SomeValuesFrom)
+      end
       @types_map.fetch(id).each do |type|
         next if type == except
 
@@ -226,6 +253,13 @@ module Onto
 
     def tightest_bound(id, prop, threshold, qualifier, except)
       supers = @schema.super_properties_of(prop)
+      if qualifier
+        each_universal(id, except: except) do |rule, proof|
+          next unless supers.include?(rule.prop) && rule.excludes?(@schema, qualifier)
+
+          return Evidence.cardinality(:upper_bound, id, rule.prop, 0, qualifier, [proof])
+        end
+      end
       best = nil
       @types_map.fetch(id).each do |type|
         next if type == except
@@ -240,10 +274,6 @@ module Onto
             return best if rule.maximum.zero?
 
             threshold = rule.maximum - 1
-          when Axioms::Universal
-            next unless qualifier && supers.include?(rule.prop) && rule.excludes?(@schema, qualifier)
-
-            return Evidence.cardinality(:upper_bound, id, rule.prop, 0, qualifier, [evidence(id, type)])
           end
         end
       end

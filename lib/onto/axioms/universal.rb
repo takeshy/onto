@@ -3,15 +3,16 @@
 module Onto
   module Axioms
     class Universal
-      attr_reader :prop, :target
+      attr_reader :prop, :target, :scope
 
       def initialize(prop, target)
         @prop = Onto.name!(prop)
-        @target = if is_a?(AllValuesFrom) && (target.is_a?(UnionOf) || target.is_a?(SomeValuesFrom))
+        @target = if is_a?(AllValuesFrom) && (target.is_a?(UnionOf) || Filler.restriction?(target))
                     target
                   else
                     Onto.name!(target)
                   end
+        @scope = is_a?(AllValuesFromNot) ? ComplementOf.new(@target) : @target
         freeze
       end
 
@@ -25,7 +26,7 @@ module Onto
       end
 
       def dependency_path
-        @target.is_a?(SomeValuesFrom) ? [@prop, *@target.dependency_path] : [@prop]
+        Filler.restriction?(@target) ? [@prop, *@target.dependency_path] : [@prop]
       end
 
       def excludes?(schema, concept)
@@ -58,8 +59,39 @@ module Onto
         [kind, @prop, Filler.key(@target)].freeze
       end
 
+      # どの候補が全称条件を満たしても、全候補の共通の参照先には同じ条件がかかる。
+      def each_common_consequence(ctx, candidates, facts)
+        return unless candidates.all? { |id| ctx.records.key?(id) }
+
+        common = candidates.map { |id| Array(ctx.property_value(id, @prop)) }.reduce(:&)
+        common.each do |value|
+          next unless ctx.records.key?(value)
+
+          edges = candidates.map { |id| ctx.value_evidence(id, @prop, value) }
+          proof = Evidence.new(:common_value, value, @prop, schema_key, [*facts, *edges])
+          yield consequence(value, [proof])
+        end
+      end
+
+      def imposed_on(value, facts)
+        Evidence.new(:nested_all, value, @prop, schema_key, facts)
+      end
+
+      # 反例が一つあれば、一覧が未閉鎖でも全称条件を否定できる。
+      def refutation(ctx, id)
+        value = counterexamples(ctx, id).first
+        if value
+          facts = [ctx.relation_evidence(id, @prop, value), counterexample_proof(ctx, value)]
+        elsif (source = ctx.incompatible_minimum(id, self))
+          facts = [source]
+        else
+          return
+        end
+        Evidence.new(:impossible_all, id, @prop, schema_key, facts)
+      end
+
       def satisfied?(ctx, id)
-        each_failure(ctx, id) { return false }
+        each_failure(ctx, id, diagnose: false) { return false }
         true
       end
 
@@ -68,6 +100,10 @@ module Onto
       end
 
       def evidence(ctx, id)
+        if (source = ctx.universal_evidence(id, self))
+          return Evidence.new(kind, id, @prop, Filler.key(@target), [source])
+        end
+
         owner = ctx.closure_owner(id, @prop)
         premises = [Evidence.new(:closed, owner, @prop, true)]
         premises << ctx.identity_evidence(id, owner) if owner != id
@@ -90,10 +126,14 @@ module Onto
           label += " (#{Filler.describe(@target.schema_key)})" if @target.is_a?(UnionOf)
           %Q(  i_#{id} -->|"#{label}"| i_#{v}["#{v}"])
         end
-        each_failure(ctx, id) do |source, message|
-          lines << %Q(  i_#{source} -.->|"#{message}"| c_#{target})
+        if (proof = ctx.universal_evidence(id, self, except: target))
+          lines << %Q(  i_#{id} -.->|"#{Exporters::Mermaid.escape(proof.label)}"| c_#{target})
+        else
+          each_failure(ctx, id, except: target) do |source, message|
+            lines << %Q(  i_#{source} -.->|"#{message}"| c_#{target})
+          end
         end
-        if @target.is_a?(SomeValuesFrom)
+        if Filler.restriction?(@target)
           Array(ctx.property_value(id, @prop)).uniq.each do |value|
             lines.concat(@target.to_mermaid_lines(ctx, value, target)) if ctx.records.key?(value)
           end
@@ -101,12 +141,11 @@ module Onto
         lines
       end
 
-      def conflict_with(ctx, owner, type, other)
-        value = counterexamples(ctx, other).first
-        return unless value
+      def conflict_with(ctx, owner, proof, other)
+        conflict = refutation(ctx, other)
+        return unless conflict
 
-        facts = [ctx.evidence(owner, type), ctx.relation_evidence(other, @prop, value), counterexample_proof(ctx, value)]
-        Evidence.new(conflict_kind, owner, @prop, Filler.key(@target), facts)
+        Evidence.new(conflict_kind, owner, @prop, Filler.key(@target), [proof, *conflict.premises])
       end
 
       private
@@ -118,8 +157,12 @@ module Onto
       end
 
       # 推論中は肯定的な証拠だけで成立を判定する。矛盾は不動点で別途調べる。
-      def each_failure(ctx, id)
-        return enum_for(__method__, ctx, id) unless block_given?
+      def each_failure(ctx, id, except: nil, diagnose: true)
+        return enum_for(__method__, ctx, id, except: except) unless block_given?
+        return if ctx.universal_evidence(id, self, except: except)
+        if diagnose && (source = ctx.incompatible_minimum(id, self))
+          yield id, "反例: :#{@prop} に条件を満たせない値が必要です。#{source.label}"
+        end
 
         owner = ctx.closure_owner(id, @prop)
         yield id, ":#{@prop} が未閉鎖です。" unless owner
@@ -135,11 +178,18 @@ module Onto
             next
           end
           next if matches?(ctx, registered)
+          derived = inferred&.include?(v)
+          refuted = counterexample?(ctx, registered) if diagnose || derived
+          next if derived && !refuted
 
-          refuted = counterexample?(ctx, registered)
-          next if !refuted && inferred&.include?(v)
-
-          yield v, failure(v, refuted)
+          if !diagnose
+            yield v, nil
+          elsif @target.is_a?(Universal)
+            details = @target.explain_failure(ctx, registered)
+            yield v, ":#{v} の判定: #{details.join}"
+          else
+            yield v, failure(v, refuted)
+          end
         end
       end
     end

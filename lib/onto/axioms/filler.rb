@@ -6,6 +6,14 @@ module Onto
     module Filler
       module_function
 
+      def restriction?(type)
+        type.is_a?(SomeValuesFrom) || type.is_a?(Universal)
+      end
+
+      def restriction_key?(key)
+        key.is_a?(Array) && %i[some_values_from all_values_from all_values_from_not].include?(key.first)
+      end
+
       def normalize(type)
         type.is_a?(UnionOf) || type.is_a?(ComplementOf) ? type : Onto.name!(type)
       end
@@ -20,9 +28,13 @@ module Onto
 
       def describe(key)
         case key
-        in [:some_values_from, prop, [:some_values_from, *] => inner]
+        in [:some_values_from, prop, inner] if restriction_key?(inner)
           "「:#{prop} に#{describe(inner)}を満たす個体が存在する」という条件"
         in [:some_values_from, prop, required] then "「:#{prop} に #{describe(required)} が存在する」という条件"
+        in [:all_values_from, prop, inner] if restriction_key?(inner)
+          "「:#{prop} の全要素が#{describe(inner)}を満たす」という条件"
+        in [:all_values_from, prop, required] then "「:#{prop} の全要素が #{describe(required)} に属する」という条件"
+        in [:all_values_from_not, prop, forbidden] then "「:#{prop} の全要素が :#{forbidden} と排他的」という条件"
         in [:union_of, names] then names.map(&:inspect).join(" または ")
         in [:complement_of, name] then ":#{name} の補集合"
         else ":#{key}"
@@ -43,7 +55,7 @@ module Onto
 
       def exclusion(ctx, id, type)
         case type
-        when SomeValuesFrom then type.refutation(ctx, id)
+        when SomeValuesFrom, Universal then type.refutation(ctx, id)
         when UnionOf
           return unless type.names.all? { |name| ctx.disjoint_from?(id, name) }
 
@@ -60,6 +72,12 @@ module Onto
       def covers?(schema, general, specific)
         return true unless general
         return false unless specific
+        if general.is_a?(Universal) || specific.is_a?(Universal)
+          # 上位プロパティの全値を制限すれば、下位の全値も同じ制限を満たす。
+          return general.is_a?(Universal) && specific.is_a?(Universal) &&
+                 schema.super_properties_of(general.prop).include?(specific.prop) &&
+                 specific.implies?(schema, general.scope)
+        end
         if general.is_a?(SomeValuesFrom) || specific.is_a?(SomeValuesFrom)
           return general.is_a?(SomeValuesFrom) && specific.is_a?(SomeValuesFrom) &&
                  schema.super_properties_of(specific.prop).include?(general.prop) &&
@@ -81,7 +99,11 @@ module Onto
 
       def disjoint?(schema, left, right)
         # 存在条件は別々の値で満たせる。終点の排他性だけでは矛盾しない。
-        return false if left.is_a?(SomeValuesFrom) || right.is_a?(SomeValuesFrom)
+        if left.is_a?(Universal) && right.is_a?(SomeValuesFrom)
+          return schema.super_properties_of(right.prop).include?(left.prop) && left.excludes?(schema, right.required)
+        end
+        return disjoint?(schema, right, left) if right.is_a?(Universal) && left.is_a?(SomeValuesFrom)
+        return false if restriction?(left) || restriction?(right)
 
         return left.names.all? { |name| disjoint?(schema, name, right) } if left.is_a?(UnionOf)
         return right.names.all? { |name| disjoint?(schema, left, name) } if right.is_a?(UnionOf)

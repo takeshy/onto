@@ -7,7 +7,7 @@ module Onto
 
       def initialize(prop, required)
         @prop = Onto.name!(prop)
-        @required = required.is_a?(SomeValuesFrom) ? required : Filler.normalize(required)
+        @required = Filler.restriction?(required) ? required : Filler.normalize(required)
         freeze
       end
 
@@ -21,7 +21,7 @@ module Onto
       end
 
       def dependency_path
-        @required.is_a?(SomeValuesFrom) ? [@prop, *@required.dependency_path] : [@prop]
+        Filler.restriction?(@required) ? [@prop, *@required.dependency_path] : [@prop]
       end
 
       def schema_key
@@ -56,11 +56,18 @@ module Onto
         Evidence.new(:impossible_some, id, @prop, Filler.key(@required), [limit]) if limit
       end
 
-      # 閉鎖された候補のうち、存在条件を満たせる個体が一つに限られる場合。
+      # 閉鎖から候補が一つに限られる場合と、全候補に同じ参照がある場合。
       def each_consequence(ctx, id, membership)
         return if witness(ctx, id)
 
-        ctx.each_closed_bound(id, @prop, 1, @required) do |bound, candidates|
+        threshold = @required.is_a?(Universal) ? Float::INFINITY : 1
+        ctx.each_closed_bound(id, @prop, threshold, @required) do |bound, candidates|
+          if candidates.size > 1
+            @required.each_common_consequence(ctx, candidates, [requirement(membership), bound]) do |proof|
+              yield proof, @required.target
+            end
+            next
+          end
           next unless candidates.one? && ctx.records.key?(candidates.first)
 
           value = candidates.first
@@ -68,7 +75,7 @@ module Onto
 
           facts = [requirement(membership), bound]
           case @required
-          when SomeValuesFrom then yield @required.imposed_on(value, facts)
+          when SomeValuesFrom, Universal then yield @required.imposed_on(value, facts), @required
           when UnionOf then yield Evidence.new(:required_union, value, :union, @required.names, facts)
           when ComplementOf then yield Evidence.new(:required_exclusion, value, :not_a, @required.name, facts)
           else yield Evidence.new(:required_member, value, :type, @required, facts)
@@ -82,15 +89,21 @@ module Onto
         reasons = contradictions(ctx, id)
         return reasons unless reasons.empty?
 
-        return [":#{@prop} に #{description} に属する既知の値がありません。"] unless @required.is_a?(SomeValuesFrom)
+        return [":#{@prop} に #{description} に属する既知の値がありません。"] unless Filler.restriction?(@required)
 
         details = values(ctx, id).uniq.map do |value|
           next ":#{value} は未登録です。" unless ctx.records.key?(value)
 
-          failed = @required.refutation(ctx, value)
-          failed ? failed.label : ":#{value} について #{description} は未確定です。"
+          # 個々の候補の棄却と、存在条件全体の反例を区別する。
+          if (failed = @required.refutation(ctx, value))
+            failed.label
+          elsif @required.is_a?(Universal)
+            ":#{value} の判定: #{@required.explain_failure(ctx, value).join}"
+          else
+            ":#{value} について#{description}は未確定です。"
+          end
         end
-        [":#{@prop} で #{description} を満たす参照先があるかは未確定です。", *details]
+        [":#{@prop} で#{description}を満たす参照先があるかは未確定です。", *details]
       end
 
       def contradictions(ctx, id)
@@ -110,10 +123,10 @@ module Onto
         ctx.closed_lists(id, @prop).filter_map do |prop, candidates|
           if candidates.empty?
             "反例: :#{prop} は空の値集合で閉鎖されています。"
-          elsif @required.is_a?(SomeValuesFrom)
+          elsif Filler.restriction?(@required)
             failures = candidates.map { |value| (known = ctx.registered_alias(value)) && @required.refutation(ctx, known) }
             if failures.all?
-              "反例: 閉鎖された :#{prop} の全候補で存在条件が成立しません。#{failures.map(&:label).join}"
+              "反例: 閉鎖された :#{prop} の全候補で条件が成立しません。#{failures.map(&:label).join}"
             end
           elsif candidates.all? { |value| (known = ctx.registered_alias(value)) && Filler.exclusion(ctx, known, @required) }
             "反例: 閉鎖された :#{prop} のすべての値が #{description} と排他的です。"
@@ -127,10 +140,10 @@ module Onto
 
       def to_mermaid_lines(ctx, id, target)
         lines = values(ctx, id).map do |value|
-          label = !@required.is_a?(SomeValuesFrom) && witness?(ctx, value) ? ":#{@prop} (所属: #{description})" : ":#{@prop}"
+          label = !Filler.restriction?(@required) && witness?(ctx, value) ? ":#{@prop} (所属: #{description})" : ":#{@prop}"
           %Q(  i_#{id} -->|"#{label}"| i_#{value}["#{value}"])
         end
-        if @required.is_a?(SomeValuesFrom)
+        if Filler.restriction?(@required)
           satisfied = satisfied?(ctx, id)
           values(ctx, id).uniq.each do |value|
             next unless ctx.records.key?(value)
@@ -141,7 +154,7 @@ module Onto
         end
         if !witness(ctx, id) && (facts = guaranteed_by(ctx, id, target))
           facts.each do |fact|
-            if %i[upper_bound nested_some same_some].include?(fact.kind)
+            if %i[upper_bound nested_some same_some nested_all same_all].include?(fact.kind)
               lines << %Q(  i_#{id} -.->|"#{Exporters::Mermaid.escape(fact.label)}"| c_#{target})
             else
               lines << %Q(  i_#{id} -->|":#{@prop} の存在条件の根拠"| c_#{fact.object}["#{fact.object}"])

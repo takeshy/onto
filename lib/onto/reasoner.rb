@@ -10,7 +10,7 @@ module Onto
         end
       end
       super(schema, records, types, different_pairs, exclusions: {}, identity: Identity.new(asserted_identity_pairs),
-            count_differences: {}, unions: {}, existentials: {})
+            count_differences: {}, unions: {}, restrictions: {})
       @proofs = records.transform_values { {} }
       records.each do |id, record|
         record.asserted_types.each do |type|
@@ -69,12 +69,12 @@ module Onto
       @exclusions.freeze
       @unions.each_value(&:freeze)
       @unions.freeze
-      @existentials.each_value(&:freeze)
-      @existentials.freeze
+      @restrictions.each_value(&:freeze)
+      @restrictions.freeze
       @proofs.each_value(&:freeze)
       Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze,
                    relations: @relations, exclusions: @exclusions, identity: @identity,
-                   count_differences: @count_differences.freeze, unions: @unions, existentials: @existentials)
+                   count_differences: @count_differences.freeze, unions: @unions, restrictions: @restrictions)
     end
 
     def evidence(id, type)
@@ -130,9 +130,9 @@ module Onto
       true
     end
 
-    # 参照先を作らずに、その個体に課された存在条件と根拠だけを保持する。
-    def add_existential(rule, proof)
-      requirements = (@existentials[proof.subject] ||= {})
+    # 参照先を作らずに、その個体に課された入れ子の制約と根拠だけを保持する。
+    def add_restriction(rule, proof)
+      requirements = (@restrictions[proof.subject] ||= {})
       key = rule.schema_key
       return false if requirements.key?(key)
 
@@ -142,11 +142,13 @@ module Onto
 
     # 具体的な値が不明でも、存在が保証されれば domain は確定する。
     def infer_required_domains(rules)
-      return false if rules.empty? && @existentials.empty?
+      return false if rules.empty? && @restrictions.empty?
 
       changed = false
       @types_map.each do |id, types|
-        @existentials[id]&.each_value do |rule, proof|
+        @restrictions[id]&.each_value do |rule, proof|
+          next unless rule.is_a?(Axioms::SomeValuesFrom)
+
           domain = @schema.property!(rule.prop).domain
           next unless domain && !types.include?(domain)
 
@@ -168,8 +170,10 @@ module Onto
 
     def each_bound(counts)
       @types_map.each do |id, types|
-        # 自己参照で新たに得た存在条件は次の反復で調べる。
-        @existentials[id]&.values&.each { |rule, proof| yield id, rule, proof }
+        # 自己参照で新たに得た制約は次の反復で調べる。
+        @restrictions[id]&.values&.each do |rule, proof|
+          yield id, rule, proof if rule.is_a?(Axioms::SomeValuesFrom)
+        end
         types.to_a.each do |type|
           counts[type]&.each { |rule| yield id, rule, evidence(id, type) }
         end
@@ -177,26 +181,28 @@ module Onto
     end
 
     def propagate_bounds(counts)
-      return false if counts.empty? && @existentials.empty?
+      return false if counts.empty? && @restrictions.empty?
 
       changed = false
       each_bound(counts) do |id, rule, membership|
-        rule.each_consequence(self, id, membership) do |proof|
+        rule.each_consequence(self, id, membership) do |proof, scope|
           value, target = proof.subject, proof.object
           case proof.kind
-          when :nested_some
-            next unless add_existential(rule.required, proof)
+          when :nested_some, :nested_all
+            next unless add_restriction(scope, proof)
+          when :universal_union
+            next unless add_union(scope, proof)
           when :required_union
             next unless add_union(rule.required, proof)
           when :count_union
             next unless add_union(rule.qualifier, proof)
-          when :limit_exclusion, :count_exclusion, :required_exclusion
+          when :limit_exclusion, :count_exclusion, :required_exclusion, :excluded
             next if @exclusions[value]&.key?(target)
 
             (@exclusions[value] ||= {})[target] = proof
           when :same_as
             next unless @identity.connect(value, target, proof.premises)
-          when :required_member, :limit_member, :common_type
+          when :required_member, :limit_member, :common_type, :universal_type
             next if @types_map.fetch(value).include?(target)
 
             @proofs[value][target] = proof
@@ -267,12 +273,12 @@ module Onto
         sources = {}
         negatives = {}
         choices = {}
-        existentials = {}
+        restrictions = {}
         registered.each do |id|
           @types_map.fetch(id).each { |type| sources[type] ||= id }
           @exclusions[id]&.each { |type, proof| negatives[type] ||= proof }
           @unions[id]&.each { |names, entry| choices[names] ||= entry }
-          @existentials[id]&.each { |key, entry| existentials[key] ||= entry }
+          @restrictions[id]&.each { |key, entry| restrictions[key] ||= entry }
         end
         registered.each do |id|
           sources.each do |type, source|
@@ -296,11 +302,12 @@ module Onto
             add_union(rule, Evidence.new(:same_union, id, :union, names, facts))
             changed = true
           end
-          existentials.each do |key, (rule, proof)|
-            next if @existentials[id]&.key?(key)
+          restrictions.each do |key, (rule, proof)|
+            next if @restrictions[id]&.key?(key)
 
             facts = [identity_evidence(id, proof.subject), proof]
-            add_existential(rule, Evidence.new(:same_some, id, rule.prop, proof.object, facts))
+            kind = rule.is_a?(Axioms::Universal) ? :same_all : :same_some
+            add_restriction(rule, Evidence.new(kind, id, rule.prop, proof.object, facts))
             changed = true
           end
         end
@@ -323,45 +330,42 @@ module Onto
 
     # 条件から分類された概念にも、同値定義とは別に必要条件があり得る。
     def propagate_universals(ids)
-      return [] if @universal_rules.empty?
+      return [] if @universal_rules.empty? && @restrictions.empty?
 
       affected = []
       pending = []
       ids.each do |id|
-        @types_map.fetch(id).each { |type| pending << [id, type] if @universal_rules.key?(type) }
+        each_universal(id) { |rule, membership| pending << [id, rule, membership] }
       end
       until pending.empty?
-        id, type = pending.shift
-        @universal_rules.fetch(type).each do |rule|
-          rule.each_consequence(self, id, evidence(id, type)) do |proof|
-            value, target = proof.subject, proof.object
-            if proof.kind == :nested_some
-              affected << value if add_existential(rule.target, proof)
-              next
-            end
-            if proof.kind == :universal_union
-              affected << value if add_union(rule.target, proof)
-              next
-            end
-            if proof.kind == :excluded
-              excluded = (@exclusions[value] ||= {})
-              next if excluded.key?(target)
+        id, rule, membership = pending.shift
+        rule.each_consequence(self, id, membership) do |proof|
+          value, target = proof.subject, proof.object
+          case proof.kind
+          when :nested_some, :nested_all
+            next unless add_restriction(rule.target, proof)
 
-              excluded[target] = proof
-              affected << value
-              next
-            end
+            pending << [value, rule.target, proof] if proof.kind == :nested_all
+          when :universal_union
+            next unless add_union(rule.target, proof)
+          when :excluded
+            excluded = (@exclusions[value] ||= {})
+            next if excluded.key?(target)
 
+            excluded[target] = proof
+          else
             known = @types_map.fetch(value)
             next if known.include?(target)
 
-            affected << value
             @proofs[value][target] = proof
             inherit_proof(value, target)
             @schema.ancestors_of(target).each do |ancestor|
-              pending << [value, ancestor] if known.add?(ancestor) && @universal_rules.key?(ancestor)
+              next unless known.add?(ancestor)
+
+              @universal_rules[ancestor]&.each { |ax| pending << [value, ax, evidence(value, ancestor)] }
             end
           end
+          affected << value
         end
       end
       affected
@@ -379,7 +383,7 @@ module Onto
         changed = pending.select { |id| classify_individual(id, definitions) }
         break if changed.empty?
 
-        unless @universal_rules.empty?
+        unless @universal_rules.empty? && @restrictions.empty?
           changed.concat(propagate_universals(changed))
           changed.uniq!
         end
@@ -548,8 +552,8 @@ module Onto
       end
       @types_map.each do |id, types|
         check_closures(id, errors)
-        @existentials[id]&.each_value do |rule, _|
-          rule.contradictions(self, id).each { |msg| errors << ":#{id} の存在条件に対する#{msg}" }
+        @restrictions[id]&.each_value do |rule, _|
+          rule.contradictions(self, id).each { |msg| errors << ":#{id} の制約違反: #{msg}" }
         end
         # 各集合は祖先を含むため、宣言されたペアを一度ずつ調べればよい。
         @schema.disjoint_pairs.each do |a, b|

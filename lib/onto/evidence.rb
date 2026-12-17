@@ -107,7 +107,7 @@ module Onto
                  end
         ":#{subject} と :#{object} は別個体です（#{reason}）。"
       when :some_values_from
-        if object.is_a?(Array) && object.first == :some_values_from
+        if Axioms::Filler.restriction_key?(object)
           ":#{subject} の :#{predicate} に#{Axioms::Filler.describe(object)}を満たす個体が存在します。"
         else
           ":#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が存在します。"
@@ -115,9 +115,13 @@ module Onto
       when :nested_some then "参照先 :#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が必要です。"
       when :same_some then "同一性により :#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が必要です。"
       when :impossible_some then ":#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} は存在できません。"
+      when :nested_all then "参照先 :#{subject} に#{Axioms::Filler.describe(object)}が必要です。"
+      when :common_value then "全候補の :#{predicate} に :#{subject} が含まれるため、#{Axioms::Filler.describe(object)}を適用できます。"
+      when :same_all then "同一性により :#{subject} に#{Axioms::Filler.describe(object)}が必要です。"
+      when :impossible_all then ":#{subject} は#{Axioms::Filler.describe(object)}を満たせません。"
       when :all_values_from_not then ":#{subject} の :#{predicate} の全要素が :#{object} と排他的です。"
       when :all_values_from
-        if object.is_a?(Array) && object.first == :some_values_from
+        if Axioms::Filler.restriction_key?(object)
           ":#{subject} の :#{predicate} の全要素が#{Axioms::Filler.describe(object)}を満たします。"
         else
           ":#{subject} の :#{predicate} の全要素が #{Axioms::Filler.describe(object)} に属します。"
@@ -144,7 +148,11 @@ module Onto
       when :exact_cardinality then "#{counted_values}はちょうど #{number} 個です。"
       when :union_upper_bound then "各候補の上限の合計から、#{counted_values}は最大 #{number} 個です。"
       when :upper_bound
-        source = premises.first.kind == :closed ? "閉鎖" : ":#{premises.first.object} の制約"
+        source = case premises.first.kind
+                 when :closed then "閉鎖"
+                 when :nested_all, :same_all then Axioms::Filler.describe(premises.first.object)
+                 else ":#{premises.first.object} の制約"
+                 end
         "#{source}により #{counted_values}は最大 #{number} 個です。"
       when :functional then ":#{predicate} は functional のため、値は最大 1 個です。"
       when :same_as then ":#{subject} と :#{object} は同一個体です。"
