@@ -94,6 +94,7 @@ puts after[:latte].ingredients.first.id   # milk
 - `some_values_from(:ingredients, is_a: :Coffee)` は、Coffee に属する既知の材料が一つあれば、未閉鎖でも成立します。閉鎖した材料が空か、すべての材料が Coffee と排他的なら反例です。未登録や型が不明な材料は候補として残ります。
 - 編集には `world[:latte]` を使います。配列・文字列は代入で差し替えます。`assert_type!` と `retract_type!` は明示した型を追加・撤回します。
 - `world.reason` は新しい型が増えなくなるまで推論し、毎回独立した `Snapshot` を返します。`snapshot[:latte]` から他の個体への参照も同じスナップショット内で解決されます。
+- 投影では、所属する型のうち、ほかの所属型の親や祖先にあたらない概念を名前順で優先します。たとえば独立した `Alpha` と `Zeta` が同じメソッドを定義すると、両方に属する個体では `Alpha` が先です。親のメソッド探索には Ruby の `include` 順が使われます。複数の親を宣言した場合は、Ruby では後から `include` した親を先に探索します。
 - 排他な型が同じ個体に成立した場合や、すでに所属する概念の制約に既知の反例がある場合、`world.reason` は `Onto::InconsistencyError` を送出します。最後に成功したスナップショットは引き続き使えます。
 
 ### 存在制約

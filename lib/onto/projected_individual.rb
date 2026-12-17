@@ -14,8 +14,12 @@ module Onto
       @asserted_types = record.asserted_types.to_a.freeze
       @all_types = snapshot.types_map.fetch(@id).to_a.freeze
       @inferred_types = (@all_types - @asserted_types).freeze
+      schema = snapshot.schema
+      parents = @all_types.flat_map { |type| schema.concepts.fetch(type).parents }.uniq
+      # 子の include 順で祖先を組み込んでから、各祖先の extended フックを呼ぶ。
+      extension_order = (@all_types - parents).sort.reverse + parents.sort
       # 概念のメソッドが投影の組み立てや凍結を上書きしないようにする。
-      @all_types.each { |t| EXTEND.bind_call(self, snapshot.schema.concepts.fetch(t).mod) }
+      extension_order.each { |type| EXTEND.bind_call(self, schema.concepts.fetch(type).mod) }
       FREEZE.bind_call(self)
     end
   end

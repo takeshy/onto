@@ -3,6 +3,84 @@
 require_relative "test_helper"
 
 class SnapshotTest < CafeTest
+  def test_conflicting_methods_are_independent_of_definition_and_assertion_order
+    [%i[Alpha Zeta], %i[Zeta Alpha]].each do |names|
+      schema = Onto.define(prefix: "https://example.org/order#") do
+        names.each { |name| concept(name) { define_method(:label) { name } } }
+      end
+      world = schema.new_world
+      world.individual(:first, type: names)
+      second = world.individual(:second, type: names.reverse)
+      before = world.reason
+
+      assert_equal :Alpha, before[:first].label
+      assert_equal :Alpha, before[:second].label
+      assert_kind_of schema::Alpha, before[:second]
+      assert_kind_of schema::Zeta, before[:second]
+
+      second.retract_type!(:Alpha)
+      after = world.reason
+      assert_equal :Zeta, after[:second].label
+      assert_equal :Alpha, before[:second].label
+    end
+  end
+
+  def test_inferred_method_priority_is_independent_of_discovery_order
+    schema = Onto.define(prefix: "https://example.org/inferred-order#") do
+      concept :Item do
+        property :left
+        property :right
+      end
+      concept :Forbidden
+      concept :Alpha do
+        equivalent_to all_values_from(:left, not_a: :Forbidden)
+        def label = :alpha
+      end
+      concept :Zeta do
+        equivalent_to all_values_from(:right, not_a: :Forbidden)
+        def label = :zeta
+      end
+    end
+    world = schema.new_world
+    item = world.individual(:item, type: :Item)
+    item.close_property!(:left)
+    item.close_property!(:right)
+
+    before = world.reason[:item]
+    assert_equal :alpha, before.label
+    item.open_property!(:left)
+    assert_equal :zeta, world.reason[:item].label
+    assert_equal :alpha, before.label
+  end
+
+  def test_composition_keeps_ruby_parent_lookup_and_extension_hooks
+    hooks = []
+    schema = Onto.define(prefix: "https://example.org/parents#") do
+      concept :Child do
+        sub_class_of :Zeta
+        sub_class_of :Alpha
+        define_singleton_method(:extended) { |_| hooks << :child }
+        def label = [:child, super]
+      end
+      concept :Zeta do
+        define_singleton_method(:extended) { |_| hooks << :zeta }
+        def label = :zeta
+      end
+      concept :Alpha do
+        define_singleton_method(:extended) { |_| hooks << :alpha }
+        def label = :alpha
+      end
+    end
+    world = schema.new_world
+    world.individual(:item, type: [:Zeta, :Child])
+
+    projected = world.reason[:item]
+    assert_equal [:child, :alpha], projected.label
+    assert_kind_of schema::Alpha, projected
+    assert_kind_of schema::Zeta, projected
+    assert_equal %i[alpha child zeta], hooks.sort
+  end
+
   def test_concept_methods_cannot_intercept_extension_or_freezing_during_projection
     schema = Onto.define(prefix: "https://example.org/projection#") do
       concept :Overrides do
