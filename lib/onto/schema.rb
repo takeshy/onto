@@ -266,6 +266,10 @@ module Onto
       indices.each { |i| yield @ordered_pairs.fetch(i) }
     end
 
+    def unsatisfiable_concepts = SchemaAnalysis.new(self).names
+
+    def explain_unsatisfiable(name) = SchemaAnalysis.new(self).explain(name)
+
     def new_world
       World.new(self)
     end

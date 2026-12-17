@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.31 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.32 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -16,6 +16,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.32 から `schema.unsatisfiable_concepts` で所属不能と証明できた概念名を取得できます。`schema.explain_unsatisfiable(name)` は検出した理由を一つ返し、検出できない場合は `nil` を返します。
 
 - 0.31 から `diff[id].changed_classifications` は共通の個体・概念で判定が変わった場合に `[変更前, 変更後]` を返す Hash です。`newly_refuted_types` と `no_longer_refuted_types` で非所属の変化を確認できます。
 
