@@ -78,6 +78,30 @@ module Onto
       [@schema.to_turtle, closure_to_turtle].join("\n\n")
     end
 
+    # 検索用のグラフを毎回作る。呼び出し側が変更しても Snapshot には反映しない。
+    def to_rdf_graph(inferred: false)
+      require "rdf/turtle"
+      graph = RDF::Graph.new << RDF::Turtle::Reader.new(to_turtle, validate: true)
+      if inferred
+        @individuals.each do |id, item|
+          subject = RDF::URI("#{@schema.prefix}#{id}")
+          item.inferred_types.each do |type|
+            graph << [subject, RDF.type, RDF::URI("#{@schema.prefix}#{type}")]
+          end
+          inferred_properties(id).each do |prop, values|
+            predicate = RDF::URI("#{@schema.prefix}#{prop}")
+            values.each { |value| graph << [subject, predicate, RDF::URI("#{@schema.prefix}#{value}")] }
+          end
+        end
+      end
+      graph
+    end
+
+    def sparql(text, inferred: true)
+      require_relative "sparql"
+      Sparql.query(self, text, inferred: inferred)
+    end
+
     private
 
     def membership(id, meta)
