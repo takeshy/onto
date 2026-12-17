@@ -27,17 +27,33 @@ module Onto
           else
             shape << "sh:targetClass :#{concept}"
           end
-          rules.uniq.each { |rule| shape << "sh:property [ #{constraint(rule)} ]" }
+          rules.uniq.each do |rule|
+            shape << (rule.kind == :required_if ? conditional(schema, rule) : "sh:property [ #{constraint(rule)} ]")
+          end
           lines << ""
           lines << "[ #{shape.join(" ;\n  ")} ] ."
         end
         lines.join("\n")
       end
 
+      def conditional(schema, rule)
+        prop, value = rule.limit
+        term = Turtle.property_value(schema, schema.property!(prop), value)
+        "sh:or ( [ sh:not [ sh:property [ sh:path :#{prop} ; sh:hasValue #{term} ] ] ] " \
+          "[ sh:property [ sh:path :#{rule.property} ; sh:minCount 1 ] ] )"
+      end
+
       def constraint(rule)
         case rule.kind
         when :required then "sh:path :#{rule.property} ; sh:minCount 1"
-        when :min_value then "sh:path :#{rule.property} ; sh:minInclusive #{rule.minimum}"
+        when :min_value, :max_value, :min_count, :max_count, :min_length, :max_length
+          predicate = { min_value: :minInclusive, max_value: :maxInclusive, min_count: :minCount,
+                        max_count: :maxCount, min_length: :minLength, max_length: :maxLength }.fetch(rule.kind)
+          "sh:path :#{rule.property} ; sh:#{predicate} #{rule.limit}"
+        when :pattern
+          source = rule.limit.source.sub(/\A\\A/, "^").sub(/\\z\z/, "$")
+          flags = rule.limit.casefold? ? ' ; sh:flags "i"' : ""
+          "sh:path :#{rule.property} ; sh:pattern #{JSON.generate(source)}#{flags}"
         when :registered then "sh:path :#{rule.property} ; sh:class owl:NamedIndividual"
         when :closed then closure(rule.property)
         when :current_terms, :allowed_terms then term_constraint(rule.property, rule.terms)

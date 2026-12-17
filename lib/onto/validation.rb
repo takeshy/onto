@@ -52,17 +52,35 @@ module Onto
       end
     end
 
-    Rule = Data.define(:kind, :property, :minimum) do
+    Rule = Data.define(:kind, :property, :limit) do
       def check(record, snapshot, issues)
         values = Array(record.props[property])
         case kind
         when :required
           issues << issue(record, nil, ":#{property} の値が必要です。") if values.empty?
-        when :min_value
+        when :min_count, :max_count
+          count = values.uniq.size
+          if kind == :min_count ? count < limit : count > limit
+            issues << issue(record, count, ":#{property} は #{limit} 件#{kind == :min_count ? '以上' : '以下'}必要です。")
+          end
+        when :required_if
+          prop, expected = limit
+          if values.empty? && Array(record.props[prop]).include?(expected)
+            issues << issue(record, nil, ":#{prop} に #{expected.inspect} がある場合は :#{property} が必要です。")
+          end
+        when :pattern
           values.each do |value|
-            next if value >= minimum
+            issues << issue(record, value, ":#{property} が #{limit.inspect} に一致しません。") unless limit.match?(value)
+          end
+        when :min_value, :max_value, :min_length, :max_length
+          length = %i[min_length max_length].include?(kind)
+          lower = %i[min_length min_value].include?(kind)
+          values.each do |value|
+            size = length ? value.length : value
+            next if lower ? size >= limit : size <= limit
 
-            issues << issue(record, value, ":#{property} は #{minimum} 以上である必要があります。")
+            bound = "#{limit} #{length ? '文字' : ''}#{lower ? '以上' : '以下'}"
+            issues << issue(record, value, ":#{property} は #{bound}である必要があります。")
           end
         when :registered
           values.each do |id|
@@ -109,12 +127,40 @@ module Onto
         @rules << Rule.new(:required, property, nil)
       end
 
-      def min_value(property, minimum)
-        unless @schema.property!(property).type == :integer && minimum.is_a?(Integer)
-          raise ArgumentError, "min_value には整数プロパティと整数の下限が必要です"
+      %i[min_value max_value min_count max_count min_length max_length].each do |kind|
+        define_method(kind) do |property, limit|
+          spec = @schema.property!(property)
+          expected = case kind
+                     when :min_value, :max_value then :integer
+                     when :min_length, :max_length then :string
+                     end
+          unless (!expected || spec.type == expected) && limit.is_a?(Integer) && (expected == :integer || limit >= 0)
+            raise ArgumentError, "#{kind} のプロパティまたは境界値が不正です"
+          end
+          @rules << Rule.new(kind, property, limit)
         end
+      end
 
-        @rules << Rule.new(:min_value, property, minimum)
+      def pattern(property, expression)
+        unless @schema.property!(property).type == :string && (expression.is_a?(String) || expression.is_a?(Regexp))
+          raise ArgumentError, "pattern には文字列プロパティと正規表現が必要です"
+        end
+        regex = expression.is_a?(Regexp) ? expression.dup : Regexp.new(expression)
+        if (regex.options & (Regexp::EXTENDED | Regexp::MULTILINE | Regexp::NOENCODING)).positive?
+          raise ArgumentError, "pattern のフラグは i のみ指定できます"
+        end
+        @rules << Rule.new(:pattern, property, regex.freeze)
+      rescue RegexpError => e
+        raise ArgumentError, e.message
+      end
+
+      def required_if(property, **condition)
+        @schema.property!(property)
+        raise ArgumentError, "required_if の条件は一つ指定してください" unless condition.size == 1
+
+        prop, value = condition.first
+        expected = ValueMatch.new(@schema, prop, value).expected
+        @rules << Rule.new(:required_if, property, [prop, expected].freeze)
       end
 
       def registered(property)
