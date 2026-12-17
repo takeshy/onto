@@ -5,12 +5,17 @@ module Onto
     include Query
 
     attr_reader :individuals, :sources
+    attr_reader :inference_state
+
+    def incremental? = !@recomputed.nil?
+    def recomputed_ids = @recomputed || @records.keys.freeze
 
     Classification = Data.define(:status, :evidence)
 
     def initialize(schema, records, types_map, different_pairs = Set.new.freeze, proofs: nil, relations: nil,
                    exclusions: {}.freeze, identity: Identity.new, count_differences: {}.freeze, expressions: {}.freeze,
-                   restrictions: {}.freeze, sources: {}.freeze)
+                   restrictions: {}.freeze, sources: {}.freeze, state: nil, recomputed: nil)
+      @inference_state, @recomputed = state, recomputed
       @sources = sources.freeze
       types_map.each_value(&:freeze)
       super(schema, records.freeze, types_map.freeze, different_pairs.freeze, relations: relations, exclusions: exclusions,

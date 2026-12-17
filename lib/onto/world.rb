@@ -69,13 +69,16 @@ module Onto
       @asserted_identity_pairs = (@asserted_identity_pairs - [id_pair(left, right)]).freeze
     end
 
-    def reason(strict_methods: false)
+    def reason(strict_methods: false, previous: nil)
       raise ArgumentError, "strict_methods は真偽値で指定してください" unless [true, false].include?(strict_methods)
 
       registry = sources
       records = @records.transform_values { |r| r.dup_frozen(registry) }.freeze
-      snapshot = Reasoner.new(@schema, records, @different_pairs, sources: registry,
-                              asserted_identity_pairs: @asserted_identity_pairs).run
+      unless previous.nil?
+        snapshot = Incremental.new(previous, @schema, records, @different_pairs, @asserted_identity_pairs, registry).run
+      end
+      snapshot ||= Reasoner.new(@schema, records, @different_pairs, sources: registry,
+                               asserted_identity_pairs: @asserted_identity_pairs).run
       strict_methods ? snapshot.check_method_conflicts! : snapshot
     end
 

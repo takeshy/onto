@@ -30,6 +30,10 @@ module Onto
     end
 
     def run
+      infer.project(@schema, @records, @different_pairs, @sources)
+    end
+
+    def infer
       share_types
       value_rules = {}
       required_domains = {}
@@ -89,9 +93,9 @@ module Onto
       @restrictions.each_value(&:freeze)
       @restrictions.freeze
       @proofs.each_value(&:freeze)
-      Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze, sources: @sources,
-                   relations: @relations, exclusions: @exclusions, identity: @identity,
-                   count_differences: @count_differences.freeze, expressions: @expressions, restrictions: @restrictions)
+      @types_map.each_value(&:freeze)
+      InferenceState.new(@types_map.freeze, @proofs.freeze, @exclusions, @expressions, @restrictions,
+                         @count_differences.freeze, @identity.freeze, @relations, required.freeze)
     end
 
     def evidence(id, type)

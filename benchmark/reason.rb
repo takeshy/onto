@@ -60,14 +60,14 @@ module ReasonBenchmark
     world
   end
 
-  def measure(label, world, type, expected, repeats)
+  def measure(label, world, type, expected, repeats, previous: nil)
     samples = []
     allocations = []
     (repeats + 1).times do |i|
       GC.start
       count = GC.stat(:total_allocated_objects)
       start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      snapshot = world.reason
+      snapshot = world.reason(previous: previous)
       elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
       allocated = GC.stat(:total_allocated_objects) - count
       raise "unexpected #{type} count" unless snapshot.instances_of(type).size == expected
@@ -94,6 +94,14 @@ module ReasonBenchmark
       end
     end
     measure("exclusions", exclusions(size, width), :Selected, (size + 1) / 2, repeats)
+    items = codes(size, width)
+    previous = items.reason
+    items[:item0].code = "unlisted"
+    expected = (size - 1) / width
+    measure("one edit full", items, :Code0, expected, repeats)
+    measure("one edit partial", items, :Code0, expected, repeats, previous: previous) do |snapshot|
+      raise "unexpected recomputation" unless snapshot.recomputed_ids == [:item0]
+    end
   end
 end
 
