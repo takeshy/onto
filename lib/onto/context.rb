@@ -8,10 +8,11 @@ module Onto
     attr_reader :schema, :records, :types_map, :different_pairs
 
     def initialize(schema, records, types_map, different_pairs = Set.new.freeze, relations: nil, exclusions: {}.freeze,
-                   identity: Identity.new)
+                   identity: Identity.new, count_differences: {}.freeze)
       @schema, @records, @types_map = schema, records, types_map
       @identity = identity
       @different_pairs = different_pairs
+      @count_differences = count_differences
       @exclusions = exclusions
       @relations = relations || Relations.new(schema, records, identity: identity)
       @universal_rules = {}
@@ -59,41 +60,79 @@ module Onto
     end
 
     # 閉鎖の上限は明示した候補だけで数える。同一と証明された別名は一つにまとめる。
-    def upper_bound(id, prop, threshold, except: nil)
+    def upper_bound(id, prop, threshold, qualifier: nil, except: nil)
       return if threshold.negative?
 
       if threshold >= 1
         functional = @schema.super_properties_of(prop).find { |name| @schema.property!(name).functional }
         return Evidence.new(:functional, id, functional, 1) if functional
       end
+      each_closed_bound(id, prop, threshold, qualifier) { |bound, _| return bound }
+      required_upper_bound(id, prop, threshold, qualifier: qualifier, except: except)
+    end
+
+    def each_closed_bound(id, prop, threshold, qualifier)
       closed_lists(id, prop) do |name, listed, owner|
         groups = listed.group_by { |value| @identity.members(value).first }
-        next if groups.size > threshold
+        next if !qualifier && groups.size > threshold
 
         facts = [Evidence.new(:closed, owner, name, true)]
         facts << identity_evidence(owner, id) if owner != id
+        possible = []
         groups.each_value do |values|
           facts << value_evidence(owner, name, values.first)
           values.drop(1).each { |other| facts << identity_evidence(values.first, other) }
+          # 型が不明な値は上限に残す。対象外だと証明できる値だけを引く。
+          known = registered_alias(values.first) if qualifier
+          facts << identity_evidence(values.first, known) if known && known != values.first
+          if known && disjoint_from?(known, qualifier)
+            facts << exclusion_evidence(known, qualifier)
+          else
+            possible << (known || values.first)
+          end
         end
-        return Evidence.new(:upper_bound, id, name, groups.size, facts)
+        next if possible.size > threshold
+
+        yield Evidence.cardinality(:upper_bound, id, name, possible.size, qualifier, facts), possible
       end
-      required_upper_bound(id, prop, threshold, except: except)
     end
 
-    def required_upper_bound(id, prop, threshold, except: nil)
+    # 上位のプロパティ・型に対する上限は、その部分集合にも適用できる。
+    def required_upper_bound(id, prop, threshold, qualifier: nil, except: nil)
       supers = @schema.super_properties_of(prop)
       @types_map.fetch(id).each do |type|
         next if type == except
 
         @schema.concepts.fetch(type).requirements.each do |rule|
-          next unless rule.is_a?(Axioms::MaxCardinality) || rule.is_a?(Axioms::ExactCardinality)
-          next unless rule.maximum <= threshold && supers.include?(rule.prop)
+          case rule
+          when Axioms::MaxCardinality, Axioms::ExactCardinality
+            next unless rule.maximum <= threshold && supers.include?(rule.prop)
+            next unless covers_type?(rule.qualifier, qualifier)
 
-          return Evidence.new(:upper_bound, id, rule.prop, rule.maximum, [evidence(id, type)])
+            return Evidence.cardinality(:upper_bound, id, rule.prop, rule.maximum, rule.qualifier, [evidence(id, type)])
+          when Axioms::Universal
+            next unless qualifier && supers.include?(rule.prop) && rule.excludes?(@schema, qualifier)
+
+            return Evidence.cardinality(:upper_bound, id, rule.prop, 0, qualifier, [evidence(id, type)])
+          end
         end
       end
       nil
+    end
+
+    # 下限は逆に、下位プロパティや下位概念の存在を根拠にできる。
+    def minimum_source(id, prop, minimum, qualifier, except: nil)
+      requirement_source(id, except: except) do |rule|
+        case rule
+        when Axioms::MinCardinality, Axioms::ExactCardinality
+          count, type = rule.minimum, rule.qualifier
+        when Axioms::SomeValuesFrom
+          count, type = 1, rule.required
+        else
+          next false
+        end
+        count >= minimum && covers_type?(qualifier, type) && @schema.super_properties_of(rule.prop).include?(prop)
+      end
     end
 
     def inferred_properties(id)
@@ -149,6 +188,10 @@ module Onto
     end
 
     private
+
+    def covers_type?(general, specific)
+      !general || (specific && @schema.ancestors_of(specific).include?(general))
+    end
 
     def excluded_type(id, types)
       exclusions = @exclusions[id]

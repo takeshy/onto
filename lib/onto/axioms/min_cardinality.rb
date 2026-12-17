@@ -3,13 +3,14 @@
 module Onto
   module Axioms
     class MinCardinality
-      attr_reader :prop, :minimum
+      include Cardinality
+      attr_reader :minimum
 
       Witnesses = Data.define(:values, :conflict)
       private_constant :Witnesses
 
-      def initialize(prop, minimum)
-        @prop = Onto.name!(prop)
+      def initialize(prop, minimum, **options)
+        initialize_scope(prop, **options)
         unless minimum.is_a?(Integer) && minimum >= 0
           raise ArgumentError, "最小個数は 0 以上の整数で指定してください"
         end
@@ -18,36 +19,28 @@ module Onto
         freeze
       end
 
-      def validate!(schema)
-        schema.object_property!(@prop)
-      end
-
-      def type_dependencies
-        [@prop]
-      end
-
-      def schema_key
-        [:min_cardinality, @prop, @minimum].freeze
-      end
-
       def satisfied?(ctx, id)
-        !witnesses(ctx, values(ctx, id)).nil? || !guaranteed_by(ctx, id).nil?
+        !witnesses(ctx, matching_values(ctx, id)).nil? || !guaranteed_by(ctx, id).nil?
       end
 
       def evidence(ctx, id)
-        candidates = values(ctx, id)
-        proof = witnesses(ctx, candidates)
-        unless proof
-          return Evidence.new(:min_cardinality, id, @prop, @minimum, [ctx.evidence(id, guaranteed_by(ctx, id))])
-        end
+        witness_evidence(ctx, id, matching_values(ctx, id)) || proof_for(id, [ctx.evidence(id, guaranteed_by(ctx, id))])
+      end
 
-        premises = proof.values.map { |value| ctx.value_evidence(id, @prop, value) }
+      # 上限に達したときの非所属の証明にも、同じ相異性検査を使う。
+      def witness_evidence(ctx, id, candidates)
+        proof = witnesses(ctx, candidates)
+        return unless proof
+
+        # 全員の同一視が矛盾するだけでは、特定の二者の相異性は保証できない。
+        yield proof.values if block_given? && !proof.conflict
+        premises = proof.values.map { |value| matching_evidence(ctx, id, value) }
         if proof.conflict
           premises << proof.conflict
         else
           proof.values.combination(2) { |left, right| premises << ctx.difference_evidence(left, right) }
         end
-        Evidence.new(:min_cardinality, id, @prop, @minimum, premises)
+        proof_for(id, premises)
       end
 
       def explain_failure(ctx, id)
@@ -56,22 +49,39 @@ module Onto
         failure(ctx, id)
       end
 
-      def contradictions(ctx, id)
-        limit = ctx.upper_bound(id, @prop, @minimum - 1)
-        return [] unless limit
+      # 必要数と閉鎖された候補の数が等しいときだけ、全候補の所属と相異性が確定する。
+      def each_consequence(ctx, id, membership)
+        return unless @qualifier && @minimum.positive?
 
-        ["反例: #{limit.label} 必要な #{@minimum} 個に届きません。"]
+        ctx.each_closed_bound(id, @prop, @minimum, @qualifier) do |limit, candidates|
+          next unless candidates.size == @minimum
+
+          reasons = [proof_for(id, [membership]), limit]
+          candidates.each do |value|
+            next unless ctx.records.key?(value) && !ctx.instance_of?(value, @qualifier)
+
+            yield Evidence.new(:required_member, value, :type, @qualifier, reasons)
+          end
+          candidates.combination(2) do |a, b|
+            next if ctx.different?(a, b)
+
+            yield Evidence.new(:count_difference, a, :different_from, b, reasons)
+          end
+        end
       end
 
-      def to_turtle_expr
-        %Q([ a owl:Restriction ; owl:onProperty :#{@prop} ; owl:minCardinality "#{@minimum}"^^xsd:nonNegativeInteger ])
+      def contradictions(ctx, id)
+        limit = ctx.upper_bound(id, @prop, @minimum - 1, qualifier: @qualifier)
+        return [] unless limit
+
+        ["反例: #{limit.label} #{description}に必要な #{@minimum} 個に届きません。"]
       end
 
       def to_mermaid_lines(ctx, id, target)
-        candidates = values(ctx, id)
+        candidates = matching_values(ctx, id)
         proof = witnesses(ctx, candidates)
         lines = candidates.map do |value|
-          %Q(  i_#{id} -->|":#{@prop}"| i_#{value}["#{value}"])
+          %Q(  i_#{id} -->|"#{description}"| i_#{value}["#{value}"])
         end
         if proof&.conflict
           lines << %Q(  i_#{id} -->|"#{proof.conflict.label}"| c_#{target})
@@ -80,7 +90,7 @@ module Onto
             lines << %Q(  i_#{left} ---|"別個体"| i_#{right})
           end
         elsif (source = guaranteed_by(ctx, id, target))
-          lines << %Q(  i_#{id} -->|":#{@prop} が #{@minimum} 個以上"| c_#{source}["#{source}"])
+          lines << %Q(  i_#{id} -->|"#{description} が #{@minimum} 個以上"| c_#{source}["#{source}"])
         else
           failure(ctx, id).each do |message|
             lines << %Q(  i_#{id} -.->|"#{message}"| c_#{target})
@@ -91,24 +101,22 @@ module Onto
 
       private
 
-      def guaranteed_by(ctx, id, except = nil)
-        ctx.requirement_source(id, except: except) do |rule|
-          lower_bound = case rule
-                        when MinCardinality, ExactCardinality then rule.minimum
-                        when SomeValuesFrom then 1
-                        else next false
-                        end
-          lower_bound >= @minimum && ctx.schema.super_properties_of(rule.prop).include?(@prop)
-        end
-      end
+      def kind = :min_cardinality
+      def count = @minimum
+      def plain_predicate = "minCardinality"
+      def qualified_predicate = "minQualifiedCardinality"
 
-      def values(ctx, id)
-        Array(ctx.property_value(id, @prop)).uniq
+      def guaranteed_by(ctx, id, except = nil)
+        ctx.minimum_source(id, @prop, @minimum, @qualifier, except: except)
       end
 
       def failure(ctx, id)
         reasons = contradictions(ctx, id)
         return reasons unless reasons.empty?
+
+        if @qualifier
+          return ["#{description}が互いに異なる #{@minimum} 個以上あるかは未確定です。", *unknown_types(ctx, id)]
+        end
 
         [":#{@prop} に互いに異なる #{@minimum} 個の値があることは未確定です。"]
       end

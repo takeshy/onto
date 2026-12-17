@@ -85,14 +85,14 @@ module Onto
       mod.define_singleton_method(:has_value) do |prop, value, include_narrower: false|
         Axioms::HasValue.new(prop, value, include_narrower: include_narrower)
       end
-      mod.define_singleton_method(:min_cardinality) do |prop, minimum|
-        Axioms::MinCardinality.new(prop, minimum)
+      mod.define_singleton_method(:min_cardinality) do |prop, minimum, **options|
+        Axioms::MinCardinality.new(prop, minimum, **options)
       end
-      mod.define_singleton_method(:max_cardinality) do |prop, maximum|
-        Axioms::MaxCardinality.new(prop, maximum)
+      mod.define_singleton_method(:max_cardinality) do |prop, maximum, **options|
+        Axioms::MaxCardinality.new(prop, maximum, **options)
       end
-      mod.define_singleton_method(:exact_cardinality) do |prop, count|
-        Axioms::ExactCardinality.new(prop, count)
+      mod.define_singleton_method(:exact_cardinality) do |prop, count, **options|
+        Axioms::ExactCardinality.new(prop, count, **options)
       end
       mod.define_singleton_method(:property_chain) do |path, implies:|
         schema.property_chain(path, implies: implies)

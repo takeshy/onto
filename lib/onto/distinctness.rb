@@ -70,16 +70,26 @@ module Onto
       nil
     end
 
+    def known_difference(left, right)
+      pair = [left, right].sort
+      return Evidence.new(:different, left, :different_from, right) if @different_pairs.include?(pair)
+
+      @count_differences[pair]
+    end
+
     # 閉鎖の検査からさらに閉鎖をたどらない。自己参照や循環でも停止する。
     def direct_difference(left, right)
       return if left == right
-      return Evidence.new(:different, left, :different_from, right) if @different_pairs.include?([left, right].sort)
-      unless @identity.empty? || @different_pairs.empty?
+      proof = known_difference(left, right)
+      return proof if proof
+
+      unless @identity.empty? || (@different_pairs.empty? && @count_differences.empty?)
         @identity.members(left).each do |a|
           @identity.members(right).each do |b|
-            next unless @different_pairs.include?([a, b].sort)
+            proof = known_difference(a, b)
+            next unless proof
 
-            facts = [Evidence.new(:different, a, :different_from, b)]
+            facts = [proof]
             facts << identity_evidence(left, a) if a != left
             facts << identity_evidence(right, b) if b != right
             return Evidence.new(:different_alias, left, :different_from, right, facts)

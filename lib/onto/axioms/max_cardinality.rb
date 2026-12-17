@@ -3,39 +3,58 @@
 module Onto
   module Axioms
     class MaxCardinality
-      attr_reader :prop, :maximum
+      include Cardinality
+      attr_reader :maximum
 
-      def initialize(prop, maximum)
-        @prop = Onto.name!(prop)
+      def initialize(prop, maximum, **options)
+        initialize_scope(prop, **options)
         unless maximum.is_a?(Integer) && maximum >= 0
           raise ArgumentError, "最大個数は 0 以上の整数で指定してください"
         end
 
         @maximum = maximum
-        @overflow = MinCardinality.new(@prop, maximum + 1)
+        @overflow = MinCardinality.new(@prop, maximum + 1, **options)
+        @full = MinCardinality.new(@prop, maximum, **options) if @qualifier
         freeze
       end
 
-      def validate!(schema)
-        schema.object_property!(@prop)
-      end
-
-      def type_dependencies = [@prop]
-      def schema_key = [:max_cardinality, @prop, @maximum]
-
       def satisfied?(ctx, id)
-        !ctx.upper_bound(id, @prop, @maximum).nil?
+        !limit(ctx, id).nil?
       end
 
       def evidence(ctx, id)
-        limit = ctx.upper_bound(id, @prop, @maximum)
-        Evidence.new(:max_cardinality, id, @prop, @maximum, [limit])
+        proof_for(id, [limit(ctx, id)])
+      end
+
+      # 既知の対象のうち、この値とは別個体だと証明できるものだけで上限に達するか。
+      def each_consequence(ctx, id, membership)
+        return unless @qualifier
+
+        known = matching_values(ctx, id)
+        return if known.size < @maximum
+
+        if @maximum > 1 && known.size > @maximum
+          each_alias_consequence(ctx, id, membership, known) { |proof| yield proof }
+        end
+
+        (Array(ctx.property_value(id, @prop)) - known).uniq.each do |value|
+          next unless ctx.records.key?(value)
+          next if ctx.disjoint_from?(value, @qualifier)
+
+          distinct = known.select { |other| ctx.different?(value, other) }
+          full = @full.witness_evidence(ctx, id, distinct)
+          next unless full
+
+          reasons = [proof_for(id, [membership]), ctx.value_evidence(id, @prop, value), full]
+          distinct.each { |other| reasons << ctx.difference_evidence(value, other) }
+          yield Evidence.new(:excluded, value, :not_a, @qualifier, reasons)
+        end
       end
 
       def contradictions(ctx, id)
         return [] unless @overflow.satisfied?(ctx, id)
 
-        ["反例: :#{@prop} に異なる値が #{@maximum + 1} 個以上あり、上限 #{@maximum} 個を超えます。"]
+        ["反例: #{description}の個数は少なくとも #{@maximum + 1} 個で、上限 #{@maximum} 個を超えます。"]
       end
 
       def explain_failure(ctx, id)
@@ -44,19 +63,62 @@ module Onto
         reasons = contradictions(ctx, id)
         return reasons unless reasons.empty?
 
+        if @qualifier
+          reason = ctx.closure_owner(id, @prop) ? "閉鎖した候補を絞り込めません。" : "閉鎖または上限の根拠が必要です。"
+          return ["#{description}が #{@maximum} 個以下かは未確定です。#{reason}", *unknown_types(ctx, id)]
+        end
+
         [":#{@prop} が #{@maximum} 個以下であることは未確定です。閉鎖または上限の根拠が必要です。"]
       end
 
-      def to_turtle_expr
-        %Q([ a owl:Restriction ; owl:onProperty :#{@prop} ; owl:maxCardinality "#{@maximum}"^^xsd:nonNegativeInteger ])
-      end
-
       def to_mermaid_lines(ctx, id, target)
-        limit = ctx.upper_bound(id, @prop, @maximum, except: target)
-        if limit
-          [%Q(  i_#{id} --> bound_#{id}_#{@prop}_#{@maximum}["#{limit.label}"])]
+        if (bound = limit(ctx, id, except: target))
+          label = @qualifier ? "#{description}は #{@maximum} 個以下。#{bound.label}" : bound.label
+          node = ["bound", id, @prop, @maximum, @qualifier].compact.join("_")
+          [%Q(  i_#{id} --> #{node}["#{label}"])]
         else
           explain_failure(ctx, id).map { |msg| %Q(  i_#{id} -.->|"#{msg}"| c_#{target}) }
+        end
+      end
+
+      private
+
+      def kind = :max_cardinality
+      def count = @maximum
+      def plain_predicate = "maxCardinality"
+      def qualified_predicate = "maxQualifiedCardinality"
+
+      def limit(ctx, id, except: nil)
+        ctx.upper_bound(id, @prop, @maximum, qualifier: @qualifier, except: except)
+      end
+
+      # 上限と同じ数の別個体が確定したら、他の対象もそのいずれかと同一。
+      # 候補が複数なら、全候補に共通する型だけを導く。
+      def each_alias_consequence(ctx, id, membership, known)
+        anchors = nil
+        full = @full.witness_evidence(ctx, id, known.sort) { |ids| anchors = ids }
+        return unless anchors
+
+        (known - anchors).each do |value|
+          next if anchors.any? { |other| ctx.same_as?(value, other) }
+
+          reasons = [proof_for(id, [membership]), full, matching_evidence(ctx, id, value)]
+          candidates = anchors.reject do |other|
+            difference = ctx.difference_evidence(value, other)
+            reasons << difference if difference
+            difference
+          end
+          next if candidates.empty? # 不動点の上限検査で反例となる。
+
+          if candidates.one?
+            yield Evidence.new(:same_as, value, :same_as, candidates.first, reasons)
+          else
+            common = candidates.map { |other| ctx.types_map.fetch(other) }.reduce(:&)
+            (common - ctx.types_map.fetch(value)).each do |type|
+              facts = candidates.map { |other| ctx.evidence(other, type) }
+              yield Evidence.new(:common_type, value, :type, type, reasons + facts)
+            end
+          end
         end
       end
     end

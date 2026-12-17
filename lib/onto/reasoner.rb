@@ -9,7 +9,8 @@ module Onto
           set.merge(schema.ancestors_of(t))
         end
       end
-      super(schema, records, types, different_pairs, exclusions: {}, identity: Identity.new(asserted_identity_pairs))
+      super(schema, records, types, different_pairs, exclusions: {}, identity: Identity.new(asserted_identity_pairs),
+            count_differences: {})
       @proofs = records.transform_values { {} }
       records.each do |id, record|
         record.asserted_types.each do |type|
@@ -23,13 +24,15 @@ module Onto
       share_types
       value_rules = {}
       single_rules = {}
+      qualified_counts = {}
       @schema.concepts.each do |type, meta|
         rules = meta.requirements.grep(Axioms::HasValue)
         value_rules[type] = rules unless rules.empty?
-        singles = meta.requirements.select do |rule|
-          (rule.is_a?(Axioms::MaxCardinality) || rule.is_a?(Axioms::ExactCardinality)) && rule.maximum == 1
-        end
-        single_rules[type] = singles.map(&:prop) unless singles.empty?
+        counts = meta.requirements.grep(Axioms::Cardinality)
+        singles = counts.select { |rule| rule.respond_to?(:maximum) && rule.maximum == 1 }
+        single_rules[type] = singles unless singles.empty?
+        qualified = counts.select(&:qualifier)
+        qualified_counts[type] = qualified unless qualified.empty?
       end
       required = value_rules.empty? ? [] : required_values(value_rules)
       refresh = !required.empty?
@@ -39,10 +42,11 @@ module Onto
         infer_property_types
         propagate_universals(@records.each_key)
         classify
+        counted = propagate_counts(qualified_counts)
         merged = infer_identity(single_rules)
         shared = share_types
         additions = value_rules.empty? ? [] : required_values(value_rules)
-        refresh = merged || !additions.empty?
+        refresh = merged || counted || !additions.empty?
         break unless refresh || shared
 
         required.concat(additions)
@@ -53,7 +57,8 @@ module Onto
       @exclusions.freeze
       @proofs.each_value(&:freeze)
       Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze,
-                   relations: @relations, exclusions: @exclusions, identity: @identity)
+                   relations: @relations, exclusions: @exclusions, identity: @identity,
+                   count_differences: @count_differences.freeze)
     end
 
     def evidence(id, type)
@@ -70,6 +75,38 @@ module Onto
 
     private
 
+    def propagate_counts(counts)
+      return false if counts.empty?
+
+      changed = false
+      @types_map.each do |id, types|
+        # 自己参照でこの個体自身の型が増える場合は次の反復で調べる。
+        types.to_a.each do |type|
+          counts[type]&.each do |rule|
+            rule.each_consequence(self, id, evidence(id, type)) do |proof|
+              value, target = proof.subject, proof.object
+              case proof.kind
+              when :excluded
+                (@exclusions[value] ||= {})[target] = proof
+              when :same_as
+                next unless @identity.connect(value, target, proof.premises)
+              when :required_member, :common_type
+                next if @types_map.fetch(value).include?(target)
+
+                @proofs[value][target] = proof
+                inherit_proof(value, target)
+                @types_map.fetch(value).merge(@schema.ancestors_of(target))
+              when :count_difference
+                @count_differences[[value, target].sort.freeze] = proof
+              end
+              changed = true
+            end
+          end
+        end
+      end
+      changed
+    end
+
     # 大域的な functional と、個体の型や閉鎖から判明した上限 1 を検査する。
     def infer_identity(single_rules)
       changed = false
@@ -82,9 +119,19 @@ module Onto
         closed = @records.fetch(id).closed_properties
         next if single_rules.empty? && closed.empty?
 
-        props = closed.select { |prop| inferred_properties(id).key?(prop) }
-        types.each { |type| props.concat(single_rules[type]) if single_rules.key?(type) }
-        props.uniq.each do |prop|
+        types.each do |type|
+          single_rules[type]&.each do |rule|
+            values = rule.matching_values(self, id)
+            next if values.size < 2
+
+            limit = Evidence.cardinality(:upper_bound, id, rule.prop, 1, rule.qualifier, [evidence(id, type)])
+            edges = values.map { |value| rule.matching_evidence(self, id, value) }
+            changed = true if identify_targets(edges, limit)
+          end
+        end
+        closed.each do |prop|
+          next unless inferred_properties(id).key?(prop)
+
           values = Array(property_value(id, prop)).uniq
           next if values.size < 2
 
@@ -242,6 +289,10 @@ module Onto
           return :all unless axiom.respond_to?(:type_dependencies)
 
           properties.merge(axiom.type_dependencies)
+          # 上位プロパティの閉鎖候補が対象外と判明すると下位の上限も変わる。
+          if (axiom.is_a?(Axioms::MaxCardinality) || axiom.is_a?(Axioms::ExactCardinality)) && axiom.qualifier
+            properties.merge(@schema.super_properties_of(axiom.prop))
+          end
           if axiom.is_a?(Axioms::MinCardinality) || axiom.is_a?(Axioms::ExactCardinality)
             counts.merge(axiom.type_dependencies)
           end
@@ -330,6 +381,9 @@ module Onto
         next unless same_as?(left, right)
 
         errors << ":#{left} と :#{right} は別個体と明示されていますが、同一個体です。"
+      end
+      @count_differences.each_key do |left, right|
+        errors << ":#{left} と :#{right} の同一性は必要な個数と矛盾します。" if same_as?(left, right)
       end
       @types_map.each do |id, types|
         check_closures(id, errors)

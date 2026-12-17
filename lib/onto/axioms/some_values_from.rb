@@ -52,17 +52,13 @@ module Onto
         source = ctx.requirement_source(id) do |rule|
           next false unless rule.is_a?(Universal) && supers.include?(rule.prop)
 
-          if rule.is_a?(AllValuesFromNot)
-            ctx.schema.ancestors_of(@required).include?(rule.target)
-          else
-            ctx.schema.concepts_disjoint?(@required, rule.target)
-          end
+          rule.excludes?(ctx.schema, @required)
         end
         if source
           return ["反例: :#{source} の全称制約により :#{@prop} に :#{@required} を含められません。"]
         end
 
-        limit = ctx.required_upper_bound(id, @prop, 0)
+        limit = ctx.required_upper_bound(id, @prop, 0, qualifier: @required)
         return ["反例: #{limit.label}"] if limit
 
         ctx.closed_lists(id, @prop).filter_map do |prop, candidates|
@@ -95,10 +91,7 @@ module Onto
       private
 
       def guaranteed_by(ctx, id, except = nil)
-        ctx.requirement_source(id, except: except) do |rule|
-          rule.is_a?(SomeValuesFrom) && ctx.schema.super_properties_of(rule.prop).include?(@prop) &&
-            ctx.schema.ancestors_of(rule.required).include?(@required)
-        end
+        ctx.minimum_source(id, @prop, 1, @required, except: except)
       end
 
       def values(ctx, id)

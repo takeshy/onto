@@ -20,6 +20,14 @@ module Onto
         [@prop]
       end
 
+      def excludes?(schema, concept)
+        if is_a?(AllValuesFromNot)
+          schema.ancestors_of(concept).include?(@target)
+        else
+          schema.concepts_disjoint?(concept, @target)
+        end
+      end
+
       # 所属済みの個体には全称制約が必要条件として働く。既知の値への適用には閉鎖不要。
       def each_consequence(ctx, id, membership)
         Array(ctx.property_value(id, @prop)).uniq.each do |value|

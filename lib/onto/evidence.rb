@@ -3,6 +3,11 @@
 module Onto
   # 各前提はその時点ですでに成立した証拠を参照する。
   Evidence = Data.define(:kind, :subject, :predicate, :object, :premises) do
+    def self.cardinality(kind, id, prop, count, qualifier, premises)
+      object = qualifier ? { count: count, is_a: qualifier }.freeze : count
+      new(kind, id, prop, object, premises)
+    end
+
     def initialize(kind:, subject:, predicate:, object:, premises: [])
       super(kind: kind, subject: subject, predicate: predicate, object: object, premises: premises.freeze)
     end
@@ -86,12 +91,19 @@ module Onto
       when :some_values_from then ":#{subject} の :#{predicate} に :#{object} が存在します。"
       when :all_values_from_not then ":#{subject} の :#{predicate} の全要素が :#{object} と排他的です。"
       when :all_values_from then ":#{subject} の :#{predicate} の全要素が :#{object} に属します。"
-      when :min_cardinality then ":#{subject} の :#{predicate} には異なる値が #{object} 個以上あります。"
-      when :max_cardinality then ":#{subject} の :#{predicate} は #{object} 個以下です。"
-      when :exact_cardinality then ":#{subject} の :#{predicate} はちょうど #{object} 個です。"
+      when :qualified_value then ":#{subject} の :#{predicate} のうち :#{object} は :#{premises.last.object} に属します。"
+      when :required_member then "必要数と候補数が一致するため :#{subject} は :#{object} に属します。"
+      when :common_type then "同一個体の候補すべてが :#{object} に属するため :#{subject} も :#{object} に属します。"
+      when :count_difference then "必要数と候補数が一致するため :#{subject} と :#{object} は別個体です。"
+      when :min_cardinality
+        return "#{counted_values}が少なくとも #{number} 個あります。" if object.is_a?(Hash)
+
+        "#{counted_values}には異なる値が #{number} 個以上あります。"
+      when :max_cardinality then "#{counted_values}は #{number} 個以下です。"
+      when :exact_cardinality then "#{counted_values}はちょうど #{number} 個です。"
       when :upper_bound
         source = premises.first.kind == :closed ? "閉鎖" : ":#{premises.first.object} の制約"
-        "#{source}により :#{subject} の :#{predicate} は最大 #{object} 個です。"
+        "#{source}により #{counted_values}は最大 #{number} 個です。"
       when :functional then ":#{predicate} は functional のため、値は最大 1 個です。"
       when :same_as then ":#{subject} と :#{object} は同一個体です。"
       when :asserted_identity then ":#{subject} と :#{object} の同一性が明示されています。"
@@ -103,6 +115,15 @@ module Onto
     end
 
     private
+
+    def number
+      object.is_a?(Hash) ? object.fetch(:count) : object
+    end
+
+    def counted_values
+      scope = ":#{subject} の :#{predicate}"
+      object.is_a?(Hash) ? "#{scope} のうち :#{object.fetch(:is_a)} に属する値" : "#{scope} "
+    end
 
     # 同じ導出を複数の条件で共有する場合も一度だけ展開する。
     def walk
