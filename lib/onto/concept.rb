@@ -26,6 +26,7 @@ module Onto
       end
       # 所属から適用する制約と、所属を導出する同値定義を分ける。
       @requirements = (@axioms + @restrictions).freeze
+      @refutable = @requirements.select { |rule| rule.respond_to?(:refutation) }.freeze
       @requirements.each do |ax|
         ax.validate!(schema) if ax.respond_to?(:validate!)
         ax.freeze
@@ -42,6 +43,17 @@ module Onto
 
     def satisfied?(ctx, id)
       !@axioms.empty? && @conditions.all? { |c| c.satisfied?(ctx, id) }
+    end
+
+    def refutable? = !@refutable.empty?
+
+    # 必要条件の反例は一つで十分。親の非所属は Context が祖先から引き継ぐ。
+    def refutation(ctx, id)
+      @refutable.each do |rule|
+        proof = rule.refutation(ctx, id)
+        return Evidence.new(:requirement_excluded, id, :not_a, @name, [proof]) if proof
+      end
+      nil
     end
 
     def explain_failure(ctx, id)

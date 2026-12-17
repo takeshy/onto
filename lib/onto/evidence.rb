@@ -33,7 +33,11 @@ module Onto
     end
 
     def to_mermaid
-      lines = ["graph TD"]
+      ["graph TD", *mermaid_lines].join("\n")
+    end
+
+    def mermaid_lines
+      lines = []
       walk do |node, _, index, parent, repeated|
         unless repeated
           text = Exporters::Mermaid.escape(node.label)
@@ -41,7 +45,7 @@ module Onto
         end
         lines << "  e#{parent} --> e#{index}" if parent
       end
-      lines.join("\n")
+      lines
     end
 
     def label
@@ -51,6 +55,10 @@ module Onto
       when :inherited then ":#{subject} は下位概念を通じて :#{object} に属します。"
       when :domain, :range then ":#{subject} は :#{predicate} の #{kind} により :#{object} に属します。"
       when :unproven then ":#{subject} は :#{object} と推論されていません。"
+      when :refuted then ":#{subject} は :#{object} に属しません。"
+      when :requirement_excluded
+        reason = premises.first.kind == :impossible_all ? "全称制約との矛盾" : "必要条件への反例"
+        ":#{subject} で :#{object} の#{reason}が見つかりました。"
       when :reason then object
       when :method then ":#{subject} の #{predicate} は :#{object} が提供します。"
       when :closed then ":#{subject} の :#{predicate} は閉鎖済みです。"
@@ -62,6 +70,27 @@ module Onto
       when :data_all_values_from
         ":#{subject} の :#{predicate} の全値が「#{Axioms::DataRange.describe(object)}」を満たします。"
       when :has_value then ":#{subject} は :#{predicate} に #{object.inspect} を持つ条件を満たします。"
+      when :forbidden_value
+        "反例: :#{premises.first.object} の全称制約により :#{predicate} に #{object.inspect} を含められません。"
+      when :forbidden_reference
+        "反例: :#{subject} の全称制約により :#{predicate} に :#{object} を含められません。"
+      when :impossible_value
+        bound = premises.first
+        if bound.kind != :closed
+          "反例: #{bound.label}"
+        elsif premises.any? { |fact| fact.kind == :value }
+          "反例: 閉鎖された :#{bound.predicate} のすべての値が :#{object} と別個体です。"
+        else
+          "反例: :#{bound.predicate} は空の値集合で閉鎖されています。"
+        end
+      when :empty_range
+        "反例: :#{predicate} の全称制約と「#{Axioms::DataRange.describe(object)}」を同時に満たす値がありません。"
+      when :outside_range
+        "反例: :#{predicate} の #{premises.first.object.inspect} は「#{Axioms::DataRange.describe(object)}」の範囲外です。"
+      when :incompatible_range
+        source = premises.first
+        "反例: :#{predicate} の「#{Axioms::DataRange.describe(object)}」は " \
+          ":#{source.premises.first.object} が必要とする「#{Axioms::DataRange.describe(source.object)}」と両立しません。"
       when :has_term then ":#{subject} の :#{predicate} に :#{object} またはその下位語が含まれます。"
       when :broader then ":#{subject} の上位語は :#{object} です。"
       when :inverse then "逆関係により :#{subject} の :#{predicate} に :#{object} が含まれます。"
@@ -109,17 +138,40 @@ module Onto
       when :some_values_from
         if Axioms::Filler.restriction_key?(object)
           ":#{subject} の :#{predicate} に#{Axioms::Filler.describe(object)}を満たす個体が存在します。"
+        elsif object.is_a?(Array) && object.first == :complement_of
+          ":#{subject} の :#{predicate} に :#{object.last} に属さない個体が存在します。"
         else
           ":#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が存在します。"
         end
       when :nested_some then "参照先 :#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が必要です。"
       when :same_some then "同一性により :#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} が必要です。"
-      when :impossible_some then ":#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} は存在できません。"
+      when :impossible_some
+        facts = premises.first.premises
+        closed = facts.first if facts.first&.kind == :closed
+        if closed && !facts.any? { |fact| fact.predicate == closed.predicate && fact.kind == :value }
+          "反例: :#{closed.predicate} は空の値集合で閉鎖されています。"
+        elsif closed && Axioms::Filler.restriction_key?(object)
+          "反例: 閉鎖された :#{closed.predicate} の全候補で条件が成立しません。"
+        elsif closed
+          "反例: 閉鎖された :#{closed.predicate} のすべての値が #{Axioms::Filler.describe(object)} と排他的です。"
+        else
+          "反例: :#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} は存在できません。"
+        end
       when :nested_all, :nested_count then "参照先 :#{subject} に#{Axioms::Filler.describe(object)}が必要です。"
-      when :impossible_count then ":#{subject} は#{Axioms::Filler.describe(object)}を満たせません。#{premises.first.label}"
+      when :impossible_count
+        if premises.first.kind == :min_cardinality
+          "反例: :#{subject} の :#{predicate} が上限 #{object[2]} 個を超えます。"
+        else
+          "反例: :#{subject} は#{Axioms::Filler.describe(object)}を満たせません。#{premises.first.label}"
+        end
       when :common_value then "全候補の :#{predicate} に :#{subject} が含まれるため、#{Axioms::Filler.describe(object)}を適用できます。"
       when :same_all, :same_count then "同一性により :#{subject} に#{Axioms::Filler.describe(object)}が必要です。"
-      when :impossible_all then ":#{subject} は#{Axioms::Filler.describe(object)}を満たせません。"
+      when :impossible_all
+        if object.first == :all_values_from_not && premises.size == 2
+          "反例: :#{premises.first.object} は :#{object.last} に属します。"
+        else
+          "反例: :#{subject} は#{Axioms::Filler.describe(object)}を満たせません。"
+        end
       when :all_values_from_not then ":#{subject} の :#{predicate} の全要素が :#{object} と排他的です。"
       when :all_values_from
         if Axioms::Filler.restriction_key?(object)

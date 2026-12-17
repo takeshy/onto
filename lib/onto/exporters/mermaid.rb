@@ -22,8 +22,15 @@ module Onto
       def render(snapshot, id, meta, kind)
         name = meta.name
         lines = ["graph LR", %Q(  i_#{id}["#{id}"]), %Q(  c_#{name}(["#{name}"]))]
-        if kind.nil? && (exclusion = snapshot.exclusion_proof(id, name))
-          lines << %Q(  i_#{id} -.->|"#{escape(exclusion.label)}"| c_#{name})
+        if kind.nil? && (exclusion = snapshot.exclusion_evidence(id, name))
+          reason = exclusion.premises.first
+          if reason&.kind == :impossible_all && reason.premises.size == 2
+            edge = reason.premises.first
+            lines << %Q(  i_#{id} -->|":#{edge.predicate}"| i_#{edge.object}["#{edge.object}"])
+          end
+          lines << %Q(  i_#{id} -.->|"非所属"| c_#{name})
+          lines << %Q(  c_#{name} -.->|"根拠"| e0)
+          lines.concat(exclusion.mermaid_lines)
         elsif %i[union_member union_ancestor double_negation limit_member].include?(kind)
           proof = snapshot.evidence(id, name)
           [proof, *proof.premises].each do |fact|

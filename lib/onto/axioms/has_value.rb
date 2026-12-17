@@ -19,8 +19,10 @@ module Onto
       end
 
       def type_dependencies
-        []
+        reference ? @schema.super_properties_of(@prop) : []
       end
+
+      def reference = @match.property.object? ? @value : nil
 
       def schema_key
         key = [:has_value, @prop, @value]
@@ -60,24 +62,47 @@ module Onto
       end
 
       def contradictions(ctx, id)
+        failure = refutation(ctx, id)
+        failure ? [failure.label] : []
+      end
+
+      def refutation(ctx, id)
         if %i[integer string].include?(@match.property.type)
           source = ctx.requirement_source(id) do |rule|
             rule.is_a?(DataValuesFrom) && !rule.some? && rule.prop == @prop && !rule.range.include?(@value)
           end
-          return ["反例: :#{source} の全称制約により :#{@prop} に #{@value.inspect} を含められません。"] if source
+          return Evidence.new(:forbidden_value, id, @prop, @value, [ctx.evidence(id, source)]) if source
         end
-        return [] unless @match.property.object?
+        return unless @match.property.object?
 
         limit = ctx.required_upper_bound(id, @prop, 0)
-        return ["反例: #{limit.label}"] if limit
+        return Evidence.new(:impossible_value, id, @prop, @value, [limit]) if limit
 
-        ctx.closed_lists(id, @prop).filter_map do |prop, listed|
-          if listed.empty?
-            "反例: :#{prop} は空の値集合で閉鎖されています。"
-          elsif listed.all? { |candidate| ctx.different?(candidate, @value) }
-            "反例: 閉鎖された :#{prop} のすべての値が :#{@value} と別個体です。"
+        # 一覧が開いていても、要求する個体が全称制約に反すれば追加できない。
+        if (known = ctx.registered_alias(@value))
+          ctx.each_universal(id) do |rule, source|
+            next unless type_dependencies.include?(rule.prop)
+            excluded = Filler.exclusion(ctx, known, rule.scope)
+            next unless excluded
+
+            facts = [source, excluded]
+            facts << ctx.identity_evidence(@value, known) if known != @value
+            return Evidence.new(:forbidden_reference, id, @prop, @value, facts)
           end
         end
+
+        ctx.closed_lists(id, @prop) do |prop, listed, owner|
+          facts = [Evidence.new(:closed, owner, prop, true)]
+          facts << ctx.identity_evidence(id, owner) if id != owner
+          distinct = listed.all? do |candidate|
+            difference = ctx.difference_evidence(candidate, @value)
+            next false unless difference
+
+            facts << ctx.value_evidence(owner, prop, candidate) << difference
+          end
+          return Evidence.new(:impossible_value, id, @prop, @value, facts) if distinct
+        end
+        nil
       end
 
       def to_turtle_expr

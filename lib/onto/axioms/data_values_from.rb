@@ -51,21 +51,31 @@ module Onto
       end
 
       def contradictions(ctx, id)
+        violations(ctx, id).map(&:label)
+      end
+
+      def refutation(ctx, id)
+        violations(ctx, id).first
+      end
+
+      private def violations(ctx, id)
         all, some = restrictions(ctx, id)
         bounds = allowed(all).intersect(@range.interval)
         if some?
           return [] unless bounds.empty?
 
-          return ["反例: :#{@prop} の全称制約と「#{description}」を同時に満たす値がありません。"]
+          return [Evidence.new(:empty_range, id, @prop, @range.facets, premises(ctx, id, all))]
         end
 
         errors = values(ctx, id).filter_map do |value|
-          "反例: :#{@prop} の #{value.inspect} は「#{description}」の範囲外です。" unless @range.include?(value)
+          next if @range.include?(value)
+
+          Evidence.new(:outside_range, id, @prop, @range.facets, [ctx.value_evidence(id, @prop, value)])
         end
         some.each do |type, rule|
           next unless bounds.intersect(rule.range.interval).empty?
 
-          errors << "反例: :#{@prop} の「#{description}」は :#{type} が必要とする「#{rule.description}」と両立しません。"
+          errors << Evidence.new(:incompatible_range, id, @prop, @range.facets, premises(ctx, id, [[type, rule], *all]))
         end
         errors
       end

@@ -95,8 +95,8 @@ module Onto
           next ":#{value} は未登録です。" unless ctx.records.key?(value)
 
           # 個々の候補の棄却と、存在条件全体の反例を区別する。
-          if (failed = @required.refutation(ctx, value))
-            failed.label
+          if @required.refutation(ctx, value)
+            ":#{value} は#{description}を満たせません。"
           elsif @required.is_a?(Universal) || @required.is_a?(Cardinality)
             ":#{value} の判定: #{@required.explain_failure(ctx, value).join}"
           else

@@ -6,6 +6,8 @@ module Onto
 
     attr_reader :individuals
 
+    Classification = Data.define(:status, :evidence)
+
     def initialize(schema, records, types_map, different_pairs = Set.new.freeze, proofs: nil, relations: nil,
                    exclusions: {}.freeze, identity: Identity.new, count_differences: {}.freeze, unions: {}.freeze,
                    restrictions: {}.freeze)
@@ -45,6 +47,19 @@ module Onto
       value.is_a?(Symbol) ? @individuals.fetch(value, value) : value
     end
 
+    # 未導出というだけでは非所属ではない。排他関係または反例の証明が必要。
+    def classify(obj, name)
+      id = obj.respond_to?(:id) ? obj.id : obj
+      @schema.concepts.fetch(name)
+      return :entailed if instance_of?(id, name)
+
+      disjoint_from?(id, name) ? :refuted : :unknown
+    end
+
+    def classification(obj, name)
+      Classification.new(classify(obj, name), evidence(obj, name))
+    end
+
     def evidence(obj, name)
       id = obj.respond_to?(:id) ? obj.id : obj
       meta = @schema.concepts.fetch(name)
@@ -52,8 +67,8 @@ module Onto
       return @proofs.fetch(id).fetch(name) if kind && @proofs
       return Evidence.new(kind, id, :type, name) if kind
 
-      exclusion = exclusion_proof(id, name)
-      return Evidence.new(:unproven, id, :type, name, [exclusion]) if exclusion
+      exclusion = exclusion_evidence(id, name)
+      return Evidence.new(:refuted, id, :not_a, name, [exclusion]) if exclusion
 
       reasons = meta.explain_failure(self, id).map do |message|
         Evidence.new(:reason, id, :reason, message.freeze)
@@ -74,6 +89,7 @@ module Onto
 
     def explain_not(obj, name)
       proof = evidence(obj, name)
+      return proof.to_text if proof.kind == :refuted
       return proof.label unless proof.kind == :unproven
 
       lines = proof.premises.each_with_index.map { |reason, i| "#{i + 1}. #{reason.to_text}" }

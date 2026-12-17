@@ -376,7 +376,8 @@ module Onto
 
     # この一巡では辺を固定し、所属・非所属が判明した本人と参照元を再検査する。
     def classify
-      definitions = @schema.concepts.values.reject { |meta| meta.axioms.empty? }
+      # 必要条件一つの反例で非所属を証明できる。肯定方向は従来どおり同値定義だけ。
+      definitions = @schema.concepts.values.select { |meta| !meta.axioms.empty? || meta.refutable? }
       return if definitions.empty?
 
       ids = @records.keys
@@ -411,10 +412,19 @@ module Onto
     def classify_individual(id, definitions)
       known = @types_map.fetch(id)
       previous_size = known.size
+      excluded = false
       definitions.each do |meta|
         name = meta.name
         next if known.include?(name)
-        next unless meta.satisfied?(self, id)
+        unless meta.satisfied?(self, id)
+          next unless meta.refutable? && !disjoint_from?(id, name)
+          proof = meta.refutation(self, id)
+          next unless proof
+
+          (@exclusions[id] ||= {})[name] = proof
+          excluded = true
+          next
+        end
 
         premises = meta.conditions.map do |condition|
           if condition.respond_to?(:evidence)
@@ -427,37 +437,37 @@ module Onto
         inherit_proof(id, name)
         known.merge(@schema.ancestors_of(name))
       end
-      known.size > previous_size
+      excluded || known.size > previous_size
     end
 
     def index_dependents(definitions)
       properties = Set.new
       counts = Set.new
       paths = Set.new
+      expected = {}
       definitions.each do |meta|
-        meta.axioms.each do |axiom|
+        meta.requirements.each do |axiom|
           # 参照先への依存を宣言していない拡張公理では従来どおり全件を調べる。
           return :all unless axiom.respond_to?(:type_dependencies)
 
           properties.merge(axiom.type_dependencies)
+          if axiom.is_a?(Axioms::HasValue) && axiom.reference
+            axiom.type_dependencies.each { |prop| (expected[prop] ||= Set.new).add(axiom.reference) }
+          end
           if axiom.respond_to?(:dependency_path)
             path = axiom.dependency_path
             if path.size > 1
-              paths.add(path)
+              # 内側の存在・個数条件も、上位プロパティの閉鎖で反証され得る。
+              @schema.super_properties_of(path.last).each { |prop| paths.add([*path[0...-1], prop]) }
               leaf = axiom
               while leaf.is_a?(Axioms::SomeValuesFrom) || leaf.is_a?(Axioms::Universal)
                 leaf = leaf.is_a?(Axioms::SomeValuesFrom) ? leaf.required : leaf.target
               end
-              if leaf.is_a?(Axioms::Cardinality)
-                counts.add(leaf.prop) if leaf.requires_value?
-                if leaf.qualifier && leaf.respond_to?(:maximum)
-                  @schema.super_properties_of(leaf.prop).each { |prop| paths.add([*path[0...-1], prop]) }
-                end
-              end
+              counts.add(leaf.prop) if leaf.is_a?(Axioms::Cardinality) && leaf.requires_value?
             end
           end
           # 上位プロパティの閉鎖候補が対象外と判明すると下位の上限も変わる。
-          if (axiom.is_a?(Axioms::MaxCardinality) || axiom.is_a?(Axioms::ExactCardinality)) && axiom.qualifier
+          if axiom.is_a?(Axioms::SomeValuesFrom) || (axiom.is_a?(Axioms::Cardinality) && axiom.qualifier)
             properties.merge(@schema.super_properties_of(axiom.prop))
           end
           if axiom.is_a?(Axioms::MinCardinality) || axiom.is_a?(Axioms::ExactCardinality)
@@ -470,12 +480,15 @@ module Onto
       properties.each do |property|
         @records.each_key do |source|
           targets = Array(property_value(source, property))
+          # has_value は列挙に含まれない要求値との相異性にも依存する。
+          compare = expected.key?(property)
+          targets |= expected[property].filter_map { |value| registered_alias(value) } if compare
           targets.each do |target|
             next if target == source || !@records.key?(target)
 
             (index[target] ||= []) << source
           end
-          index_differences(index, source, targets, restricted) if counts.include?(property)
+          index_differences(index, source, targets, restricted) if compare || counts.include?(property)
         end
       end
       # 中間の個体に新しい名前付きの型が付かなくても、末端の変更を起点へ伝える。
@@ -582,6 +595,9 @@ module Onto
           end
         end
         types.each do |type|
+          if (proof = @exclusions[id]&.fetch(type, nil))
+            errors << ":#{id} が :#{type} に属することと矛盾します。#{proof.label}"
+          end
           @schema.concepts.fetch(type).requirements.each do |ax|
             next unless ax.respond_to?(:contradictions)
 
