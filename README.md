@@ -25,6 +25,7 @@ ruby -Ilib examples/service.rb
 ruby -Ilib examples/tasting.rb
 ruby -Ilib examples/flights.rb
 ruby -Ilib examples/roasts.rb
+ruby -Ilib examples/pantry.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -62,7 +63,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.20.0.gem
+gem install ./pkg/onto-0.21.0.gem
 ```
 
 ## 最小例
@@ -571,7 +572,7 @@ Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitivePrope
 - `sub_class_of :Drink` は親の型とメソッドを継承します。`disjoint_with` は対称で、双方の子孫に適用されます。前方参照も可能です。
 - `equivalent_to` があるときは、すべての親への所属と、すべての `equivalent_to` の条件を満たす個体をその概念に分類します。`sub_class_of` に渡した制約は所属した個体に適用します。
 - `close_property!` は「この個体について、このプロパティの値は列挙したものですべて」と指定します。空のリストを閉じると全称条件は成立します。値の代入後も閉鎖は続きます。`open_property!` で解除できます。
-- `all_values_from(:ingredients, not_a: :Dairy)` から分類するには、閉鎖と、各材料が Dairy に属さないという証拠が必要です。未登録の材料や、非所属の証拠がない材料がある場合は分類を保留します。
+- `all_values_from(:ingredients, not_a: :Dairy)` を材料の列挙から導くには、閉鎖と、各材料が Dairy に属さないという証拠が必要です。未登録の材料や、非所属の証拠がない材料がある場合は分類を保留します。別の型が同じ全称条件を保証していれば、列挙が未閉鎖でもその保証を使えます。
 - `some_values_from(:ingredients, is_a: :CoffeeBean)` は、CoffeeBean に属する既知の材料が一つあれば、未閉鎖でも成立します。閉鎖した材料が空か、すべての材料が CoffeeBean と排他的なら反例です。未登録や型が不明な材料は候補として残ります。
 - 編集には `world[:latte]` を使います。配列・文字列は代入で差し替えます。`assert_type!` と `retract_type!` は明示した型を追加・撤回します。
 - `world.reason` は新しい型が増えなくなるまで推論し、毎回独立した `Snapshot` を返します。`snapshot[:latte]` から他の個体への参照も同じスナップショット内で解決されます。
@@ -839,7 +840,51 @@ puts before[:order].local_menu                         # 変更前の結果は�
 
 逆に、注文に `AllLocalOrder` を明示すると、既知の各商品に地元産の豆が必要になります。`LocalOrder` の場合は、閉鎖した商品の中で条件を満たせる候補が一つに絞られたときに、その商品に同じ条件がかかります。さらにその商品の豆も閉鎖され、候補が一つなら、その豆を `LocalBean` と推論できます。存在だけが分かる段階で個体や参照を作ることはありません。
 
-内側には `some_values_from` を複数段書けます。末端は概念名、`union_of`、`complement_of` のいずれかです。内側の全称制約や個数制約、個数制約の `is_a:` への存在制約の指定は対象外です。
+### 商品ごとにすべての材料を調べる
+
+0.21 から、オブジェクトプロパティの `is_a:` に `some_values_from` と `all_values_from` を組み合わせて複数段書けます。[注文と材料の例](examples/pantry.rb) では「植物性の商品が少なくとも一つある」と「全商品で乳製品を使わない」を別々に判定します。
+
+```ruby
+concept :PlantOption do
+  sub_class_of :Order
+  equivalent_to some_values_from(:items, is_a: all_values_from(:ingredients, is_a: :Plant))
+end
+
+concept :DairyFreeOrder do
+  sub_class_of :Order
+  equivalent_to all_values_from(:items, is_a: all_values_from(:ingredients, not_a: :Dairy))
+end
+```
+
+お茶の材料を閉じるだけで `PlantOption` を導けます。商品の一覧を閉じても、ラテの材料が未閉鎖なら `DairyFreeOrder` は未確定です。
+
+```ruby
+require_relative "examples/pantry"
+
+world = PantryDemo.new_world
+world[:tea].close_property!(:ingredients)
+puts world.reason[:order].plant_option  # 材料がすべて植物性の商品あり
+
+world[:order].close_property!(:items)
+puts world.reason.explain_not(:order, :DairyFreeOrder)  # ラテの材料は未閉鎖
+world[:latte].close_property!(:ingredients)
+before = world.reason
+puts before[:order].dairy_free_menu     # 全商品で乳製品不使用
+
+world[:latte].ingredients = [:milk]
+after = world.reason
+puts after.explain_not(:order, :DairyFreeOrder)  # 牛乳が反例
+p after[:order].respond_to?(:dairy_free_menu)    # false
+puts after[:order].plant_option                  # お茶が条件を満たす
+puts before[:order].dairy_free_menu              # 変更前の結果はそのまま
+```
+
+- 空の材料一覧を閉じると、どちらの内側の全称条件も成立します。材料の存在も必要なら、商品に `some_values_from` も指定します。商品が一つもない注文を閉じると、`DairyFreeOrder` だけが成立します。
+- 注文に `DairyFreeOrder` を明示すると、一覧が未閉鎖でも、各商品の既知の材料が `Dairy` に属さないことが分かります。牛乳が一つでもあれば矛盾です。全称条件だけで新しい商品や材料が作られることはありません。
+- 注文に `PlantOption` を明示し、商品をお茶とラテの 2 件で閉じたとします。牛乳を含むラテを候補から外せれば、お茶の各材料を `Plant` と推論します。どちらが該当するか絞れなくても、両方で使う材料は `Plant` です。片方だけの材料の型は保留します。
+- 既知の型や参照元が同じか、より強い全称条件を保証する場合は、その根拠が使えます。例えば「材料はすべて植物性」なら、`Plant` と `Dairy` の排他性から「材料に乳製品を含まない」と分かります。既知の材料だけが植物性で、列挙が未閉鎖なら、この結論は得られません。
+
+式の末端には概念名、`union_of`、`complement_of` を指定できます。`all_values_from` の `not_a:` は概念名専用です。個数制約の入れ子や、個数制約の `is_a:` への存在・全称制約の指定は対象外です。
 
 ### 価格の範囲や商品名の長さで分類する
 
@@ -1161,7 +1206,9 @@ bundle exec rake build
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-カフェ、図書リスト、ラテ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆の固定例 45 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆の例を各 64 件生成します（合計 685 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。注文方法の例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+全称制約の含意や、複数の商品に共通する材料などの固定例 51 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料の例を各 64 件生成します（合計 755 件）。`COUNT` はそれぞれの生成件数です。
+
+推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。注文方法の例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet、注文と材料の例では Plant、Dairy について、所属が不可能かどうかも別に検査し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300

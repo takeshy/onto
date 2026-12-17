@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.20 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.21 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -14,6 +14,9 @@
 
 ## 互換性を確認するポイント
 
+- 0.21 からオブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に、`all_values_from` を指定できます。内側の条件は根拠の `object` に `[:all_values_from, :ingredients, :Plant]` や `[:all_values_from_not, :ingredients, :Dairy]` として保持します。`not_a: :Dairy` と `is_a: complement_of(:Dairy)` は同一の定義です。
+- 参照先に課された全称条件は `:nested_all`、同一個体から引き継いだ条件は `:same_all`、全称条件への反例は `:impossible_all`、閉鎖された全候補に共通する参照は `:common_value` です。JSON の保存形式は変わりません。
+- 既存の定義でも、既知の型が同じかより強い全称制約を保証していれば、未閉鎖の個体に型やメソッドが追加される場合があります。上位プロパティへの全称制約は下位にも適用します。逆方向には適用しません。全称制約だけから値の存在やプロパティの `domain` は導きません。
 - 0.20 からオブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に、さらに `some_values_from` を指定できます。根拠の `object` は、例えば `[:some_values_from, :beans, :LocalBean]` です。経路や末端条件の変更はスキーマ差分で `:reasoning` になります。
 - 参照先に課された存在条件の根拠は `:nested_some`、同一個体から引き継いだ根拠は `:same_some`、存在できない根拠は `:impossible_some` です。存在条件は匿名のまま保持し、個体 ID や参照を補いません。保存形式は変わりません。
 - 既存のオブジェクトプロパティでも、`some_values_from` が所属する型の必要条件なら、値の ID が未確定でもそのプロパティに明示した `domain` が主語の型に加わります。従来より型やメソッドが増える場合や、排他的な型との矛盾が検出される場合があります。
