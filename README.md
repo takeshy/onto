@@ -16,6 +16,7 @@ ruby -Ilib examples/cafe.rb --mermaid Blend > blend.mmd
 ruby -Ilib examples/library.rb
 ruby -Ilib examples/latte.rb
 ruby -Ilib examples/regions.rb
+ruby -Ilib examples/origins.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -53,7 +54,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.11.0.gem
+gem install ./pkg/onto-0.12.0.gem
 ```
 
 ## 最小例
@@ -205,13 +206,13 @@ snapshot[:latte].coffee_label                       # => "コーヒー商品"
 - 語の名前と文字列の `code` は語彙ごとに一意です。`deprecated: true` は非推奨を示し、過去の値の参照や代入も許可します。語彙の `lookup` は優先名と別名を検索し、スキーマの `lookup` は概念を検索します。
 - `broader` と `narrower` は直接の上下関係です。片方を定義すると逆向きにも検索できます。`ancestors` と `descendants` は間接的な関係もたどり、語自身を除きます。`related` は双方向です。Onto では上下関係の循環と、上下関係にある語同士の関連語指定を拒否します。
 - 別の語彙との対応は `exact_match :Vendor, :Coffee` と `close_match :Vendor, :MilkCoffee` で宣言します。`exact_matches` は双方向に推移し、`close_matches` は直接の近似対応と完全一致を返します。Turtle に書き出す対応関係は明示したものに限ります。[SKOS のマッピング関係](https://www.w3.org/TR/skos-reference/#mapping)に沿った部分実装です。
-- 語彙プロパティには Symbol または同じ語彙の語を代入でき、読み取りは Symbol です。配列には `multiple: true` を指定します。未定義語と別語彙の語は代入時に拒否します。語彙プロパティは個体参照用の閉鎖・逆関係・推移関係の対象外です。
+- 語彙プロパティには Symbol または同じ語彙の語を代入でき、読み取りは Symbol です。配列には `multiple: true` を指定します。未定義語と別語彙の語は代入時に拒否します。語彙プロパティは個体参照用の閉鎖や関係推論の対象外です。
 - `subjects` と `has_value` は既定で完全一致です。語彙プロパティで `include_narrower: true` を指定すると、指定した語とそのすべての下位語が対象になります。関連語や別の語彙との対応はたどりません。説明には実際に一致した語から指定した語までの最短経路を一つ表示します。
 - Turtle は語彙を `skos:ConceptScheme`、各語を `skos:Concept` として表し、語彙ごとの IRI で同名の語や個体と区別します。`profile.to_shacl` は全語彙プロパティに `sh:targetSubjectsOf` と `sh:in` を出力します。未入力も検出したい項目には `required` を指定します。
 
 ### 型の階層と知識グラフ
 
-`world.individual(:latte)` のように初期型を省略できます。値があると `domain` が参照元、`range` が登録済みの参照先に型を与えます。`has_value` から値が増えると、逆関係・推移関係、domain・range、全称制約と概念の定義を再評価します。リテラルと語彙値には `domain` のみ指定できます。`false` は値として扱い、`nil` や空配列から型は導出しません。型の根拠は `evidence` の `:domain`、`:range` で確認できます。
+`world.individual(:latte)` のように初期型を省略できます。値があると `domain` が参照元、`range` が登録済みの参照先に型を与えます。`has_value` から値が増えると、関係の推論、domain・range、全称制約と概念の定義を再評価します。リテラルと語彙値には `domain` のみ指定できます。`false` は値として扱い、`nil` や空配列から型は導出しません。型の根拠は `evidence` の `:domain`、`:range` で確認できます。
 
 `children_of` は直下の型、`descendants_of` は自分を除いた全子孫を名前順で返します。`taxonomy_to_mermaid` は親から子への継承関係を描きます。
 
@@ -419,7 +420,7 @@ end
 | `impact` | 比較する項目の例 |
 | --- | --- |
 | `:storage` | 名前空間・版の変更、概念・プロパティ・語彙・語の削除、値の型や参照語彙の変更、単一値への制限 |
-| `:reasoning` | 親とその順序、公理、排他関係、逆関係、推移性、domain、range、語の上下関係 |
+| `:reasoning` | 親とその順序、公理、排他関係、逆関係、推移性、対称性、プロパティ階層と連鎖、domain、range、語の上下関係 |
 | `:api` | 公開メソッドの追加・削除・引数、プロパティの読み取りメソッド、配列への変換 |
 | `:metadata` | タイトル、ラベル、語彙コード、非推奨・後継語、関連語や他の語彙との対応 |
 
@@ -468,6 +469,50 @@ rows.map { |row| [row[:drink].to_s, row[:price].object] }
 
 ローカルの `SELECT` と `ASK` が対象です。`FROM`、`SERVICE`、更新、外部エンドポイントへの接続には対応しません。実行時間やメモリ使用量の制限はないため、アプリケーションで管理するクエリを使ってください。
 
+## 主材料から商品の由来をたどる
+
+0.12 ではオブジェクトプロパティに階層、対称性、連鎖を指定できます。[原料の例](examples/origins.rb)では、主材料を材料の一種として扱い、材料の原料から商品の由来を推論します。
+
+```ruby
+property_chain [:ingredients, :made_from], implies: :derived_from
+
+concept :Product do
+  property :main_ingredients, multiple: true, sub_property_of: :ingredients
+  property :ingredients, multiple: true, domain: :Product, range: :Ingredient
+  property :derived_from, multiple: true, inverse_of: :source_for
+  property :pairs_with, multiple: true, symmetric: true
+end
+```
+
+ラテの主材料はオーツミルクで、オーツミルクの原料はオーツ麦です。クッキーにはラテが合うと登録しました。リポジトリのルートから `ruby -Ilib` で試せます。
+
+```ruby
+require_relative "examples/origins"
+
+world = OriginsDemo.new_world
+before = world.reason
+latte = before[:latte]
+latte.ingredients.map(&:id)     # => [:oat_milk]
+latte.derived_from.map(&:id)    # => [:oats]
+latte.pairs_with.map(&:id)      # => [:cookie]
+latte.grain_badge               # => "オーツ麦由来"
+proof = before.relation_evidence(:latte, :derived_from, :oats)
+puts proof.to_text
+puts proof.to_mermaid
+
+world[:latte].main_ingredients = []
+world.reason[:latte].respond_to?(:grain_badge)  # => false
+latte.grain_badge                               # => "オーツ麦由来"
+```
+
+- `sub_property_of` には上位の名前を Symbol または配列で指定します。主材料は材料に含まれます。材料という情報だけでは主材料かどうかは分かりません。`schema.super_properties_of(:main_ingredients)` は自身とすべての上位の名前を Set で返します。
+- `symmetric: true` は同じ関係を逆向きにも導きます。別名の逆関係を表す `inverse_of` と併用できます。
+- `property_chain` は 2 個以上の関係を指定順にたどり、始点と終点を `implies:` の関係で結びます。スキーマ直下でも概念内でも定義でき、スキーマ全体に適用します。`schema.property_chains` は経路と結論の組の配列です。
+
+新しい辺は他の規則の入力にもなります。同じ辺は一度だけ登録するため、循環があっても停止します。未登録の ID も経路の途中に使えますが、個体は自動登録しません。Turtle には `rdfs:subPropertyOf`、`owl:SymmetricProperty`、`owl:propertyChainAxiom` を出力します。推論で得た辺は明示した事実に追加しません。
+
+型の必要条件により主材料が 2 種類以上と分かれば、具体的な ID が不明でも材料全体が 2 種類以上と分かります。`some_values_from` の存在も上位へ引き継ぎます。主材料を閉じても材料全体の列挙が完全とは限りません。逆に材料全体を空で閉じると、主材料を必要とする型と矛盾します。
+
 ## 逆関係と推移関係
 
 [地域の例](examples/regions.rb)では「京都は関西にある」「日本は関西を含む」の二つを登録します。`inverse_of` から「関西は日本にある」が分かり、`transitive: true` から「京都は日本にある」が分かります。国に属する地域は `InsideCountry` に分類され、`country_badge` が使えます。
@@ -499,14 +544,14 @@ change.removed_methods                           # => [:country_badge]
 before[:kyoto].country_badge                     # => "国内"
 ```
 
-`world.reason` は型を判定する前に関係を推論します。投影した個体の参照、`subjects`、公理の判定には推論した関係も含みます。`property_value(:kyoto, :located_in)` は同じ参照を ID で返します。`relation_evidence` は明示または推論した関係の根拠を返し、関係が分からなければ `nil` を返します。入力データの検証と `changed_properties` は明示した値を使います。
+`world.reason` は関係を推論してから型を判定し、`has_value` で値が増えれば関係と型を再び推論します。投影した個体の参照、`subjects`、公理の判定には推論した関係も含みます。`property_value(:kyoto, :located_in)` は同じ参照を ID で返します。`relation_evidence` は明示または推論した関係の根拠を返し、関係が分からなければ `nil` を返します。入力データの検証と `changed_properties` は明示した値を使います。
 
 - 逆関係の両方をオブジェクトプロパティとして宣言します。`inverse_of` は片側の指定で双方向に効きます。各プロパティに指定できる相手は一つで、自分自身も指定できます。
 - 推移関係では一歩以上の経路をたどります。循環があれば自分自身も参照先になります。明示した値の後に、新たに判明した ID を重複なく名前順に加えます。未登録の ID は Symbol のままです。
 - 複数の参照先があり得る場合は `multiple: true` を推奨します。`multiple: false` で推論後に複数の ID があると `ArgumentError` になります。
 - 閉鎖した一覧が空なら、新たな参照は矛盾です。一覧が空でなければ、新しい ID が列挙済みの全候補と別個体だと証明できたときに `Onto::InconsistencyError` になります。ID の違いだけでは別個体とみなしません。候補の同一性を推論して統合する機能はありません。
 
-Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitiveProperty` で表します。OWL 2 DL で利用する場合、推移関係やその逆関係には `min_cardinality` を指定できません。Onto はこの[OWL 2 DL の制約](https://www.w3.org/TR/owl2-syntax/#Global_Restrictions_on_Axioms_in_OWL_2_DL)を検査しません。
+Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitiveProperty` で表します。OWL 2 DL では連鎖の定義に正則性が必要です。推移プロパティや連鎖の結論など、非単純なプロパティには `min_cardinality` を指定できません。Onto はこれらの [OWL 2 DL の制約](https://www.w3.org/TR/owl2-syntax/#Global_Restrictions_on_Axioms_in_OWL_2_DL)を検査しません。
 
 ## 推論と編集
 
@@ -613,7 +658,7 @@ puts result.explain_not(:x, :Dairy)
 
 ### 指定した値を持つ条件
 
-`has_value` は既知の値に指定した値が一つでも含まれれば成立します。個体参照では逆関係・推移関係で判明した参照も使います。たとえば、次の概念は試供品の価格と課金フラグの両方を確認します。
+`has_value` は既知の値に指定した値が一つでも含まれれば成立します。個体参照では関係の推論で判明した参照も使います。たとえば、次の概念は試供品の価格と課金フラグの両方を確認します。
 
 ```ruby
 concept :Product do
@@ -735,15 +780,15 @@ bundle exec rake build
 
 ### W3C の OWL 2 テスト
 
-`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 22 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 31 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
 
-含意 18 件、非含意 1 件、不整合 3 件を検査します。対象は型の継承、排他性、個体の相異性、逆関係・対称性・推移性、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+含意 26 件、非含意 2 件、不整合 3 件を検査します。対象は型の継承、排他性、個体の相異性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-カフェ、図書リスト、ラテの固定例 8 件に加え、既定では乱数シード 1729 でカフェの例を 64 件生成します。登録順、型、参照、閉鎖、相異性を変え、推論前の `world.to_turtle` を HermiT に読み込ませます。不整合の有無と、整合している場合は全個体の名前付きの型と個体間の参照を比較します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+カフェ、図書リスト、ラテ、原料の固定例 10 件に加え、既定では乱数シード 1729 でカフェと原料の例を各 64 件生成します（合計 138 件）。`COUNT` はそれぞれの生成件数です。登録順、型、参照、閉鎖、相異性を変え、推論前の `world.to_turtle` を HermiT に読み込ませます。不整合の有無と、整合している場合は全個体の名前付きの型と個体間の参照を比較します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300

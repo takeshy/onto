@@ -1,10 +1,10 @@
 # Onto の公開 API
 
-0.11 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.12 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
-| スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`to_turtle` |
+| スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`super_properties_of`、`property_chains`、`to_turtle` |
 | 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、閉鎖・解除 |
 | 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
 | 検索・検証 | `instances_of`、`subjects`、`shortest_path`、`different?`、`Onto.profile`、`validate`、`to_shacl` |
@@ -14,6 +14,7 @@
 
 ## 互換性を確認するポイント
 
+- 0.12 からオブジェクトプロパティに `sub_property_of`、`symmetric: true`、`property_chain` を指定できます。`relation_evidence` の根拠に `:sub_property`、`:symmetric`、`:property_chain` が加わります。連鎖の `premises` は始点から終点までの順です。これらの規則の変更はスキーマ差分で `:reasoning` に分類します。
 - 0.11 から `sub_class_of` に制約を渡して必要条件を指定できます。既存の `equivalent_to has_value(...)` も、型に所属していれば値を導出します。特に明示型を与えているデータでは、追加の値や型、閉鎖との矛盾、`multiple: false` の複数値エラーを確認してください。編集データの形式は変わりません。
 - `snapshot.value_evidence(id, prop, value)` は正規化済みの値（参照・語彙は Symbol、リテラルはその値）の根拠を返し、値がなければ `nil` を返します。`has_value` で追加した値の根拠は `:required_value` です。
 - 0.10 では `all_values_from(:items, is_a: :Book)` を追加しました。既知の参照先に必要な型を付けた根拠は `:universal_type`、閉鎖された全要素の所属を確認した根拠は `:all_values_from` です。`not_a:` を指定した既存の定義も引き続き使えます。
