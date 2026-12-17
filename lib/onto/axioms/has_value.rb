@@ -60,14 +60,19 @@ module Onto
       end
 
       def contradictions(ctx, id)
+        return [] unless @match.property.object?
+
         record = ctx.records.fetch(id)
-        return [] unless record.closed?(@prop)
+        ctx.schema.super_properties_of(@prop).filter_map do |prop|
+          next unless record.closed?(prop)
 
-        listed = Array(record.props[@prop])
-        return ["反例: :#{@prop} は空の値集合で閉鎖されています。"] if listed.empty?
-        return [] unless listed.all? { |candidate| ctx.different?(candidate, @value) }
-
-        ["反例: 閉鎖された :#{@prop} のすべての値が :#{@value} と別個体です。"]
+          listed = Array(record.props[prop])
+          if listed.empty?
+            "反例: :#{prop} は空の値集合で閉鎖されています。"
+          elsif listed.all? { |candidate| ctx.different?(candidate, @value) }
+            "反例: 閉鎖された :#{prop} のすべての値が :#{@value} と別個体です。"
+          end
+        end
       end
 
       def to_turtle_expr

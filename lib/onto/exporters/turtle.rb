@@ -33,10 +33,16 @@ module Onto
           lines << ":#{spec.name} rdfs:domain :#{spec.domain} ." if spec.domain
           lines << ":#{spec.name} rdfs:range :#{spec.range} ." if spec.range
           lines << ":#{spec.name} a owl:TransitiveProperty ." if spec.transitive
+          lines << ":#{spec.name} a owl:SymmetricProperty ." if spec.symmetric
+          spec.super_properties.each { |parent| lines << ":#{spec.name} rdfs:subPropertyOf :#{parent} ." }
           next unless spec.inverse_of
           next if spec.name > spec.inverse_of && schema.property!(spec.inverse_of).inverse_of
 
           lines << ":#{spec.name} owl:inverseOf :#{spec.inverse_of} ."
+        end
+        schema.property_chains.each do |path, result|
+          names = path.map { |name| ":#{name}" }.join(" ")
+          lines << ":#{result} owl:propertyChainAxiom ( #{names} ) ."
         end
         schema.concepts.each_value do |meta|
           lines.concat(meta.to_turtle)

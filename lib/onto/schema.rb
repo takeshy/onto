@@ -3,11 +3,13 @@
 module Onto
   module SchemaMethods
     attr_reader :prefix, :concepts, :disjoint_pairs, :properties, :inverses, :vocabularies
+    attr_reader :property_chains
 
     def init_schema(prefix)
       @prefix = String.new(prefix).freeze
       @concepts, @properties, @ancestors_cache = {}, {}, {}
       @disjoint_pairs = Set.new
+      @property_chains = []
       @vocabularies = {}
     end
 
@@ -37,6 +39,14 @@ module Onto
       vocab = Vocabulary.new(@prefix, name)
       vocab.instance_eval(&block)
       @vocabularies[name] = vocab
+    end
+
+    def property_chain(path, implies:)
+      unless path.is_a?(Array) && path.length >= 2
+        raise ArgumentError, "property_chain には 2 個以上のプロパティを配列で指定してください"
+      end
+
+      @property_chains << [path.map { |p| Onto.name!(p) }.freeze, Onto.name!(implies)].freeze
     end
 
     def concept(name, &block)
@@ -76,6 +86,9 @@ module Onto
       end
       mod.define_singleton_method(:min_cardinality) do |prop, minimum|
         Axioms::MinCardinality.new(prop, minimum)
+      end
+      mod.define_singleton_method(:property_chain) do |path, implies:|
+        schema.property_chain(path, implies: implies)
       end
       mod.define_singleton_method(:property) do |prop, type: :object, multiple: nil, **options|
         spec = Property.new(prop, type, multiple, **options, schema: schema)
@@ -117,17 +130,30 @@ module Onto
       prop
     end
 
+    # 自身と、sub_property_of で到達できるすべての上位プロパティ。
+    def super_properties_of(name)
+      object_property!(name)
+      @super_properties.fetch(name)
+    end
+
     def finalize!
       @vocabularies.each_value { |vocab| vocab.link!(self) }
       @vocabularies.each_value(&:finalize!)
       @vocabularies.freeze
       wire_inverses!
+      @property_chains = @property_chains.uniq.sort.freeze
+      @property_chains.each do |path, result|
+        path.each { |prop| object_property!(prop) }
+        object_property!(result)
+      end
       @concepts.each_key { |name| wire_inheritance!(name, Set.new) }
       @properties.each_value do |spec|
+        spec.super_properties.each { |prop| object_property!(prop) }
         vocabulary(spec.vocabulary) if spec.vocabulary
         ancestors_of(spec.domain) if spec.domain
         ancestors_of(spec.range) if spec.range
       end
+      wire_property_hierarchy!
       @disjoint_pairs.each do |a, b|
         ancestors_of(a)
         ancestors_of(b)
@@ -187,6 +213,22 @@ module Onto
     end
 
     private
+
+    def wire_property_hierarchy!
+      @super_properties = {}
+      @properties.each_value do |spec|
+        next unless spec.object?
+
+        # 相互に包含するプロパティは同じ辺を持つ。循環しても各名前は一度だけ処理する。
+        seen = Set[spec.name]
+        queue = [spec.name]
+        queue.each do |name|
+          @properties.fetch(name).super_properties.each { |parent| queue << parent if seen.add?(parent) }
+        end
+        @super_properties[spec.name] = seen.freeze
+      end
+      @super_properties.freeze
+    end
 
     def wire_inverses!
       @inverses = {}

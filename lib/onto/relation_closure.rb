@@ -1,0 +1,129 @@
+# frozen_string_literal: true
+
+module Onto
+  # 一回の展開だけで使う有向グラフ。辺ごとに最初に得られた証明を保存する。
+  class RelationClosure
+    EMPTY = {}.freeze
+    private_constant :EMPTY
+
+    def initialize(schema)
+      @schema = schema
+      @graph = {}
+      @incoming = {}
+      @chains = {}
+      @pending = []
+      @transitive = Set.new
+      schema.properties.each_value do |spec|
+        @graph[spec.name] = {} if spec.transitive || spec.symmetric || schema.inverses.key?(spec.name)
+        spec.super_properties.each do |parent|
+          @graph[spec.name] ||= {}
+          @graph[parent] ||= {}
+        end
+      end
+      schema.property_chains.each do |path, result|
+        @graph[result] ||= {}
+        path.each_with_index do |prop, i|
+          @graph[prop] ||= {}
+          @incoming[prop] ||= {}
+          (@chains[prop] ||= []) << [path.take(i).reverse, path.drop(i + 1), result]
+        end
+      end
+    end
+
+    def expand(records, required)
+      required.each { |proof| @graph[proof.predicate] ||= {} }
+      return @graph if @graph.empty?
+
+      # 推論より明示を優先するため、初期の辺をすべて登録してから処理する。
+      records.each do |id, record|
+        record.props.each do |prop, raw|
+          next unless @graph.key?(prop)
+
+          Array(raw).each { |value| add(id, prop, value, :value) }
+        end
+      end
+      required.each do |proof|
+        add(proof.subject, proof.predicate, proof.object, proof.kind, proof.premises)
+      end
+
+      until @pending.empty?
+        # each は走査中に末尾へ追加した辺も処理する。
+        @pending.each { |edge| apply_rules(edge) }
+        @pending.clear
+        @transitive.each { |prop| expand_paths(prop) }
+        @transitive.clear
+      end
+      @graph
+    end
+
+    private
+
+    def add(source, prop, target, kind, premises = [])
+      edges = (@graph.fetch(prop)[source] ||= {})
+      return if edges.key?(target)
+
+      proof = Evidence.new(kind, source, prop, target, premises)
+      edges[target] = proof
+      if (index = @incoming[prop])
+        (index[target] ||= {})[source] = proof
+      end
+      @transitive << prop if kind != :transitive && @schema.property!(prop).transitive
+      @pending << proof
+    end
+
+    def apply_rules(edge)
+      source, prop, target = edge.subject, edge.predicate, edge.object
+      spec = @schema.property!(prop)
+      spec.super_properties.each { |parent| add(source, parent, target, :sub_property, [edge]) }
+      add(target, prop, source, :symmetric, [edge]) if spec.symmetric
+      inverse = @schema.inverses[prop]
+      add(target, inverse, source, :inverse, [edge]) if inverse
+
+      # 連鎖の途中の辺が最後に判明した場合も、その位置から両方向にたどる。
+      @chains[prop]&.each do |left, right, result|
+        starts = paths(@incoming, source, left)
+        next if starts.empty?
+
+        ends = paths(@graph, target, right)
+        starts.each do |from, prefix|
+          ends.each do |to, suffix|
+            add(from, result, to, :property_chain, [*prefix.reverse, edge, *suffix])
+          end
+        end
+      end
+    end
+
+    # 同じ段階で同じ個体に着いた経路は、以後の候補が等しいため一つにまとめる。
+    def paths(index, start, steps)
+      frontier = { start => [] }
+      steps.each do |step|
+        following = {}
+        frontier.each do |id, path|
+          index.fetch(step).fetch(id, EMPTY).each do |other, edge|
+            following[other] ||= [*path, edge]
+          end
+        end
+        frontier = following
+        break if frontier.empty?
+      end
+      frontier
+    end
+
+    # 推移性は始点ごとの幅優先探索でまとめて処理し、新しい辺を他の規則にも渡す。
+    def expand_paths(prop)
+      edges = @graph.fetch(prop)
+      direct = edges.transform_values(&:dup)
+      edges.each do |source, reached|
+        queue = reached.keys
+        queue.each do |middle|
+          direct.fetch(middle, EMPTY).each do |target, edge|
+            next if reached.key?(target)
+
+            add(source, prop, target, :transitive, [reached.fetch(middle), edge])
+            queue << target
+          end
+        end
+      end
+    end
+  end
+end

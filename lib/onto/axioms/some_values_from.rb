@@ -48,8 +48,9 @@ module Onto
       end
 
       def contradictions(ctx, id)
+        supers = ctx.schema.super_properties_of(@prop)
         source = ctx.requirement_source(id) do |rule|
-          next false unless rule.is_a?(Universal) && rule.prop == @prop
+          next false unless rule.is_a?(Universal) && supers.include?(rule.prop)
 
           if rule.is_a?(AllValuesFromNot)
             ctx.schema.ancestors_of(@required).include?(rule.target)
@@ -61,15 +62,16 @@ module Onto
           return ["反例: :#{source} の全称制約により :#{@prop} に :#{@required} を含められません。"]
         end
 
-        return [] unless ctx.records.fetch(id).closed?(@prop)
+        record = ctx.records.fetch(id)
+        supers.filter_map do |prop|
+          next unless record.closed?(prop)
 
-        candidates = Array(ctx.records.fetch(id).props[@prop])
-        return ["反例: :#{@prop} は空の値集合で閉鎖されています。"] if candidates.empty?
-
-        if candidates.all? { |value| ctx.records.key?(value) && ctx.disjoint_from?(value, @required) }
-          ["反例: 閉鎖された :#{@prop} のすべての値が :#{@required} と排他的です。"]
-        else
-          []
+          candidates = Array(record.props[prop])
+          if candidates.empty?
+            "反例: :#{prop} は空の値集合で閉鎖されています。"
+          elsif candidates.all? { |value| ctx.records.key?(value) && ctx.disjoint_from?(value, @required) }
+            "反例: 閉鎖された :#{prop} のすべての値が :#{@required} と排他的です。"
+          end
         end
       end
 
@@ -95,7 +97,7 @@ module Onto
 
       def guaranteed_by(ctx, id, except = nil)
         ctx.requirement_source(id, except: except) do |rule|
-          rule.is_a?(SomeValuesFrom) && rule.prop == @prop &&
+          rule.is_a?(SomeValuesFrom) && ctx.schema.super_properties_of(rule.prop).include?(@prop) &&
             ctx.schema.ancestors_of(rule.required).include?(@required)
         end
       end

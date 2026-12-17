@@ -53,11 +53,19 @@ module Onto
       def explain_failure(ctx, id)
         return [] if satisfied?(ctx, id)
 
-        failure(ctx.records.fetch(id))
+        failure(ctx, id)
       end
 
       def contradictions(ctx, id)
-        counterexamples(ctx.records.fetch(id))
+        record = ctx.records.fetch(id)
+        ctx.schema.super_properties_of(@prop).filter_map do |prop|
+          next unless record.closed?(prop)
+
+          count = Array(record.props[prop]).uniq.size
+          next if count >= @minimum
+
+          "反例: 閉鎖された :#{prop} は最大 #{count} 個で、必要な #{@minimum} 個に届きません。"
+        end
       end
 
       def to_turtle_expr
@@ -79,7 +87,7 @@ module Onto
         elsif (source = guaranteed_by(ctx, id, target))
           lines << %Q(  i_#{id} -->|":#{@prop} が #{@minimum} 個以上"| c_#{source}["#{source}"])
         else
-          failure(ctx.records.fetch(id)).each do |message|
+          failure(ctx, id).each do |message|
             lines << %Q(  i_#{id} -.->|"#{message}"| c_#{target})
           end
         end
@@ -90,10 +98,10 @@ module Onto
 
       def guaranteed_by(ctx, id, except = nil)
         ctx.requirement_source(id, except: except) do |rule|
-          case rule
-          when MinCardinality then rule.prop == @prop && rule.minimum >= @minimum
-          when SomeValuesFrom then rule.prop == @prop && @minimum == 1
-          end
+          next false unless rule.is_a?(MinCardinality) || rule.is_a?(SomeValuesFrom)
+
+          lower_bound = rule.is_a?(MinCardinality) ? rule.minimum : 1
+          lower_bound >= @minimum && ctx.schema.super_properties_of(rule.prop).include?(@prop)
         end
       end
 
@@ -101,21 +109,11 @@ module Onto
         Array(ctx.property_value(id, @prop)).uniq
       end
 
-      def failure(record)
-        reasons = counterexamples(record)
+      def failure(ctx, id)
+        reasons = contradictions(ctx, id)
         return reasons unless reasons.empty?
 
         [":#{@prop} に互いに異なる #{@minimum} 個の値があることは未確定です。"]
-      end
-
-      # 閉鎖で定まる上限は明示した ID の数。推論された別名では増えない。
-      def counterexamples(record)
-        return [] unless record.closed?(@prop)
-
-        count = Array(record.props[@prop]).uniq.size
-        return [] if count >= @minimum
-
-        ["反例: 閉鎖された :#{@prop} は最大 #{count} 個で、必要な #{@minimum} 個に届きません。"]
       end
 
       # 候補は選んだ値のすべてと相異性が確認できる値に絞る。

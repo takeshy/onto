@@ -46,6 +46,7 @@ module Onto
       compare([:version], :storage, before.version, after.version)
       compare([:title], :metadata, before.title, after.title)
       compare([:disjoint_pairs], :reasoning, before.disjoint_pairs.sort.freeze, after.disjoint_pairs.sort.freeze)
+      compare([:property_chains], :reasoning, before.property_chains, after.property_chains)
       members([:concept], before.concepts, after.concepts, :reasoning, :storage) do |path, left, right|
         compare_concept(path, left, right)
       end
@@ -138,7 +139,7 @@ module Onto
       compare(path + [:vocabulary], :storage, left.vocabulary, right.vocabulary)
       compare(path + [:multiple], right.multiple == false ? :storage : :api, left.multiple, right.multiple)
       compare(path + [:inverse_of], :reasoning, before.inverses[left.name], after.inverses[right.name])
-      %i[domain range transitive].each do |field|
+      %i[domain range transitive symmetric super_properties].each do |field|
         compare(path + [field], :reasoning, left.public_send(field), right.public_send(field))
       end
     end

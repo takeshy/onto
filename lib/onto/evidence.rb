@@ -56,6 +56,12 @@ module Onto
       when :broader then ":#{subject} の上位語は :#{object} です。"
       when :inverse then "逆関係により :#{subject} の :#{predicate} に :#{object} が含まれます。"
       when :transitive then "推移関係により :#{subject} の :#{predicate} に :#{object} が含まれます。"
+      when :symmetric then "対称性により :#{subject} の :#{predicate} に :#{object} が含まれます。"
+      when :sub_property
+        "下位プロパティ :#{premises.first.predicate} により :#{subject} の :#{predicate} に :#{object} が含まれます。"
+      when :property_chain
+        path = premises.map { |edge| ":#{edge.predicate}" }.join(" → ")
+        "プロパティ連鎖（#{path}）により :#{subject} の :#{predicate} に :#{object} が含まれます。"
       when :disjoint then ":#{subject} と :#{object} は排他的です。"
       when :excluded then "全称制約により :#{subject} は :#{object} に属しません。"
       when :universal_type then "全称制約により :#{subject} は :#{object} に属します。"

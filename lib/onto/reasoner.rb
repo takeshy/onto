@@ -27,7 +27,7 @@ module Onto
       end
       required = value_rules.empty? ? [] : required_values(value_rules)
       loop do
-        # 新しい値は逆・推移関係、domain/range、全称制約や別の同値定義へ波及する。
+        # 新しい値は関係の推論、domain/range、全称制約や別の同値定義へ波及する。
         @relations = Relations.new(@schema, @records, required: required) unless required.empty?
         infer_property_types
         propagate_universals(@records.each_key)
@@ -212,20 +212,18 @@ module Onto
       @records.each do |source, record|
         (record.props.keys | inferred_properties(source).keys).each do |prop|
           spec = @schema.property!(prop)
-          inverse = @schema.properties[@schema.inverses[prop]]
-          next unless spec.domain || spec.range || inverse&.range
+          next unless spec.domain || spec.range
 
           Array(property_value(source, prop)).each do |target|
             edge = value_evidence(source, prop, target)
             add_property_type(source, spec.domain, :domain, prop, edge) if spec.domain
             add_property_type(target, spec.range, :range, prop, edge) if spec.range && @records.key?(target)
-            # 未登録 ID は参照元として走査されないので、その逆辺だけここで扱う。
-            if inverse&.range && !@records.key?(target)
-              reverse = Evidence.new(:inverse, target, inverse.name, source, [edge])
-              add_property_type(source, inverse.range, :range, inverse.name, reverse)
-            end
           end
         end
+      end
+      @relations.unregistered_ranges.each do |edge|
+        range = @schema.property!(edge.predicate).range
+        add_property_type(edge.object, range, :range, edge.predicate, edge)
       end
     end
 
