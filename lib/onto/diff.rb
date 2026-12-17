@@ -1,0 +1,133 @@
+# frozen_string_literal: true
+
+module Onto
+  class Diff
+    STATUS_LABELS = { added: "追加", removed: "削除", changed: "変更" }.freeze
+    private_constant :STATUS_LABELS
+
+    attr_reader :changed_ids, :added_different_pairs, :removed_different_pairs
+
+    def initialize(before, after)
+      unless after.is_a?(Snapshot) && before.schema.equal?(after.schema)
+        raise ArgumentError, "同じスキーマの Snapshot が必要です"
+      end
+
+      @after = after
+      @added_different_pairs = (after.different_pairs - before.different_pairs).freeze
+      @removed_different_pairs = (before.different_pairs - after.different_pairs).freeze
+      ids = before.records.keys | after.records.keys
+      @changes = ids.to_h { |id| [id, IndividualChange.new(before, after, id)] }.freeze
+      @changed_ids = ids.select { |id| self[id].changed? }.freeze
+      freeze
+    end
+
+    def [](id)
+      @changes.fetch(id)
+    end
+
+    def empty?
+      changed_ids.empty? && added_different_pairs.empty? && removed_different_pairs.empty?
+    end
+
+    def explain
+      lines = []
+      added_different_pairs.each { |a, b| lines << ":#{a} と :#{b} の相異性を明示" }
+      removed_different_pairs.each { |a, b| lines << ":#{a} と :#{b} の相異性の明示を撤回" }
+      changed_ids.each do |id|
+        change = self[id]
+        lines << ":#{id}（#{STATUS_LABELS.fetch(change.status)}）"
+        change.changed_properties.each do |property, (old_value, new_value)|
+          lines << "  :#{property}  #{old_value.inspect} → #{new_value.inspect}"
+        end
+        change.changed_method_owners.each do |method, (old_type, new_type)|
+          lines << "  #{method} の提供元  :#{old_type} → :#{new_type}"
+        end
+        change.deltas.each do |label, names|
+          lines << "  #{label}  #{names.join(', ')}" unless names.empty?
+        end
+        next if change.status == :removed
+
+        change.removed_types.each { |type| lines << @after.explain(id, type) }
+      end
+      lines.join("\n")
+    end
+
+    class IndividualChange
+      attr_reader :status, :added_types, :removed_types, :retained_types,
+                  :added_methods, :removed_methods, :changed_method_owners,
+                  :changed_properties, :added_assertions, :removed_assertions,
+                  :closed_properties, :opened_properties
+
+      def initialize(before, after, id)
+        old_record = before.records[id]
+        new_record = after.records[id]
+        old_types = before.types_map[id].to_a
+        new_types = after.types_map[id].to_a
+        @added_types = (new_types - old_types).freeze
+        @removed_types = (old_types - new_types).freeze
+        @retained_types = (old_types & new_types).freeze
+        @added_assertions = (new_record&.asserted_types.to_a - old_record&.asserted_types.to_a).freeze
+        @removed_assertions = (old_record&.asserted_types.to_a - new_record&.asserted_types.to_a).freeze
+        @closed_properties = (new_record&.closed_properties.to_a - old_record&.closed_properties.to_a).freeze
+        @opened_properties = (old_record&.closed_properties.to_a - new_record&.closed_properties.to_a).freeze
+        @changed_properties = changed_values(old_record&.props || {}, new_record&.props || {})
+
+        compare_methods(before, after, id)
+        @status = status_for(old_record, new_record)
+        freeze
+      end
+
+      def changed?
+        status != :unchanged
+      end
+
+      def deltas
+        {
+          "明示した型" => added_assertions, "明示を撤回した型" => removed_assertions,
+          "閉鎖" => closed_properties, "閉鎖を解除" => opened_properties,
+          "追加された型" => added_types, "失われた型" => removed_types,
+          "追加されたメソッド" => added_methods, "失われたメソッド" => removed_methods
+        }
+      end
+
+      private
+
+      def compare_methods(before, after, id)
+        # 同じスキーマで所属する型が同じなら、概念の合成順も同じ。
+        if added_types.empty? && removed_types.empty?
+          @added_methods = @removed_methods = [].freeze
+          @changed_method_owners = {}.freeze
+          return
+        end
+
+        old_owners = method_owners(before, id)
+        new_owners = method_owners(after, id)
+        @added_methods = (new_owners.keys - old_owners.keys).sort.freeze
+        @removed_methods = (old_owners.keys - new_owners.keys).sort.freeze
+        shared = old_owners.keys & new_owners.keys
+        @changed_method_owners = changed_values(old_owners, new_owners, shared)
+      end
+
+      def method_owners(snapshot, id)
+        item = snapshot.individuals[id]
+        item ? ProjectedIndividual.method_owners(item, snapshot.schema) : {}
+      end
+
+      def changed_values(before, after, keys = before.keys | after.keys)
+        keys.each_with_object({}) do |key, changes|
+          changes[key] = [before[key], after[key]].freeze unless before[key] == after[key]
+        end.freeze
+      end
+
+      def status_for(old_record, new_record)
+        return :added unless old_record
+        return :removed unless new_record
+        return :changed unless added_types.empty? && removed_types.empty?
+        return :changed unless old_record.asserted_types == new_record.asserted_types
+        return :changed unless old_record.closed_properties == new_record.closed_properties
+
+        changed_properties.empty? ? :unchanged : :changed
+      end
+    end
+  end
+end

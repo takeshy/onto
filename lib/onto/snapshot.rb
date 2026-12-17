@@ -18,6 +18,10 @@ module Onto
       @individuals.fetch(id)
     end
 
+    def diff(after)
+      Diff.new(self, after)
+    end
+
     def resolve(value)
       value.is_a?(Symbol) ? @individuals.fetch(value, value) : value
     end
