@@ -32,6 +32,10 @@ module Onto
       Reasoner.new(@schema, @records.transform_values(&:dup_frozen).freeze, @different_pairs).run
     end
 
+    def save(path)
+      Storage.save(path, @schema, @records, @different_pairs)
+    end
+
     private
 
     def different_pair(left, right)

@@ -155,6 +155,10 @@ module Onto
       World.new(self)
     end
 
+    def load_world(path)
+      Storage.load_world(self, path)
+    end
+
     def world_from_turtle(text)
       require_relative "importers/turtle"
       Importers::Turtle.new(self).read(text)

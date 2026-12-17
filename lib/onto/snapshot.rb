@@ -22,6 +22,10 @@ module Onto
       Diff.new(self, after)
     end
 
+    def save(path)
+      Storage.save(path, @schema, @records, @different_pairs)
+    end
+
     def resolve(value)
       value.is_a?(Symbol) ? @individuals.fetch(value, value) : value
     end
