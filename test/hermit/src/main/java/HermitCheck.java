@@ -1,0 +1,44 @@
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.TreeSet;
+import org.semanticweb.HermiT.ReasonerFactory;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.io.FileDocumentSource;
+import org.semanticweb.owlapi.formats.TurtleDocumentFormat;
+import org.semanticweb.owlapi.model.OWLOntologyLoaderConfiguration;
+
+// One process, one independent ontology and reasoner per test case.
+public final class HermitCheck {
+    public static void main(String[] args) throws Exception {
+        Path dir = Path.of(System.getenv("ONTO_HERMIT_DIR"));
+        try (var paths = Files.list(dir)) {
+            for (Path file : paths.filter(p -> p.toString().endsWith(".ttl")).sorted().toList()) {
+                check(file);
+            }
+        }
+    }
+
+    private static void check(Path file) throws Exception {
+        var manager = OWLManager.createOWLOntologyManager();
+        var source = new FileDocumentSource(file.toFile(), new TurtleDocumentFormat());
+        var ontology = manager.loadOntologyFromOntologyDocument(source, new OWLOntologyLoaderConfiguration());
+        var reasoner = new ReasonerFactory().createReasoner(ontology);
+        try {
+            var rows = new TreeSet<String>();
+            if (!reasoner.isConsistent()) {
+                rows.add("INCONSISTENT");
+            } else {
+                for (var individual : ontology.getIndividualsInSignature()) {
+                    for (var type : reasoner.getTypes(individual, false).getFlattened()) {
+                        if (!type.isOWLThing()) {
+                            rows.add(individual.getIRI().getShortForm() + " " + type.getIRI().getShortForm());
+                        }
+                    }
+                }
+            }
+            Files.write(file.resolveSibling(file.getFileName() + ".result"), rows);
+        } finally {
+            reasoner.dispose();
+        }
+    }
+}

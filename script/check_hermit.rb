@@ -1,0 +1,95 @@
+# frozen_string_literal: true
+
+require "tmpdir"
+require_relative "../examples/cafe"
+
+module HermitComparison
+  module_function
+
+  def regression
+    world = CafeDemo::CafeOntology.new_world
+    world.individual(:latte, type: :DairyFree) { |d| d.ingredients = [:x] }
+    world.individual(:x, type: :Ingredient)
+    world.individual(:y, type: :Ingredient) do |m|
+      m.made_from = [:x]
+      m.close_property!(:made_from)
+    end
+    world
+  end
+
+  # 原料、加工品、飲料の順に依存する小さな世界。登録順は毎回入れ替える。
+  def generate(random)
+    world = CafeDemo::CafeOntology.new_world
+    leaves = %i[x a b]
+    ids = leaves + %i[y z latte drink]
+    ids.shuffle(random: random).each do |id|
+      types = case id
+              when :latte, :drink then %i[Drink Drink DairyFree]
+              when :y, :z then %i[Ingredient Ingredient NonDairyIngredient]
+              else %i[Ingredient Plant Dairy CoffeeBean]
+              end
+      world.individual(id, type: types.sample(random: random))
+    end
+    %i[y z].each do |id|
+      world[id].made_from = leaves.sample(random.rand(4), random: random)
+      world[id].close_property!(:made_from) if random.rand(4) < 3
+    end
+    %i[latte drink].each do |id|
+      world[id].ingredients = (leaves + [:y, :z]).sample(random.rand(5), random: random)
+      world[id].close_property!(:ingredients) if random.rand(2).zero?
+    end
+    world.assert_different!(:x, :a) if random.rand(2).zero?
+    world
+  end
+
+  def classify(world)
+    snap = world.reason
+    raise "Turtle differs from original facts" unless snap.to_turtle == world.to_turtle
+
+    snap.types_map.flat_map { |id, types| types.map { |type| "#{id} #{type}" } }.sort
+  rescue Onto::InconsistencyError
+    ["INCONSISTENT"]
+  end
+
+  def run(seed, count)
+    raise ArgumentError, "COUNT must be positive" unless count.positive?
+
+    random = Random.new(seed)
+    cases = { "regression" => regression }
+    conflict = regression
+    conflict[:x].assert_type!(:Dairy)
+    cases["conflict"] = conflict
+    count.times { |i| cases["random-#{i}"] = generate(random) }
+
+    Dir.mktmpdir("onto-hermit-") do |dir|
+      cases.each { |name, world| File.binwrite(File.join(dir, "#{name}.ttl"), world.to_turtle) }
+      mvn = Gem.win_platform? ? "mvn.cmd" : "mvn"
+      pom = File.expand_path("../test/hermit/pom.xml", __dir__)
+      system({ "ONTO_HERMIT_DIR" => dir }, mvn, "-B", "-ntp", "-q", "-f", pom, "compile", "exec:java", exception: true)
+
+      conflicts = 0
+      failures = cases.filter_map do |name, world|
+        expected = File.readlines(File.join(dir, "#{name}.ttl.result"), chomp: true, encoding: "UTF-8").sort
+        actual = classify(world)
+        conflicts += 1 if expected == ["INCONSISTENT"]
+        next if actual == expected
+
+        if ENV["VERBOSE"] == "1"
+          warn "#{name} #{expected - actual}"
+          warn world.to_turtle.lines.grep(/^:(?:x|a|b|y|z|latte|drink) /).reject { |s| s.include?("NamedIndividual") }.join
+        end
+        "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
+      end
+      puts "HermiT seed=#{seed} random=#{count} total=#{cases.size} inconsistent=#{conflicts} mismatches=#{failures.size}"
+      unless failures.empty?
+        warn failures.first(10).join("\n")
+        warn cases.fetch(failures.first.split(':').first).to_turtle
+        abort "Reproduce: bundle exec rake hermit SEED=#{seed} COUNT=#{count}"
+      end
+    end
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  HermitComparison.run(Integer(ENV.fetch("SEED", "1729")), Integer(ENV.fetch("COUNT", "64")))
+end

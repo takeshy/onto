@@ -9,4 +9,14 @@ Rake::TestTask.new(:test) do |t|
   t.warning = true
 end
 
+desc "Benchmark fixed-point inference and projection"
+task :benchmark do
+  ruby "-Ilib", "benchmark/reason.rb"
+end
+
+desc "Compare small cafe worlds with HermiT (requires JDK 17 and Maven)"
+task :hermit do
+  ruby "-Ilib", "script/check_hermit.rb"
+end
+
 task default: :test
