@@ -182,7 +182,7 @@ module Onto
           rescue InconsistencyError, ProjectionError
             next
           end
-          @candidates << policy.candidate(changes, snapshot)
+          @candidates << policy.candidate(changes, snapshot) if policy.satisfied?(snapshot)
         end
       end
     end

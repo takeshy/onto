@@ -7,7 +7,8 @@ module Onto
       attr_reader :profiles, :source_ids, :options
 
       def initialize(world, records, protect_sources: [], prefer_retracting: [], source_weights: {},
-                     baseline: nil, validate: nil)
+                     baseline: nil, validate: nil, **protection)
+        @protection = Protection.new(world.schema, **protection)
         unless baseline.nil? || (baseline.is_a?(Snapshot) && baseline.schema.equal?(world.schema))
           raise ArgumentError, "baseline には同じスキーマの Snapshot が必要です"
         end
@@ -27,7 +28,7 @@ module Onto
         @records, @baseline = records, baseline
         @profiles = Validation.profiles(world.schema, validate)
         @options = { protect_sources: @protected, prefer_retracting: @preferred, source_weights: @weights,
-                     baseline: @baseline, validate: @profiles }.freeze
+                     baseline: @baseline, validate: @profiles }.merge(@protection.options).freeze
       end
 
       def ranked?
@@ -35,8 +36,10 @@ module Onto
       end
 
       def eligible(edits)
-        edits.reject { |edit| sources_for(edit).intersect?(@protected) }
+        @protection.eligible(edits).reject { |edit| sources_for(edit).intersect?(@protected) }
       end
+
+      def satisfied?(snapshot) = @protection.satisfied?(snapshot)
 
       def candidate(edits, snapshot)
         sources = edits.flat_map { |edit| sources_for(edit) }.uniq.sort.freeze
