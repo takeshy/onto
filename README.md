@@ -19,6 +19,7 @@ ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
 ruby -Ilib examples/catalog.rb --shacl
 ruby -Ilib examples/catalog.rb --mermaid
+ruby -Ilib examples/upgrade.rb
 ```
 
 [保存と再検索の例](examples/archive.rb)は開発用の依存 gem が必要です。`bundle install` の後に `bundle exec ruby -Ilib examples/archive.rb` で実行できます。保存には一時ディレクトリを使います。
@@ -50,7 +51,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.8.0.gem
+gem install ./pkg/onto-0.9.0.gem
 ```
 
 ## 最小例
@@ -386,7 +387,49 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存先の親ディレクトリは事前に作成してください。書き込みは同じディレクトリの一時ファイルを経由し、既存ファイルを置き換えます。複数の書き手の排他制御や履歴管理はありません。読み込みでは保存形式とスキーマの `prefix`、`version` が一致するか確認し、各値をスキーマに従って検査します。定義内容を自動比較する機能はないため、互換性のない変更時は `version` を更新してください。
+保存先の親ディレクトリは事前に作成してください。書き込みは同じディレクトリの一時ファイルを経由し、既存ファイルを置き換えます。複数の書き手の排他制御や履歴管理はありません。読み込みでは保存形式とスキーマの `prefix`、`version` が一致するか確認し、各値をスキーマに従って検査します。JSON にはスキーマの定義を保存しないため、互換性のない変更時は `version` を更新してください。
+
+## スキーマの変更と既存データへの影響を調べる
+
+[版の比較例](examples/upgrade.rb)では、旧版がコーヒーに完全一致する商品だけに `coffee_label` を付け、新版はカフェラテなどの下位語も対象にします。版番号を変えたため旧 JSON の直接読み込みはできませんが、旧版で読み込んだ事実を使って新版の挙動を試せます。
+
+```ruby
+require_relative "examples/upgrade"
+
+comparison = UpgradeDemo::V1.diff(UpgradeDemo::V2)
+comparison.storage_compatible?            # => false
+comparison.storage_changes.map(&:path)    # => [[:version]]
+puts comparison.explain
+
+original = UpgradeDemo.sample
+preview = comparison.preview(original)
+puts preview.explain
+if preview.success?
+  preview.diff[:latte].added_types               # => [:CoffeeProduct]
+  preview.diff[:latte].added_methods             # => [:coffee_label]
+  preview.snapshot[:latte].coffee_label          # => "コーヒー商品"
+  original[:latte].respond_to?(:coffee_label)    # => false
+end
+```
+
+`old_schema.diff(new_schema)` は旧版から新版への差分を返します。`changes` の各項目は `path`、`kind`（`:added`、`:removed`、`:changed`）、`before`、`after`、`impact` を持ちます。追加・削除した定義は名前で一度だけ報告します。両方にある定義は項目ごとに比較します。
+
+| `impact` | 比較する項目の例 |
+| --- | --- |
+| `:storage` | 名前空間・版の変更、概念・プロパティ・語彙・語の削除、値の型や参照語彙の変更、単一値への制限 |
+| `:reasoning` | 親とその順序、公理、排他関係、逆関係、推移性、domain、range、語の上下関係 |
+| `:api` | 公開メソッドの追加・削除・引数、プロパティの読み取りメソッド、配列への変換 |
+| `:metadata` | タイトル、ラベル、語彙コード、非推奨・後継語、関連語や他の語彙との対応 |
+
+`storage_compatible?` は `:storage` の変更が一つもないときに `true` を返します。未使用の語を削除した場合も保守的に `false` になります。逆に保存形式に影響がなくても、新しい公理によって型やメソッドが変わったり、矛盾が生じたりすることがあります。メソッド本体の変更、動的な振る舞い、スキーマ外で定義する検証プロファイルは比較対象外です。
+
+### 保存済みのデータで試す
+
+旧版で `original = UpgradeDemo::V1.load_world("menu-v1.json").reason` としてから `comparison.preview(original)` を実行します。明示した型、値、閉鎖、相異性を新版の一時的な World に写し、新しいスキーマで推論します。変更前のスナップショットやファイルには書き込みません。通常の `snapshot.diff` は同じスキーマ同士に限定されます。
+
+失敗した場合は `preview.snapshot` と `preview.diff` が `nil` になり、`preview.issues` に `stage`、`id`、`field`、`message` が入ります。名前空間の変更は `:schema`、未定義の型・語や値の変換が必要な場合は `:facts`、再推論による矛盾は `:reasoning` です。語の名前が同じでも別の語彙への読み替えは行いません。
+
+成功後は `preview.snapshot` に新版の検証プロファイルを適用できます。移行する場合は確認後に `preview.snapshot.save("menu-v2.json")` で別ファイルに保存し、新版の `load_world` で編集を再開できます。
 
 ## SPARQL でスナップショットを検索する
 
