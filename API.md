@@ -1,19 +1,24 @@
 # Onto の公開 API
 
-0.27 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.28 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
 | スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`super_properties_of`、`property_chains`、`to_turtle` |
-| 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、`assert_same!`、`retract_same!`、閉鎖・解除 |
-| 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`classify`、`classification`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
+| 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、型と相異性の明示・撤回、`assert_same!`、`retract_same!`、`assert_not!`、`retract_not!`、閉鎖・解除 |
+| 推論 | `world.reason`、`Onto::InconsistencyError`、`snapshot[id]`、`classify`、`classification`、`classify_value`、`asserted_types`、`inferred_types`、`all_types`、概念で定義したメソッド |
 | 検索・検証 | `instances_of`、`subjects`、`shortest_path`、`different?`、`same_as?`、`identity_pairs`、`Onto.profile`、`validate`、`to_shacl` |
-| 根拠 | `evidence`、`value_evidence`、`relation_evidence`、`identity_evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
+| 根拠 | `evidence`、`value_evidence`、`relation_evidence`、`negative_evidence`、`identity_evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
 | 不整合 | `InconsistencyError#conflicts`、`SchemaPreview#conflicts`、`Onto::Conflict` の `subject`、`kind`、`message`、`evidence`、`to_text`、`to_mermaid`、`to_h` |
 | 保存・移行 | `save`、`load_world`、`diff`、`with_term_replacements`、スキーマ比較と `preview` |
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.28 から `property` に `reflexive:`、`irreflexive:`、`asymmetric:`、`disjoint_with:` を指定できます。スキーマの `disjoint_properties(*names)` で複数のプロパティを相互に排他にできます。変更の影響は `:reasoning` です。
+- `world.assert_not!(id, prop, value)` で値を否定し、`world.retract_not!(id, prop, value)` で撤回します。Record からは最初の ID を省きます。個体に追加した `negative_assertions` はプロパティ名に使えません。明示した否定の差分は `diff[id].added_negatives` と `removed_negatives` に `[prop, value]` の配列として残ります。
+- `snapshot.classify_value(id, prop, value)` は `:entailed`、`:refuted`、`:unknown` のいずれかを返します。`negative_evidence` は否定の根拠を返し、推論で得た辺との矛盾は `InconsistencyError#conflicts` の `:negative_property` で確認できます。
+- 明示した否定を含む JSON は `onto/world/3` です。読み込みには 0.28 以上が必要です。否定の宣言がなければ従来どおり `/1` または `/2` で保存します。Turtle の事実の入出力では `owl:NegativePropertyAssertion` を使います。
 
 - 0.27 から `property :registry, inverse_functional: true` で同じ対象を参照する個体の同一性を、概念内の `has_key :shop, :number` で各項目の値を共有する所属個体の同一性を推論できます。複数のキー宣言は独立して適用します。どちらもスキーマ差分では `:reasoning` です。既存の保存形式は変わりません。
 - `identity_evidence` から `:inverse_functional` と `:has_key` の根拠をたどれます。`:has_key` の `subject` は概念名、`object` は項目名の配列です。前提には両者の所属と各項目の共通値の証拠が入ります。逆機能性から得た参照先の相異性の根拠は `:inverse_difference` です。

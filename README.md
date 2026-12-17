@@ -33,6 +33,7 @@ ruby -Ilib examples/conflicts.rb --mermaid > conflict.mmd
 ruby -Ilib examples/picks.rb
 ruby -Ilib examples/trays.rb
 ruby -Ilib examples/members.rb
+ruby -Ilib examples/shifts.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -70,7 +71,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.27.0.gem
+gem install ./pkg/onto-0.28.0.gem
 ```
 
 ## 最小例
@@ -499,7 +500,13 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-0.14 から `assert_same!` による宣言があるときだけ `onto/world/2` 形式で `same` に ID の組を保存します。従来の `onto/world/1` も引き続き読み込めます。同一性の宣言がなければ、推論で同一性が判明しても `/1` で保存します。0.13 以前では `/2` を読み込めません。
+保存形式は明示した事実に応じて選びます。0.28 ではいずれの形式も読み込めます。推論だけで得た同一性や否定は保存形式に影響しません。
+
+| 形式 | 保存する条件 | 読み込み |
+| --- | --- | --- |
+| `onto/world/1` | 同一性と否定の宣言がない | 従来どおり |
+| `onto/world/2` | 同一性の宣言があり、否定の宣言がない | 0.14 以降 |
+| `onto/world/3` | 否定の宣言がある。`negative` に個体 ID・プロパティ名・値の組を、`same` に明示した同一性を保存 | 0.28 以降 |
 
 保存先の親ディレクトリは事前に作成してください。書き込みは同じディレクトリの一時ファイルを経由し、既存ファイルを置き換えます。複数の書き手の排他制御や履歴管理はありません。読み込みでは保存形式とスキーマの `prefix`、`version` が一致するか確認し、各値をスキーマに従って検査します。JSON にはスキーマの定義を保存しないため、互換性のない変更時は `version` を更新してください。
 
@@ -531,7 +538,7 @@ end
 | `impact` | 比較する項目の例 |
 | --- | --- |
 | `:storage` | 名前空間・版の変更、概念・プロパティ・語彙・語の削除、値の型や参照語彙の変更、単一値への制限 |
-| `:reasoning` | 親とその順序、公理、排他関係、逆関係、推移性、対称性、`functional`、`inverse_functional`、`has_key`、プロパティ階層と連鎖、domain、range、語の上下関係 |
+| `:reasoning` | 親とその順序、公理、排他関係、逆関係、推移性、対称性・非対称性、反射性・非反射性、プロパティの排他性、`functional`、`inverse_functional`、`has_key`、プロパティ階層と連鎖、domain、range、語の上下関係 |
 | `:api` | 公開メソッドの追加・削除・引数、プロパティの読み取りメソッド、配列への変換 |
 | `:metadata` | タイトル、ラベル、語彙コード、非推奨・後継語、関連語や他の語彙との対応 |
 
@@ -664,7 +671,46 @@ before[:kyoto].country_badge                     # => "国内"
 - 複数の参照先があり得る場合は `multiple: true` を推奨します。`multiple: false` で推論後に複数の ID があると `ArgumentError` になります。
 - 閉鎖した一覧が空なら、新たな参照は矛盾です。一覧が空でなければ、新しい ID が列挙済みの全候補と別個体だと証明できたときに `Onto::InconsistencyError` になります。ID の違いだけでは別個体とみなしません。候補が一つに確定しているときは、追加の参照先もその候補と同一だと推論します。
 
-Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitiveProperty` で表します。OWL 2 DL では連鎖の定義に正則性が必要です。推移プロパティや連鎖の結論など、非単純なプロパティには個数制約、`functional: true`、`inverse_functional: true` を指定できません。Onto はこれらの [OWL 2 DL の制約](https://www.w3.org/TR/owl2-syntax/#Global_Restrictions_on_Axioms_in_OWL_2_DL)を検査しません。
+Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitiveProperty` で表します。OWL 2 DL では連鎖の定義に正則性が必要です。推移プロパティや連鎖の結論など、非単純なプロパティには個数制約、`functional: true`、`inverse_functional: true`、非反射性、非対称性、プロパティの排他性を指定できません。Onto はこれらの [OWL 2 DL の制約](https://www.w3.org/TR/owl2-syntax/#Global_Restrictions_on_Axioms_in_OWL_2_DL)を検査しません。
+
+### 朝番に入らないことを明示する
+
+0.28 から特定の値を否定できます。[シフトの例](examples/shifts.rb) では、朝番を担当する人にだけ `Opener` の `duty` メソッドが付きます。彩の朝番は明示的に否定します。圭は朝番に入れないと登録されているので、担当と勤務不可の排他性から朝番の担当を否定できます。
+
+```ruby
+require_relative "examples/shifts"
+
+world = ShiftsDemo.new_world
+before = world.reason
+before.classify_value(:aya, :assigned, :morning)   # => :refuted
+before.classify_value(:aya, :assigned, :evening)   # => :unknown
+before.classify(:kei, :Opener)                     # => :refuted
+puts before.negative_evidence(:kei, :assigned, :morning).to_text
+
+world.retract_not!(:aya, :assigned, :morning)
+world.reason.classify(:aya, :Opener)               # => :unknown
+world[:aya].assigned = :morning
+world.reason[:aya].duty                            # => "開店準備"
+before[:aya].respond_to?(:duty)                    # => false
+```
+
+`world.assert_not!(:aya, :assigned, :morning)` と `world[:aya].assert_not!(:assigned, :morning)` は同じ宣言です。登録済みの主語に対して、個体参照、語彙の語、整数、文字列、真偽値を一つずつ否定できます。他の値は未確定のままで、列挙を閉じる必要はありません。撤回するのは明示した否定だけです。別の根拠から否定できる場合は撤回後も `:refuted` です。
+
+| 宣言 | 推論されること |
+| --- | --- |
+| `property :can_cover, reflexive: true` | すべての個体が自身を指す。宣言を置いた概念の外にも適用する |
+| `property :replaces, irreflexive: true` | 自身を指せない。参照があれば両端は別個体 |
+| `property :mentors, asymmetric: true` | 彩が圭を指せば、圭から彩への参照を否定できる。自己参照も禁止 |
+| `property :assigned, disjoint_with: :unavailable` | 同じ人の同じシフトが担当と勤務不可の両方に入ると矛盾する |
+| `disjoint_properties :p, :q, :r` | スキーマ内で列挙したプロパティを全組合せで排他にする |
+
+反射性・非反射性・非対称性は個体参照専用です。排他性は同じ値型のプロパティ間で指定し、語彙を使う場合は同じ語彙を指定します。排他なプロパティで始点が同じなら終点の個体は別個体、終点が同じなら始点は別個体です。こうして得た相異性も個数制約の判定に使います。
+
+否定は別名、逆関係、対称関係、上位から下位のプロパティに伝わります。連鎖の結論を否定しても途中のどの辺が成立しないかは決められません。推論後に同じ事実の肯定と否定が揃うと、`Onto::InconsistencyError` の `conflicts` に `:negative_property` と双方の根拠が残ります。
+
+`classify_value` は `has_value` と同じ条件で `:entailed`、`:refuted`、`:unknown` を返します。`negative_evidence` は否定の証拠があれば `Evidence`、なければ `nil` を返します。明示した否定は `snapshot.records[id].negative_assertions` と差分の `added_negatives`、`removed_negatives` で確認できます。
+
+[OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従い、明示した否定は `owl:NegativePropertyAssertion` で出力します。個体参照と語彙には `owl:targetIndividual`、リテラルには `owl:targetValue` を使います。
 
 ## 推論と編集
 
@@ -1468,7 +1514,7 @@ restored = CatalogDemo::Catalog.world_from_turtle(facts)
 snapshot.diff(restored.reason).empty?   # => true
 ```
 
-`world_from_turtle` は文字列を受け取り、既存のスキーマで新しい World を作ります。入力は `facts_to_turtle` が生成する明示した型、プロパティ値、相異性、同一性、閉鎖公理に対応します。スキーマを含む `to_turtle` 全体や任意の OWL 文書の読み込みには対応していません。未定義の型やプロパティ、明示値と異なる閉鎖一覧は拒否します。
+`world_from_turtle` は文字列を受け取り、既存のスキーマで新しい World を作ります。入力は `facts_to_turtle` が生成する明示した型、プロパティ値、相異性、同一性、否定表明、閉鎖公理に対応します。スキーマを含む `to_turtle` 全体や任意の OWL 文書の読み込みには対応していません。未定義の型やプロパティ、明示値と異なる閉鎖一覧は拒否します。
 
 RDF のトリプル集合では配列の順序、重複、未設定と空配列の区別は保存されません。一要素でも必ず配列として復元したいプロパティには `multiple: true` を指定してください。空の閉鎖は復元されます。
 
@@ -1484,17 +1530,17 @@ bundle exec rake build
 
 ### W3C の OWL 2 テスト
 
-`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 68 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 83 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
 
-含意 49 件、非含意 3 件、不整合 13 件、整合性 3 件を検査します。対象は型の継承、積集合・和集合・補集合、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1・逆機能性・キーから導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from`、入れ子の存在制約、整数の範囲制約です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+含意 52 件、非含意 3 件、不整合 25 件、整合性 3 件を検査します。対象は型の継承、積集合・和集合・補集合、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1・逆機能性・キーから導く同一性、逆関係・対称性・非対称性・推移性、反射性・非反射性、プロパティの階層・連鎖・排他性、否定表明、domain・range、`has_value`、`some_values_from`、`all_values_from`、入れ子の存在制約、整数の範囲制約です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意や、複数の商品に共通する材料などの固定例 86 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合の例を各 64 件生成します（合計 1,110 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意や、複数の商品に共通する材料などの固定例 91 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフトの例を各 64 件生成します（合計 1,179 件）。`COUNT` はそれぞれの生成件数です。
 
-推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイの各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。これを `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、シフトの各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。シフトの例では、個体間の各参照を仮定して不整合になるかも調べ、`classify_value` の否定と照合します。型の非所属は `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300
