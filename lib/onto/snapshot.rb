@@ -6,9 +6,9 @@ module Onto
 
     attr_reader :individuals
 
-    def initialize(schema, records, types_map, different_pairs = Set.new.freeze, proofs: nil)
+    def initialize(schema, records, types_map, different_pairs = Set.new.freeze, proofs: nil, relations: nil)
       types_map.each_value(&:freeze)
-      super(schema, records.freeze, types_map.freeze, different_pairs.freeze)
+      super(schema, records.freeze, types_map.freeze, different_pairs.freeze, relations: relations)
       @proofs = proofs
       @individuals = records.transform_values { |rec| ProjectedIndividual.new(rec, self) }.freeze
       freeze

@@ -39,6 +39,9 @@ module Onto
         change.changed_properties.each do |property, (old_value, new_value)|
           lines << "  :#{property}  #{old_value.inspect} → #{new_value.inspect}"
         end
+        change.changed_inferred_properties.each do |property, (old_value, new_value)|
+          lines << "  推論した :#{property}  #{old_value.inspect} → #{new_value.inspect}"
+        end
         change.changed_method_owners.each do |method, (old_type, new_type)|
           lines << "  #{method} の提供元  :#{old_type} → :#{new_type}"
         end
@@ -55,7 +58,7 @@ module Onto
     class IndividualChange
       attr_reader :status, :added_types, :removed_types, :retained_types,
                   :added_methods, :removed_methods, :changed_method_owners,
-                  :changed_properties, :added_assertions, :removed_assertions,
+                  :changed_properties, :changed_inferred_properties, :added_assertions, :removed_assertions,
                   :closed_properties, :opened_properties
 
       def initialize(before, after, id)
@@ -71,6 +74,7 @@ module Onto
         @closed_properties = (new_record&.closed_properties.to_a - old_record&.closed_properties.to_a).freeze
         @opened_properties = (old_record&.closed_properties.to_a - new_record&.closed_properties.to_a).freeze
         @changed_properties = changed_values(old_record&.props || {}, new_record&.props || {})
+        @changed_inferred_properties = changed_values(before.inferred_properties(id), after.inferred_properties(id))
 
         compare_methods(before, after, id)
         @status = status_for(old_record, new_record)
@@ -126,7 +130,7 @@ module Onto
         return :changed unless old_record.asserted_types == new_record.asserted_types
         return :changed unless old_record.closed_properties == new_record.closed_properties
 
-        changed_properties.empty? ? :unchanged : :changed
+        changed_properties.empty? && changed_inferred_properties.empty? ? :unchanged : :changed
       end
     end
   end

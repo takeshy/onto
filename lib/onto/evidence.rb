@@ -49,6 +49,8 @@ module Onto
       when :method then ":#{subject} の #{predicate} は :#{object} が提供します。"
       when :closed then ":#{subject} の :#{predicate} は閉鎖済みです。"
       when :value then ":#{subject} の :#{predicate} に :#{object} が含まれます。"
+      when :inverse then "逆関係により :#{subject} の :#{predicate} に :#{object} が含まれます。"
+      when :transitive then "推移関係により :#{subject} の :#{predicate} に :#{object} が含まれます。"
       when :disjoint then ":#{subject} と :#{object} は排他的です。"
       when :different then ":#{subject} と :#{object} は別個体です（#{premises.empty? ? '明示' : '型の排他性'}）。"
       when :some_values_from then ":#{subject} の :#{predicate} に :#{object} が存在します。"

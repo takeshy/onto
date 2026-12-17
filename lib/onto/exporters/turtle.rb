@@ -25,6 +25,13 @@ module Onto
         lines << ": dcterms:title #{JSON.generate(schema.title)} ." if schema.title
         lines << ": owl:versionInfo #{JSON.generate(schema.version)} ." if schema.version
         lines.concat(schema.properties.values.map(&:to_turtle))
+        schema.properties.each_value do |spec|
+          lines << ":#{spec.name} a owl:TransitiveProperty ." if spec.transitive
+          next unless spec.inverse_of
+          next if spec.name > spec.inverse_of && schema.property!(spec.inverse_of).inverse_of
+
+          lines << ":#{spec.name} owl:inverseOf :#{spec.inverse_of} ."
+        end
         schema.concepts.each_value do |meta|
           lines.concat(meta.to_turtle)
           meta.annotations.each do |entry|

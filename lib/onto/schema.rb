@@ -2,7 +2,7 @@
 
 module Onto
   module SchemaMethods
-    attr_reader :prefix, :concepts, :disjoint_pairs, :properties
+    attr_reader :prefix, :concepts, :disjoint_pairs, :properties, :inverses
 
     def init_schema(prefix)
       @prefix = String.new(prefix).freeze
@@ -56,16 +56,16 @@ module Onto
       mod.define_singleton_method(:min_cardinality) do |prop, minimum|
         Axioms::MinCardinality.new(prop, minimum)
       end
-      mod.define_singleton_method(:property) do |prop, type: :object, multiple: nil|
-        spec = Property.new(prop, type, multiple)
+      mod.define_singleton_method(:property) do |prop, type: :object, multiple: nil, inverse_of: nil, transitive: false|
+        spec = Property.new(prop, type, multiple, inverse_of: inverse_of, transitive: transitive)
         old = schema.properties[prop]
-        if old && [old.type, old.multiple] != [type, multiple]
+        if old && [old.type, old.multiple, old.inverse_of, old.transitive] != [type, multiple, inverse_of, transitive]
           raise ArgumentError, "プロパティ :#{prop} の宣言が一致しません"
         end
         schema.properties[prop] = spec
         meta.properties << prop
         define_method(prop) do
-          raw = @record.props[prop]
+          raw = @snapshot.property_value(@id, prop)
           if raw.is_a?(Array)
             raw.map { |v| @snapshot.resolve(v) }.freeze
           else
@@ -95,6 +95,7 @@ module Onto
     end
 
     def finalize!
+      wire_inverses!
       @concepts.each_key { |name| wire_inheritance!(name, Set.new) }
       @disjoint_pairs.each do |a, b|
         ancestors_of(a)
@@ -128,6 +129,25 @@ module Onto
     end
 
     private
+
+    def wire_inverses!
+      @inverses = {}
+      @properties.each_value do |spec|
+        next unless spec.inverse_of
+
+        other = object_property!(spec.inverse_of)
+        register_inverse!(spec.name, other.name)
+        register_inverse!(other.name, spec.name)
+      end
+      @inverses.freeze
+    end
+
+    def register_inverse!(name, inverse)
+      if @inverses.key?(name) && @inverses[name] != inverse
+        raise ArgumentError, ":#{name} に複数の逆プロパティが指定されています"
+      end
+      @inverses[name] = inverse
+    end
 
     def wire_inheritance!(name, visiting)
       return if @ancestors_cache.key?(name)

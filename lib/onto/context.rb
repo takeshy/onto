@@ -5,9 +5,28 @@ module Onto
   class Context
     attr_reader :schema, :records, :types_map, :different_pairs
 
-    def initialize(schema, records, types_map, different_pairs = Set.new.freeze)
+    def initialize(schema, records, types_map, different_pairs = Set.new.freeze, relations: nil)
       @schema, @records, @types_map = schema, records, types_map
       @different_pairs = different_pairs
+      @relations = relations || Relations.new(schema, records)
+    end
+
+    def property_value(id, prop)
+      @relations.value(@records.fetch(id), prop)
+    end
+
+    def inferred_properties(id)
+      @relations.inferred(id)
+    end
+
+    def relation_evidence(id, prop, value)
+      @schema.object_property!(prop)
+      record = @records.fetch(id)
+      proof = @relations.proof(id, prop, value)
+      return proof if proof
+      return unless Array(record.props[prop]).include?(value)
+
+      Evidence.new(:value, id, prop, value)
     end
 
     def instance_of?(id, concept = nil)

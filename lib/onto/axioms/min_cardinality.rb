@@ -23,7 +23,7 @@ module Onto
 
       def evidence(ctx, id)
         proof = witnesses(ctx, values(ctx, id))
-        premises = proof.map { |value| Evidence.new(:value, id, @prop, value) }
+        premises = proof.map { |value| ctx.value_evidence(id, @prop, value) }
         proof.combination(2) { |left, right| premises << ctx.difference_evidence(left, right) }
         Evidence.new(:min_cardinality, id, @prop, @minimum, premises)
       end
@@ -32,15 +32,11 @@ module Onto
         candidates = values(ctx, id)
         return [] if witnesses(ctx, candidates)
 
-        failure(ctx.records.fetch(id), candidates.size)
+        failure(ctx.records.fetch(id))
       end
 
       def contradictions(ctx, id)
-        record = ctx.records.fetch(id)
-        count = values(ctx, id).size
-        return [] unless record.closed?(@prop) && count < @minimum
-
-        failure(record, count)
+        counterexamples(ctx.records.fetch(id))
       end
 
       def to_turtle_expr
@@ -58,7 +54,7 @@ module Onto
             lines << %Q(  i_#{left} ---|"別個体"| i_#{right})
           end
         else
-          failure(ctx.records.fetch(id), candidates.size).each do |message|
+          failure(ctx.records.fetch(id)).each do |message|
             lines << %Q(  i_#{id} -.->|"#{message}"| c_#{target})
           end
         end
@@ -68,15 +64,24 @@ module Onto
       private
 
       def values(ctx, id)
-        Array(ctx.records.fetch(id).props[@prop]).uniq
+        Array(ctx.property_value(id, @prop)).uniq
       end
 
-      def failure(record, count)
-        if record.closed?(@prop) && count < @minimum
-          ["反例: 閉鎖された :#{@prop} は最大 #{count} 個で、必要な #{@minimum} 個に届きません。"]
-        else
-          [":#{@prop} に互いに異なる #{@minimum} 個の値があることは未確定です。"]
-        end
+      def failure(record)
+        reasons = counterexamples(record)
+        return reasons unless reasons.empty?
+
+        [":#{@prop} に互いに異なる #{@minimum} 個の値があることは未確定です。"]
+      end
+
+      # 閉鎖で定まる上限は明示した ID の数。推論された別名では増えない。
+      def counterexamples(record)
+        return [] unless record.closed?(@prop)
+
+        count = Array(record.props[@prop]).uniq.size
+        return [] if count >= @minimum
+
+        ["反例: 閉鎖された :#{@prop} は最大 #{count} 個で、必要な #{@minimum} 個に届きません。"]
       end
 
       # 候補は選んだ値のすべてと相異性が確認できる値に絞る。

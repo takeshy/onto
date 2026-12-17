@@ -13,8 +13,8 @@ module Onto
       raise ArgumentError, "検索値は一つ指定してください" if value.nil? || value.is_a?(Array)
 
       expected = Array(spec.normalize(value)).first
-      records.filter_map do |id, record|
-        self[id] if Array(record.props[property]).include?(expected)
+      records.each_key.filter_map do |id|
+        self[id] if Array(property_value(id, property)).include?(expected)
       end.freeze
     end
   end

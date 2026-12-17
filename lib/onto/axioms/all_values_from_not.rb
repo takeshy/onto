@@ -27,9 +27,9 @@ module Onto
 
       def evidence(ctx, id)
         premises = [Evidence.new(:closed, id, @prop, true)]
-        Array(ctx.records.fetch(id).props[@prop]).uniq.each do |value|
+        Array(ctx.property_value(id, @prop)).uniq.each do |value|
           exclusion = ctx.exclusion_evidence(value, @forbidden)
-          premises << Evidence.new(:value, id, @prop, value, [exclusion])
+          premises << ctx.value_evidence(id, @prop, value, [exclusion])
         end
         Evidence.new(:all_values_from_not, id, @prop, @forbidden, premises)
       end
@@ -40,7 +40,7 @@ module Onto
       end
 
       def to_mermaid_lines(ctx, id, target)
-        lines = Array(ctx.records.fetch(id).props[@prop]).map do |v|
+        lines = Array(ctx.property_value(id, @prop)).map do |v|
           %Q(  i_#{id} -->|":#{@prop}"| i_#{v}["#{v}"])
         end
         each_failure(ctx, id) do |source, message|
@@ -51,7 +51,7 @@ module Onto
 
       # 既にこの型に属する場合は、未閉鎖でも既知の反例と両立しない。
       def contradictions(ctx, id)
-        Array(ctx.records.fetch(id).props[@prop]).filter_map do |v|
+        Array(ctx.property_value(id, @prop)).filter_map do |v|
           if ctx.records.key?(v) && ctx.instance_of?(v, @forbidden)
             ":#{@prop} の値 :#{v} が禁止された :#{@forbidden} に属します。"
           end
@@ -66,7 +66,7 @@ module Onto
 
         rec = ctx.records.fetch(id)
         yield id, ":#{@prop} が未閉鎖です。" unless rec.closed?(@prop)
-        Array(rec.props[@prop]).each do |v|
+        Array(ctx.property_value(id, @prop)).each do |v|
           unless ctx.records.key?(v)
             yield v, ":#{@prop} の値 :#{v} は未登録です。"
             next

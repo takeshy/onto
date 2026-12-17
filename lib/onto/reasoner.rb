@@ -44,12 +44,21 @@ module Onto
       end
 
       check_consistency!
+      check_single_values!
       @proofs.each_value(&:freeze)
-      Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze)
+      Snapshot.new(@schema, @records, @types_map, @different_pairs, proofs: @proofs.freeze, relations: @relations)
     end
 
     def evidence(id, type)
       @proofs.fetch(id).fetch(type)
+    end
+
+    def value_evidence(id, prop, value, premises = [])
+      derived = @relations.proof(id, prop, value)
+      return derived if derived && premises.empty?
+
+      premises = [derived, *premises] if derived
+      Evidence.new(:value, id, prop, value, premises)
     end
 
     def exclusion_evidence(id, forbidden)
@@ -77,9 +86,24 @@ module Onto
       end
     end
 
+    def check_closures(id, errors)
+      record = @records.fetch(id)
+      inferred_properties(id).each do |prop, values|
+        next unless record.closed?(prop)
+
+        listed = Array(record.props[prop])
+        values.each do |value|
+          next unless listed.all? { |candidate| different?(value, candidate) }
+
+          errors << ":#{id} の :#{prop} は閉鎖済みで、推論された :#{value} を含められません。"
+        end
+      end
+    end
+
     def check_consistency!
       errors = []
       @types_map.each do |id, types|
+        check_closures(id, errors)
         # 各集合は祖先を含むため、宣言されたペアを一度ずつ調べればよい。
         @schema.disjoint_pairs.each do |a, b|
           if types.include?(a) && types.include?(b)
@@ -95,6 +119,17 @@ module Onto
         end
       end
       raise InconsistencyError, errors.join("\n") unless errors.empty?
+    end
+
+    # multiple は Ruby の値の形を指定する。複数の ID から一つを勝手に選ばない。
+    def check_single_values!
+      @records.each_key do |id|
+        inferred_properties(id).each_key do |prop|
+          next unless @schema.property!(prop).multiple == false && property_value(id, prop).is_a?(Array)
+
+          raise ArgumentError, ":#{id} の :#{prop} の推論結果が複数あります。multiple: true を指定してください"
+        end
+      end
     end
   end
 end

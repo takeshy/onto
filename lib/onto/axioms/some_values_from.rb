@@ -20,7 +20,7 @@ module Onto
 
       def evidence(ctx, id)
         value = witness(ctx, id)
-        fact = Evidence.new(:value, id, @prop, value, [ctx.evidence(value, @required)])
+        fact = ctx.value_evidence(id, @prop, value, [ctx.evidence(value, @required)])
         Evidence.new(:some_values_from, id, @prop, @required, [fact])
       end
 
@@ -36,7 +36,7 @@ module Onto
       def contradictions(ctx, id)
         return [] unless ctx.records.fetch(id).closed?(@prop)
 
-        candidates = values(ctx, id)
+        candidates = Array(ctx.records.fetch(id).props[@prop])
         return ["反例: :#{@prop} は空の値集合で閉鎖されています。"] if candidates.empty?
 
         if candidates.all? { |value| ctx.records.key?(value) && ctx.disjoint_from?(value, @required) }
@@ -64,7 +64,7 @@ module Onto
       private
 
       def values(ctx, id)
-        Array(ctx.records.fetch(id).props[@prop])
+        Array(ctx.property_value(id, @prop))
       end
 
       def witness?(ctx, value)

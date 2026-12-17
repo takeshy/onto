@@ -3,13 +3,20 @@
 module Onto
   # type を省略した場合は個体参照。リテラルには専用の型を指定する。
   class Property
-    attr_reader :name, :type, :multiple
+    attr_reader :name, :type, :multiple, :inverse_of, :transitive
 
-    def initialize(name, type, multiple)
+    def initialize(name, type, multiple, inverse_of: nil, transitive: false)
       raise ArgumentError, "未対応の型: #{type.inspect}" unless %i[object integer string boolean].include?(type)
       raise ArgumentError, "multiple は真偽値で指定してください" unless [true, false, nil].include?(multiple)
 
       @name, @type, @multiple = Onto.name!(name), type, multiple
+      raise ArgumentError, "transitive は真偽値で指定してください" unless [true, false].include?(transitive)
+
+      @inverse_of = Onto.name!(inverse_of) unless inverse_of.nil?
+      @transitive = transitive
+      if !object? && (@inverse_of || @transitive)
+        raise ArgumentError, ":#{name} の関係推論にはオブジェクトプロパティが必要です"
+      end
       # 読み取りメソッドが個体の ID や freeze などを上書きするのを防ぐ。
       if Record.method_defined?(name) || ProjectedIndividual.method_defined?(name)
         raise ArgumentError, "プロパティ :#{name} は個体の既存メソッドと重複します"
