@@ -2,6 +2,7 @@
 
 require "tmpdir"
 require_relative "../examples/cafe"
+require_relative "../examples/library"
 
 module HermitComparison
   module_function
@@ -59,6 +60,11 @@ module HermitComparison
     conflict = regression
     conflict[:x].assert_type!(:Dairy)
     cases["conflict"] = conflict
+    cases["book-list"] = LibraryDemo.new_world
+    cases["book-list-without-witness"] = LibraryDemo.new_world
+    cases["book-list-without-witness"][:books].items = []
+    cases["book-list-conflict"] = LibraryDemo.new_world
+    cases["book-list-conflict"][:work].assert_type!(:Film)
     count.times { |i| cases["random-#{i}"] = generate(random) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|

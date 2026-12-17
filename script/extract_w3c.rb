@@ -31,6 +31,8 @@ module W3C
                      "InconsistencyTest"
                    elsif types.include?("#{TEST}PositiveEntailmentTest") && types.include?("#{TEST}ConsistencyTest")
                      triples(test.elements["test:rdfXmlConclusionOntology"].text)
+                   elsif types.include?("#{TEST}NegativeEntailmentTest") && types.include?("#{TEST}ConsistencyTest")
+                     non_entailment(test.elements["test:rdfXmlNonConclusionOntology"].text)
                    else
                      raise "Unsupported test type: #{id}"
                    end
@@ -61,14 +63,45 @@ module W3C
       local
     end
 
-    def triples(xml)
+    def logical_graph(xml)
       graph = RDF::Graph.new << RDF::RDFXML::Reader.new(xml, library: :rexml, validate: true)
+      declarations = [RDF::OWL.Ontology, RDF::OWL.Class, RDF::OWL.Thing, RDF::OWL.ObjectProperty]
+      graph.query({ predicate: RDF.type }).to_a.each do |statement|
+        graph.delete(statement) if declarations.include?(statement.object)
+      end
+      graph
+    end
+
+    # WebOnt-allValuesFrom-002 の空白ノードは「ある C が p の値」という存在量化。
+    def non_entailment(xml)
+      graph = logical_graph(xml)
+      edge = graph.find { |st| st.subject.uri? && st.object.node? }
+      type = graph.first_object([edge.object, RDF.type, nil]) if edge
+      raise "Unsupported non-conclusion" unless graph.count == 2 && type&.uri?
+
+      { notEntailed: [name(edge.subject), "someValuesFrom", name(edge.predicate), name(type)] }
+    end
+
+    def triples(xml)
+      graph = logical_graph(xml)
       rows = []
-      declarations = [RDF::OWL.Ontology, RDF::OWL.Class, RDF::OWL.Thing, RDF::OWL.AllDisjointClasses]
+      # 匿名の全称制約を部分クラスの必要条件として保持する。
+      graph.query({ predicate: RDF::RDFS.subClassOf }).to_a.each do |statement|
+        node = statement.object
+        next unless node.node?
+
+        prop = graph.first_object([node, RDF::OWL.onProperty, nil])
+        type = graph.first_object([node, RDF::OWL.allValuesFrom, nil])
+        raise "Unsupported subclass restriction" unless prop && type
+
+        rows << [name(statement.subject), "subClassOfAll", name(prop), name(type)]
+        graph.delete(statement, [node, RDF.type, RDF::OWL.Restriction],
+                     [node, RDF::OWL.onProperty, prop], [node, RDF::OWL.allValuesFrom, type])
+      end
       graph.each_statement do |statement|
         s, p, o = statement.to_triple
         # 宣言は残りの公理に現れる名前から復元する。
-        next if p == RDF.type && declarations.include?(o)
+        next if p == RDF.type && o == RDF::OWL.AllDisjointClasses
         next if [RDF.first, RDF.rest, RDF::OWL.complementOf].include?(p)
 
         if p == RDF::OWL.members && graph.has_statement?(RDF::Statement(s, RDF.type, RDF::OWL.AllDisjointClasses))

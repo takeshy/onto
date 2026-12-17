@@ -14,11 +14,13 @@ class W3CTest < Minitest::Test
       data = cases.fetch(id)
       world = W3C::WorldBuilder.new.build(data.fetch("premise"))
       expected = data.fetch("expected")
-      if expected == "InconsistencyTest"
+      case expected
+      in "InconsistencyTest"
         assert_raises(Onto::InconsistencyError, id) { world.reason }
-      else
+      in Hash
+        assert_non_entailment(world, expected.fetch("notEntailed"))
+      in Array
         snapshot = world.reason
-        assert_kind_of Array, expected, id
         refute_empty expected, id
         expected.each { |row| assert_entails(snapshot, *row) }
       end
@@ -26,6 +28,24 @@ class W3CTest < Minitest::Test
   end
 
   private
+
+  def assert_non_entailment(world, query)
+    query => [subject, "someValuesFrom", property, filler]
+    id, prop = subject.to_sym, property.to_sym
+    exists = Onto::Axioms::SomeValuesFrom.new(prop, W3C::WorldBuilder.concept_name(filler))
+    snapshot = world.reason
+    refute exists.satisfied?(snapshot, id)
+    assert_empty exists.contradictions(snapshot, id)
+    assert_empty Array(snapshot.property_value(id, prop))
+
+    # 同じ前提で空の閉鎖も可能。辺を一つ加えれば必要な型が伝わり、存在が成立する。
+    world[id].close_property!(prop)
+    refute_empty exists.contradictions(world.reason, id)
+    world[id].open_property!(prop)
+    world.individual(:witness)
+    world[id].public_send("#{prop}=", [:witness])
+    assert exists.satisfied?(world.reason, id)
+  end
 
   def assert_entails(snapshot, subject, predicate, object)
     s, o = subject.to_sym, object.to_sym

@@ -13,8 +13,11 @@
   "rdfbased-sem-rdfs-subclass-trans": {"creator":"Michael Schneider","premise":[["c1","rdfs:subClassOf","c2"],["c2","rdfs:subClassOf","c3"]],"expected":[["c1","rdfs:subClassOf","c3"]]},
   "rdfbased-sem-rdfsext-domain-superclass": {"creator":"Michael Schneider","premise":[["c1","rdfs:subClassOf","c2"],["p","rdfs:domain","c1"]],"expected":[["p","rdfs:domain","c2"]]},
   "rdfbased-sem-rdfsext-range-superclass": {"creator":"Michael Schneider","premise":[["c1","rdfs:subClassOf","c2"],["p","rdfs:range","c1"]],"expected":[["p","rdfs:range","c2"]]},
+  "rdfbased-sem-restrict-allvalues-inst-obj": {"creator":"Michael Schneider","premise":[["w","p","x"],["w","rdf:type","z"],["z","owl:allValuesFrom","c"],["z","owl:onProperty","p"]],"expected":[["x","rdf:type","c"]]},
   "rdfbased-sem-restrict-hasvalue-inst-subj": {"creator":"Michael Schneider","premise":[["w","p","u"],["z","owl:hasValue","u"],["z","owl:onProperty","p"]],"expected":[["w","rdf:type","z"]]},
   "rdfbased-sem-restrict-somevalues-inst-subj": {"creator":"Michael Schneider","premise":[["w","p","x"],["x","rdf:type","c"],["z","owl:onProperty","p"],["z","owl:someValuesFrom","c"]],"expected":[["w","rdf:type","z"]]},
+  "WebOnt-allValuesFrom-001": {"creator":"Jeremy J. Carroll","premise":[["i","p","o"],["i","rdf:type","r"],["r","subClassOfAll","p","c"]],"expected":[["o","rdf:type","c"]]},
+  "WebOnt-allValuesFrom-002": {"creator":"Jeremy J. Carroll","premise":[["i","rdf:type","r"],["r","subClassOfAll","p","c"]],"expected":{"notEntailed":["i","someValuesFrom","p","c"]}},
   "WebOnt-differentFrom-001": {"creator":"Jos De Roo","premise":[["a","owl:differentFrom","b"]],"expected":[["b","owl:differentFrom","a"]]},
   "WebOnt-disjointWith-001": {"creator":"Jeremy J. Carroll","premise":[["A","owl:disjointWith","B"],["a","rdf:type","A"],["b","rdf:type","B"]],"expected":[["a","owl:differentFrom","b"]]}
 }

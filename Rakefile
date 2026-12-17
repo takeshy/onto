@@ -19,7 +19,7 @@ task :benchmark do
   ruby "-Ilib", "benchmark/reason.rb"
 end
 
-desc "Compare small cafe worlds with HermiT (requires JDK 17 and Maven)"
+desc "Compare cafe and library worlds with HermiT (requires JDK 17 and Maven)"
 task :hermit do
   ruby "-Ilib", "script/check_hermit.rb"
 end

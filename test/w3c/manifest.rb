@@ -19,8 +19,11 @@ module W3C
     rdfbased-sem-rdfs-subclass-trans
     rdfbased-sem-rdfsext-domain-superclass
     rdfbased-sem-rdfsext-range-superclass
+    rdfbased-sem-restrict-allvalues-inst-obj
     rdfbased-sem-restrict-hasvalue-inst-subj
     rdfbased-sem-restrict-somevalues-inst-subj
+    WebOnt-allValuesFrom-001
+    WebOnt-allValuesFrom-002
     WebOnt-differentFrom-001
     WebOnt-disjointWith-001
   ].freeze

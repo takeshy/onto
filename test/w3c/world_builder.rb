@@ -32,7 +32,7 @@ module W3C
       name
     end
 
-    def register(subject, predicate, object)
+    def register(subject, predicate, object, filler = nil)
       s, o = subject.to_sym, object.to_sym
       case predicate
       when "rdf:type"
@@ -53,10 +53,16 @@ module W3C
         @properties[o]
       when "rdfs:domain", "rdfs:range"
         @properties[s][predicate.delete_prefix("rdfs:").to_sym] = declare(o)
+      when "subClassOfAll"
+        # R ⊑ ∀p.C を R ⊑ Fresh, Fresh ≡ ∀p.C と表現する。逆の含意は追加しない。
+        restriction = :"Restriction_#{@classes.size}"
+        @properties[o]
+        @classes[declare(s)] << ["rdfs:subClassOf", restriction]
+        @classes[restriction] << ["owl:onProperty", o] << ["owl:allValuesFrom", declare(filler)]
       when "owl:onProperty"
         @properties[o]
         @classes[declare(s)] << [predicate, o]
-      when "owl:someValuesFrom"
+      when "owl:someValuesFrom", "owl:allValuesFrom"
         @classes[declare(s)] << [predicate, declare(o)]
       when "owl:hasValue"
         @types[o]
@@ -86,6 +92,7 @@ module W3C
               when "rdfs:subClassOf" then sub_class_of other
               when "owl:disjointWith" then disjoint_with other
               when "owl:someValuesFrom" then equivalent_to some_values_from(on_property, is_a: other)
+              when "owl:allValuesFrom" then equivalent_to all_values_from(on_property, is_a: other)
               when "owl:hasValue" then equivalent_to has_value(on_property, other)
               end
             end
