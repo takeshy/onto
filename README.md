@@ -20,6 +20,8 @@ ruby -Ilib examples/catalog.rb --shacl
 ruby -Ilib examples/catalog.rb --mermaid
 ```
 
+[保存と再検索の例](examples/archive.rb)は開発用の依存 gem が必要です。`bundle install` の後に `bundle exec ruby -Ilib examples/archive.rb` で実行できます。保存には一時ディレクトリを使います。
+
 [カフェの例](examples/cafe.rb)では、飲み物を先に登録し、あとで登録した原料からオーツミルク、ラテの順に分類します。`--turtle` と `--mermaid` は閉鎖後の状態を使います。`--mermaid` の概念名を省略すると `DairyFree` の図を出力します。`--shacl` はメニュー掲載用の検証規則を出力します。
 
 | 材料の状態 | ラテに追加されるメソッド |
@@ -47,7 +49,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.5.0.gem
+gem install ./pkg/onto-0.6.0.gem
 ```
 
 ## 最小例
@@ -291,6 +293,66 @@ puts diff.explain
 同じスキーマで作成した二つのスナップショットを ID ごとに比較します。`status` は `:added`、`:removed`、`:changed`、`:unchanged` のいずれかです。型は `added_types`、`removed_types`、`retained_types`、概念の公開メソッドは `added_methods`、`removed_methods` で確認できます。同名メソッドの提供元の変更は `changed_method_owners` に `{ label: [:Alpha, :Zeta] }` の形で入ります。
 
 明示した型と閉鎖状態の変更も比較します。個体間の相異性の宣言は `diff.added_different_pairs` と `diff.removed_different_pairs` で確認できます。宣言だけが変わり個体の事実や型に影響がない場合、`changed_ids` は空でも `diff.empty?` は `false` です。
+
+## 編集内容の保存と復元
+
+`world.save(path)` で編集中の事実を、`snapshot.save(path)` で推論時点の入力を JSON ファイルに保存できます。どちらも同じ形式を使います。復元には同じスキーマの `load_world` を使い、必要な時点で `reason` を呼びます。
+
+```ruby
+require "tmpdir"
+require_relative "examples/cafe"
+
+world = CafeDemo.new_world
+CafeDemo.close_ingredients(world)
+before = world.reason
+Dir.mktmpdir do |dir|
+  path = File.join(dir, "menu.json")
+  before.save(path)
+  restored = CafeDemo::CafeOntology.load_world(path)
+  before.diff(restored.reason).empty?   # => true
+  restored[:oat_latte].ingredients = [:espresso, :cow_milk]
+  restored.save(path)
+end
+```
+
+保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
+
+保存先の親ディレクトリは事前に作成してください。書き込みは同じディレクトリの一時ファイルを経由し、既存ファイルを置き換えます。複数の書き手の排他制御や履歴管理はありません。読み込みでは保存形式とスキーマの `prefix`、`version` が一致するか確認し、各値をスキーマに従って検査します。定義内容を自動比較する機能はないため、互換性のない変更時は `version` を更新してください。
+
+## SPARQL でスナップショットを検索する
+
+アプリケーションの Gemfile に次の行を追加して `bundle install` を実行します。ローカルへの JSON 保存・復元のみなら追加の依存 gem は不要です。
+
+```ruby
+gem "rdf-turtle", "~> 3.3"
+gem "sparql", "~> 3.3"
+```
+
+```ruby
+require_relative "examples/cafe"
+
+world = CafeDemo.new_world
+CafeDemo.close_ingredients(world)
+snapshot = world.reason
+query = "ASK { :oat_latte a :DairyFree }"
+snapshot.sparql(query)                    # => true
+snapshot.sparql(query, inferred: false)   # => false
+
+rows = snapshot.sparql(<<~SPARQL)
+  SELECT ?drink ?price WHERE {
+    ?drink a :DairyFree ; :price ?price .
+    FILTER (?price > 500)
+  }
+SPARQL
+rows.map { |row| [row[:drink].to_s, row[:price].object] }
+# => [["http://example.org/cafe#oat_latte", 850]]
+```
+
+`SELECT` は `RDF::Query::Solutions`、`ASK` は Ruby の真偽値を返します。`:` はスキーマの名前空間です。`rdf:`、`rdfs:`、`owl:`、`xsd:`、`skos:` も定義済みです。既定の検索対象はスキーマ、語彙、明示した事実、閉鎖公理、Onto が推論した型・祖先・関係です。`inferred: false` では `snapshot.to_turtle` の内容に限定します。
+
+クエリごとにメモリ上にグラフを作ります。`snapshot.to_rdf_graph` で独立した RDF グラフを直接取得する場合、既定では Turtle と同じ内容で、`inferred: true` で推論結果も含められます。どちらも元のスナップショットや保存データには影響しません。
+
+ローカルの `SELECT` と `ASK` が対象です。`FROM`、`SERVICE`、更新、外部エンドポイントへの接続には対応しません。実行時間やメモリ使用量の制限はないため、アプリケーションで管理するクエリを使ってください。
 
 ## 逆関係と推移関係
 
