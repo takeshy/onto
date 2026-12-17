@@ -7,8 +7,13 @@ module Onto
 
     attr_reader :changed_ids, :added_different_pairs, :removed_different_pairs
 
-    def initialize(before, after)
-      unless after.is_a?(Snapshot) && before.schema.equal?(after.schema)
+    def initialize(before, after, comparison: nil)
+      unless before.is_a?(Snapshot) && after.is_a?(Snapshot)
+        raise ArgumentError, "比較には二つの Snapshot が必要です"
+      end
+      preview = comparison.is_a?(SchemaDiff) && comparison.before.equal?(before.schema) &&
+                comparison.after.equal?(after.schema)
+      unless before.schema.equal?(after.schema) || preview
         raise ArgumentError, "同じスキーマの Snapshot が必要です"
       end
 
@@ -50,7 +55,9 @@ module Onto
         end
         next if change.status == :removed
 
-        change.removed_types.each { |type| lines << @after.explain(id, type) }
+        change.removed_types.each do |type|
+          lines << @after.explain(id, type) if @after.schema.concepts.key?(type)
+        end
       end
       lines.join("\n")
     end
@@ -98,7 +105,7 @@ module Onto
 
       def compare_methods(before, after, id)
         # 同じスキーマで所属する型が同じなら、概念の合成順も同じ。
-        if added_types.empty? && removed_types.empty?
+        if before.schema.equal?(after.schema) && added_types.empty? && removed_types.empty?
           @added_methods = @removed_methods = [].freeze
           @changed_method_owners = {}.freeze
           return
@@ -127,6 +134,7 @@ module Onto
         return :added unless old_record
         return :removed unless new_record
         return :changed unless added_types.empty? && removed_types.empty?
+        return :changed unless added_methods.empty? && removed_methods.empty? && changed_method_owners.empty?
         return :changed unless old_record.asserted_types == new_record.asserted_types
         return :changed unless old_record.closed_properties == new_record.closed_properties
 

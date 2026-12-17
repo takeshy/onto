@@ -158,6 +158,10 @@ module Onto
       World.new(self)
     end
 
+    def diff(other)
+      SchemaDiff.new(self, other)
+    end
+
     def load_world(path)
       Storage.load_world(self, path)
     end

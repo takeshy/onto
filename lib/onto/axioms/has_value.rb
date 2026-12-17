@@ -18,6 +18,12 @@ module Onto
         @schema = schema
       end
 
+      def schema_key
+        key = [:has_value, @prop, @value]
+        key << { include_narrower: true, candidates: @match.candidates.sort.freeze }.freeze if @include_narrower
+        key.freeze
+      end
+
       def satisfied?(ctx, id)
         !@match.witness(ctx, id).nil?
       end

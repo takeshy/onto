@@ -16,6 +16,10 @@ module Onto
         schema.ancestors_of(@forbidden)
       end
 
+      def schema_key
+        [:all_values_from_not, @prop, @forbidden].freeze
+      end
+
       def satisfied?(ctx, id)
         each_failure(ctx, id) { return false }
         true

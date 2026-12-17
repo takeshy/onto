@@ -14,6 +14,10 @@ module Onto
         schema.ancestors_of(@required)
       end
 
+      def schema_key
+        [:some_values_from, @prop, @required].freeze
+      end
+
       def satisfied?(ctx, id)
         !witness(ctx, id).nil?
       end

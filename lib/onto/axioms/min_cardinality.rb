@@ -17,6 +17,10 @@ module Onto
         schema.object_property!(@prop)
       end
 
+      def schema_key
+        [:min_cardinality, @prop, @minimum].freeze
+      end
+
       def satisfied?(ctx, id)
         !witnesses(ctx, values(ctx, id)).nil?
       end
