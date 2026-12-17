@@ -35,6 +35,7 @@ module Onto
           lines << ":#{spec.name} a owl:TransitiveProperty ." if spec.transitive
           lines << ":#{spec.name} a owl:SymmetricProperty ." if spec.symmetric
           lines << ":#{spec.name} a owl:FunctionalProperty ." if spec.functional
+          lines << ":#{spec.name} a owl:InverseFunctionalProperty ." if spec.inverse_functional
           spec.super_properties.each { |parent| lines << ":#{spec.name} rdfs:subPropertyOf :#{parent} ." }
           next unless spec.inverse_of
           next if spec.name > spec.inverse_of && schema.property!(spec.inverse_of).inverse_of

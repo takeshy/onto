@@ -72,6 +72,11 @@ module Onto
         schema.disjoint_pairs.add([name, Onto.name!(other)].sort.freeze)
       end
       mod.define_singleton_method(:equivalent_to) { |ax| meta.axioms << ax }
+      mod.define_singleton_method(:has_key) do |*properties|
+        raise ArgumentError, "has_key にプロパティを指定してください" if properties.empty?
+
+        meta.keys << properties.map { |prop| Onto.name!(prop) }
+      end
       mod.define_singleton_method(:union_of) { |*names| Axioms::UnionOf.new(*names) }
       mod.define_singleton_method(:intersection_of) { |*parts| Axioms::IntersectionOf.new(*parts) }
       mod.define_singleton_method(:complement_of) { |name| Axioms::ComplementOf.new(name) }

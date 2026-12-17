@@ -229,6 +229,10 @@ module Onto
                  end
         "#{source}により #{counted_values}は最大 #{number} 個です。"
       when :functional then ":#{predicate} は functional のため、値は最大 1 個です。"
+      when :inverse_functional then ":#{predicate} は inverse_functional のため、:#{subject} を指す個体は最大 1 個です。"
+      when :inverse_difference
+        "別個体が inverse_functional の :#{predicate} で指す :#{subject} と :#{object} は別個体です。"
+      when :has_key then ":#{subject} のキー（#{object.map(&:inspect).join('、')}）の各項目に共通の値があります。"
       when :same_as then ":#{subject} と :#{object} は同一個体です。"
       when :asserted_identity then ":#{subject} と :#{object} の同一性が明示されています。"
       when :same_type then "同一性により :#{subject} は :#{object} に属します。"

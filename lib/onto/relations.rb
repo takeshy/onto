@@ -3,7 +3,7 @@
 module Onto
   # 展開済みのグラフから明示した値と推論した値を区別して投影する。
   class Relations
-    attr_reader :unregistered_ranges, :functional_groups
+    attr_reader :unregistered_ranges, :functional_groups, :inverse_functional_sources
 
     EMPTY = {}.freeze
     private_constant :EMPTY
@@ -14,7 +14,9 @@ module Onto
       @proofs = {}
       @unregistered_ranges = []
       @functional_groups = []
-      graph = RelationClosure.new(schema, identity).expand(records, required)
+      closure = RelationClosure.new(schema, identity)
+      graph = closure.expand(records, required)
+      @inverse_functional_sources = closure.inverse_functional_sources
       store_results(graph, schema, records)
       @functional_groups.freeze
       @unregistered_ranges.freeze

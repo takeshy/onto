@@ -70,8 +70,16 @@ module Onto
       return if threshold.negative?
 
       if threshold >= 1
-        functional = @schema.super_properties_of(prop).find { |name| @schema.property!(name).functional }
-        return Evidence.new(:functional, id, functional, 1) if functional
+        @schema.super_properties_of(prop).each do |name|
+          spec = @schema.property!(name)
+          return Evidence.new(:functional, id, name, 1) if spec.functional
+
+          inverse = @schema.inverses[name]
+          if inverse && @schema.property!(inverse).inverse_functional
+            return Evidence.new(:inverse_functional, id, inverse, 1)
+          end
+          return Evidence.new(:inverse_functional, id, name, 1) if spec.symmetric && spec.inverse_functional
+        end
       end
       each_closed_bound(id, prop, threshold, qualifier) { |bound, _| return bound }
       required_upper_bound(id, prop, threshold, qualifier: qualifier, except: except)

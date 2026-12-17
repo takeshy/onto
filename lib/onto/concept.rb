@@ -8,7 +8,7 @@ module Onto
     private_constant :RESERVED_METHODS
 
     attr_reader :name, :mod, :parents, :axioms, :restrictions, :requirements,
-                :properties, :conditions, :annotations
+                :properties, :conditions, :annotations, :keys
 
     def initialize(name)
       @name = name
@@ -16,6 +16,7 @@ module Onto
       @annotations = []
       @parents, @axioms, @properties = [], [], []
       @restrictions = []
+      @keys = []
     end
 
     def finalize!(schema)
@@ -24,6 +25,13 @@ module Onto
 
         raise ArgumentError, "概念 :#{@name} の :#{method} は個体の識別・型照会に使う予約名です"
       end
+      # キーは所属が判明した個体同士に適用する。参照先の宣言は前方参照可。
+      @keys = @keys.map do |key|
+        key.uniq.sort_by do |prop|
+          spec = schema.property!(prop)
+          [spec.object? || spec.vocabulary ? 0 : 1, prop]
+        end.freeze
+      end.uniq.sort.freeze
       # 所属から適用する制約と、所属を導出する同値定義を分ける。
       @requirements = (@axioms + @restrictions).freeze
       @refutable = @requirements.select { |rule| rule.respond_to?(:refutation) }.freeze
@@ -64,6 +72,10 @@ module Onto
 
     def to_turtle
       lines = [":#{@name} a owl:Class ."]
+      @keys.each do |key|
+        properties = key.map { |prop| ":#{prop}" }.join(" ")
+        lines << ":#{@name} owl:hasKey ( #{properties} ) ."
+      end
       @parents.each { |p| lines << ":#{@name} rdfs:subClassOf :#{p} ." }
       @restrictions.each { |ax| lines << ":#{@name} rdfs:subClassOf #{ax.to_turtle_expr} ." }
       unless @axioms.empty?

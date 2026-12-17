@@ -92,6 +92,29 @@ module Onto
     # 閉鎖の検査からさらに閉鎖をたどらない。自己参照や循環でも停止する。
     def direct_difference(left, right)
       return if left == right
+
+      basic_difference(left, right) || inverse_difference(left, right)
+    end
+
+    def inverse_difference(left, right)
+      @relations.inverse_functional_sources.each do |prop, incoming|
+        next unless incoming.key?(left) && incoming.key?(right)
+
+        incoming[left].each do |a, edge|
+          incoming[right].each do |b, other|
+            # 始点の相異性は直接の証拠だけを使い、自己参照や循環で同じ仮定に戻らない。
+            difference = basic_difference(a, b)
+            next unless difference
+
+            return Evidence.new(:inverse_difference, left, prop, right, [edge, other, difference])
+          end
+        end
+      end
+      nil
+    end
+
+    def basic_difference(left, right)
+      return if left == right
       proof = known_difference(left, right)
       return proof if proof
 

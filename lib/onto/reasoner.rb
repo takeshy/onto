@@ -28,9 +28,11 @@ module Onto
       required_domains = {}
       expressions = []
       has_singles = false
+      keys = {}
       bounds = {}
       has_closures = @records.each_value.any? { |record| !record.closed_properties.empty? }
       @schema.concepts.each do |type, meta|
+        keys[type] = meta.keys unless meta.keys.empty?
         meta.requirements.grep(Axioms::ClassExpression).each { |rule| expressions << [meta, rule] }
         rules = meta.requirements.grep(Axioms::HasValue)
         data = meta.requirements.grep(Axioms::DataValuesFrom).select(&:some?)
@@ -57,6 +59,9 @@ module Onto
         domain_added = infer_required_domains(required_domains)
         counted = propagate_bounds(bounds)
         merged = infer_identity(has_singles)
+        keys.each do |type, declarations|
+          declarations.each { |key| merged = true if infer_key(type, key) }
+        end
         shared = share_types
         additions = value_rules.empty? ? [] : required_values(value_rules)
         refresh = merged || counted || !additions.empty?
@@ -221,9 +226,62 @@ module Onto
       changed
     end
 
-    # 大域的な functional と、個体の型や閉鎖から判明した上限 1 を検査する。
+    # 項目ごとに値を索引化し、候補の少ない項目から照合する。多値の直積は作らない。
+    def infer_key(type, key)
+      index = key.to_h { |prop| [prop, {}] }
+      changed = false
+      @types_map.each do |id, types|
+        next unless types.include?(type)
+
+        values = key.to_h { |prop| [prop, Array(property_value(id, prop)).uniq] }
+        next if values.any? { |_, list| list.empty? }
+
+        lists = values.map { |prop, list| index[prop].values_at(*list).compact }
+        candidates = lists.min_by { |groups| groups.sum(&:size) }.flatten(1).uniq
+        covered = false
+        candidates.each do |other|
+          # 全項目の値が既存の候補に含まれる行は、以降の照合でもその候補で代用できる。
+          covered = values.all? { |prop, list| (list - Array(property_value(other, prop))).empty? }
+          unless same_as?(other, id)
+            match = key_match(type, key, values, other, id)
+            changed = true if match && @identity.connect(other, id, [match])
+          end
+          break if covered
+        end
+        next if covered
+
+        values.each do |prop, list|
+          list.each { |value| (index[prop][value] ||= []) << id }
+        end
+      end
+      changed
+    end
+
+    def key_match(type, key, values, other, id)
+      facts = [evidence(other, type), evidence(id, type)]
+      values.each do |prop, list|
+        common = list & Array(property_value(other, prop))
+        return if common.empty?
+
+        facts << value_evidence(other, prop, common.first) << value_evidence(id, prop, common.first)
+      end
+      Evidence.new(:has_key, type, :has_key, key, facts)
+    end
+
+    # functional は終点を、inverse_functional は始点を同一視する。
     def infer_identity(has_singles)
       changed = false
+      @relations.inverse_functional_sources.each do |prop, targets|
+        targets.each do |target, sources|
+          next if sources.size < 2
+
+          first, *others = sources.values
+          limit = Evidence.new(:inverse_functional, target, prop, 1)
+          others.each do |other|
+            changed = true if @identity.connect(first.subject, other.subject, [limit, first, other])
+          end
+        end
+      end
       @relations.functional_groups.each do |edges|
         first = edges.first
         limit = Evidence.new(:functional, first.subject, first.predicate, 1)
@@ -525,6 +583,11 @@ module Onto
     def index_differences(index, source, targets, restricted)
       return if targets.size < 2
 
+      @relations.inverse_functional_sources.each_value do |incoming|
+        targets.each do |target|
+          incoming[target]&.each_key { |id| (index[id] ||= []) << source }
+        end
+      end
       closures = targets.flat_map { |id| @records[id]&.closed_properties&.to_a || [] }
       (closures | restricted).each do |prop|
         targets.each do |target|

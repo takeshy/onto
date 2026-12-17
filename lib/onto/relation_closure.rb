@@ -15,7 +15,9 @@ module Onto
       @pending = []
       @transitive = Set.new
       schema.properties.each_value do |spec|
-        if !identity.empty? || spec.functional || spec.transitive || spec.symmetric || schema.inverses.key?(spec.name)
+        @incoming[spec.name] = {} if spec.inverse_functional
+        if !identity.empty? || spec.functional || spec.inverse_functional || spec.transitive ||
+           spec.symmetric || schema.inverses.key?(spec.name)
           @graph[spec.name] = {}
         end
         spec.super_properties.each do |parent|
@@ -57,6 +59,13 @@ module Onto
         @transitive.clear
       end
       @graph
+    end
+
+    def inverse_functional_sources
+      @incoming.select { |prop, _| @schema.property!(prop).inverse_functional }.each_value do |targets|
+        targets.each_value(&:freeze)
+        targets.freeze
+      end.freeze
     end
 
     private

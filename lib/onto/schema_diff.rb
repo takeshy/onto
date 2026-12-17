@@ -107,6 +107,7 @@ module Onto
       compare(path + [:parents], :reasoning, left.parents, right.parents)
       compare(path + [:axioms], :reasoning, axioms(left.axioms), axioms(right.axioms))
       compare(path + [:restrictions], :reasoning, axioms(left.restrictions), axioms(right.restrictions))
+      compare(path + [:keys], :reasoning, left.keys, right.keys)
       compare(path + [:annotations], :metadata, annotations(left), annotations(right))
       compare(path + [:properties], :api, left.properties.sort.freeze, right.properties.sort.freeze)
       members(path + [:method], methods_of(left), methods_of(right), :api, :api) do |key, old_args, new_args|
@@ -139,7 +140,7 @@ module Onto
       compare(path + [:vocabulary], :storage, left.vocabulary, right.vocabulary)
       compare(path + [:multiple], right.multiple == false ? :storage : :api, left.multiple, right.multiple)
       compare(path + [:inverse_of], :reasoning, before.inverses[left.name], after.inverses[right.name])
-      %i[domain range transitive symmetric super_properties functional].each do |field|
+      %i[domain range transitive symmetric super_properties functional inverse_functional].each do |field|
         compare(path + [field], :reasoning, left.public_send(field), right.public_send(field))
       end
     end
