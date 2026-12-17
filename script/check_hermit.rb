@@ -10,6 +10,7 @@ require_relative "../examples/accounts"
 require_relative "../examples/sets"
 require_relative "../examples/prices"
 require_relative "../examples/service"
+require_relative "../examples/tasting"
 
 module HermitComparison
   module_function
@@ -130,6 +131,19 @@ module HermitComparison
     world
   end
 
+  def generate_tasting(random)
+    world = TastingDemo::Menu.new_world
+    type = %i[Box TastingBox HasDrinkChoice HasNonCoffee CoffeeFreeBox].sample(random: random)
+    box = world.individual(:box, type: type)
+    box.items = %i[a b c].sample(random.rand(4), random: random)
+    box.close_property!(:items) if random.rand(2).zero?
+    %i[a b c].each do |id|
+      item = [[], :Drink, :Coffee, :Tea, :Snack, :NoCoffee, :DrinkChoice].sample(random: random)
+      world.individual(id, type: item)
+    end
+    world
+  end
+
   def classify(world, exclusions: false)
     snap = world.reason
     raise "Turtle differs from original facts" unless snap.to_turtle == world.to_turtle
@@ -226,6 +240,20 @@ module HermitComparison
     cases["service-forced"][:coffee].assert_type!(:NotDineIn)
     cases["service-conflict"] = ServiceDemo.new_world
     cases["service-conflict"][:coffee].assert_type!(:OutsideCafe)
+    cases["tasting-open"] = TastingDemo.new_world
+    cases["tasting-tea"] = TastingDemo.new_world
+    cases["tasting-tea"][:sample].assert_type!(:NoCoffee)
+    cases["tasting-conflict"] = TastingDemo.new_world
+    cases["tasting-conflict"][:sample].assert_type!(:Snack)
+    cases["tasting-unnamed"] = TastingDemo::Menu.new_world
+    cases["tasting-unnamed"].individual(:a, type: [:HasDrinkChoice, :CoffeeFreeBox])
+    cases["tasting-unnamed"].individual(:b, type: [:TastingBox, :HasNonCoffee])
+    cases["tasting-single"] = TastingDemo::Menu.new_world
+    cases["tasting-single"].individual(:sample)
+    cases["tasting-single"].individual(:box, type: :HasDrinkChoice) do |box|
+      box.items = [:sample]
+      box.close_property!(:items)
+    end
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -240,6 +268,8 @@ module HermitComparison
     count.times { |i| cases["prices-#{i}"] = generate_prices(prices) }
     service = Random.new(seed)
     count.times { |i| cases["service-#{i}"] = generate_service(service) }
+    tasting = Random.new(seed)
+    count.times { |i| cases["tasting-#{i}"] = generate_tasting(tasting) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each { |name, world| File.binwrite(File.join(dir, "#{name}.ttl"), world.to_turtle) }
@@ -261,7 +291,8 @@ module HermitComparison
         "#{name}: HermiT only #{expected - actual}, Onto only #{actual - expected}"
       end
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
-           "prices=#{count} service=#{count} total=#{cases.size} inconsistent=#{conflicts} mismatches=#{failures.size}"
+           "prices=#{count} service=#{count} tasting=#{count} total=#{cases.size} " \
+           "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")
         warn cases.fetch(failures.first.split(':').first).to_turtle
