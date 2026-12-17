@@ -109,6 +109,9 @@ module CafeDemo
     drink = initial[:oat_latte]
     puts "#{drink.label}  #{drink.coffee_badge}  #{drink.blend_badge}"
     puts initial.explain_not(:oat_latte, :DairyFree)
+    MenuProfile.validate(initial).violations.each do |issue|
+      puts "掲載前の確認  #{issue.id}  #{issue.message}"
+    end
 
     puts "\n2. 原料と材料を閉鎖"
     close_ingredients(world)
@@ -116,13 +119,17 @@ module CafeDemo
     latte = before[:oat_latte]
     puts "oat_milk の型は #{before[:oat_milk].all_types.join(', ')}"
     puts "#{latte.label}  #{latte.coffee_badge}  #{latte.blend_badge}  #{latte.allergy_badge}"
+    puts "掲載条件を満たすか  #{MenuProfile.validate(before).valid?}"
+    puts "乳製品不使用の飲料  #{before.instances_of(:DairyFree).map(&:id).join(', ')}"
+    puts "オーツ麦を原料とする材料  #{before.subjects(:made_from, :oats).map(&:id).join(', ')}"
+    puts before.explain_method(:oat_latte, :allergy_badge)
 
     puts "\n3. オーツミルクを牛乳に変更"
     world[:oat_latte].ingredients = [:espresso, :cow_milk]
     after = world.reason
     changed = after[:oat_latte]
     puts "#{changed.label}  #{changed.coffee_badge}  #{changed.blend_badge}"
-    puts after.explain_not(:oat_latte, :DairyFree)
+    puts before.diff(after).explain
     puts "変更後に乳製品不使用バッジを表示できるか  #{changed.respond_to?(:allergy_badge)}"
     puts "変更前のバッジ  #{latte.allergy_badge}"
   end

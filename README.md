@@ -41,7 +41,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.2.0.gem
+gem install ./pkg/onto-0.3.0.gem
 ```
 
 ## 最小例
@@ -94,9 +94,95 @@ puts before[:latte].ingredients.first.id  # oats
 puts after[:latte].ingredients.first.id   # milk
 ```
 
+## スナップショットの活用
+
+次の例はリポジトリのルートで `ruby -Ilib` を使い、上から順に実行できます。
+
+### 型と参照から検索する
+
+```ruby
+require_relative "examples/cafe"
+
+world = CafeDemo.new_world
+draft = world.reason
+CafeDemo.close_ingredients(world)
+before = world.reason
+
+before.instances_of(:DairyFree).select { |drink| drink.price <= 850 }.map(&:id)
+# => [:oat_latte]
+before.subjects(:made_from, :oats).map(&:id)
+# => [:oat_milk]
+before.subjects(:ingredients, before[:oat_milk]).map(&:id)
+# => [:oat_latte]
+```
+
+`instances_of` は明示・継承・推論による所属を含みます。`subjects` は値を一つ指定し、参照元を個体ごとに一度返します。未登録の参照先は ID で、リテラルは宣言した型の値で検索できます。どちらも同じスナップショット内の個体を登録順に並べた凍結済みの配列を返します。
+
+### 業務上の入力条件を検査する
+
+```ruby
+menu = Onto.profile(CafeDemo::CafeOntology) do
+  target :Drink do
+    required :price
+    min_value :price, 0
+    required :ingredients
+    registered :ingredients
+    closed :ingredients
+  end
+end
+
+report = menu.validate(draft)
+report.violations.map { |v| [v.id, v.property, v.rule] }
+# => [[:oat_latte, :ingredients, :closed]]
+menu.validate(before).valid?  # => true
+```
+
+同じスキーマのスナップショットに複数のプロファイルを適用できます。検査対象には継承・推論で所属した個体も含みます。違反の `value` には該当する値、`message` には説明が入ります。
+
+| 規則 | 検査内容 |
+| --- | --- |
+| `required` | 未設定・`nil`・空配列を検出。`false`、0、空文字列は値として扱う |
+| `min_value` | 指定した整数の下限を各値に適用 |
+| `registered` | 参照先の ID がすべて登録済みか検査 |
+| `closed` | オブジェクトプロパティが閉鎖されているか検査 |
+
+たとえば材料を空にして閉鎖した Drink は、全称条件を満たすため DairyFree と推論されます。同時に掲載用の `required :ingredients` は材料不足を報告します。論理的不整合は `world.reason` の時点で `Onto::InconsistencyError` になります。
+
+### 型とメソッドの根拠をたどる
+
+```ruby
+puts before.explain(:oat_latte, :DairyFree)
+puts before.explain_method(:oat_latte, :allergy_badge)
+proof = before.evidence(:oat_latte, :DairyFree)
+proof.kind             # => :inferred
+proof.to_h[:premises].map { |p| p[:kind] }
+# => [:asserted, :all_values_from_not]
+puts proof.to_mermaid
+```
+
+型の根拠は `:asserted`（明示）、`:inherited`（継承）、`:inferred`（推論）、`:unproven`（未成立）で区別します。未成立のときは不足する事実や反例を返します。導出に複数の経路がある場合は、最初にその型を得た根拠を記録します。`proof.to_text` と `proof.to_mermaid` は前提を再帰的に表示し、共通部分を一度だけ展開します。`explain_method` は実際に選ばれた公開メソッドの提供元から根拠をたどります。概念が提供する公開メソッドが見つからない場合は `ArgumentError` になります。
+
+### 編集による影響を比較する
+
+```ruby
+world[:oat_latte].ingredients = [:espresso, :cow_milk]
+after = world.reason
+diff = before.diff(after)
+diff.changed_ids                         # => [:oat_latte]
+diff[:oat_latte].removed_types           # => [:DairyFree]
+diff[:oat_latte].removed_methods         # => [:allergy_badge]
+diff[:oat_latte].changed_properties[:ingredients]
+# => [[:espresso, :oat_milk], [:espresso, :cow_milk]]
+puts diff.explain
+```
+
+同じスキーマで作成した二つのスナップショットを ID ごとに比較します。`status` は `:added`、`:removed`、`:changed`、`:unchanged` のいずれかです。型は `added_types`、`removed_types`、`retained_types`、概念の公開メソッドは `added_methods`、`removed_methods` で確認できます。同名メソッドの提供元の変更は `changed_method_owners` に `{ label: [:Alpha, :Zeta] }` の形で入ります。
+
+明示した型と閉鎖状態の変更も比較します。個体間の相異性の宣言は `diff.added_different_pairs` と `diff.removed_different_pairs` で確認できます。宣言だけが変わり個体の事実や型に影響がない場合、`changed_ids` は空でも `diff.empty?` は `false` です。
+
 ## 推論と編集
 
-0.2 では、個体の識別と型照会に使う `id`、`asserted_types`、`inferred_types`、`all_types`、`is_a?`、`kind_of?`、`respond_to?` を予約しています。概念やその中で読み込む Module にこれらのメソッドがあると、`Onto.define` は `ArgumentError` を送出します。移行時は、たとえば商品番号を返す `id` を `product_id` に改名してください。
+0.2 以降は、個体の識別と型照会に使う `id`、`asserted_types`、`inferred_types`、`all_types`、`is_a?`、`kind_of?`、`respond_to?` を予約しています。概念やその中で読み込む Module にこれらのメソッドがあると、`Onto.define` は `ArgumentError` を送出します。移行時は、たとえば商品番号を返す `id` を `product_id` に改名してください。
 
 - `Onto.define` は概念を Ruby の Module として定義し、定義完了時にスキーマを凍結します。概念名は Ruby の定数名にできる Symbol、個体 ID は `:latte` のような Symbol を使います。
 - `sub_class_of` は親の型とメソッドを継承します。`disjoint_with` は対称で、双方の子孫に適用されます。前方参照も可能です。
@@ -179,7 +265,7 @@ bundle exec rake build
 
 テストには Minitest を使います。ビルドした gem は `pkg/` に出力されます。
 
-推論は [Reasoner](lib/onto/reasoner.rb)、定義全体の条件は [ConceptMeta](lib/onto/concept.rb) が扱います。公理を追加するときは [AllValuesFromNot](lib/onto/axioms/all_values_from_not.rb) を参考に、判定・未成立の説明・Turtle 式・Mermaid の線を同じクラスにまとめます。型の追加によって成立済みの判定が覆らないようにし、矛盾の検査は不動点に到達してから行います。
+推論は [Reasoner](lib/onto/reasoner.rb)、定義全体の条件は [ConceptMeta](lib/onto/concept.rb) が扱います。公理を追加するときは [AllValuesFromNot](lib/onto/axioms/all_values_from_not.rb) を参考に、判定・成立時の根拠（`evidence`）・未成立の説明・Turtle 式・Mermaid の線を同じクラスにまとめます。型の追加によって成立済みの判定が覆らないようにし、矛盾の検査は不動点に到達してから行います。
 
 ## ライセンス
 
