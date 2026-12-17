@@ -11,10 +11,41 @@ module Onto
     NEGATIVE_FORMAT = "onto/world/3"
     NEGATIVE_TYPE_FORMAT = "onto/world/4"
     SOURCE_FORMAT = "onto/world/5"
+    FACT_DIFF_FORMAT = "onto/fact-diff/1"
 
     module_function
 
     def save(path, schema, records, differences, identities, sources)
+      write_json(path, world_data(schema, records, differences, identities, sources))
+    end
+
+    def load_world(schema, path)
+      restore_world(schema, read_json(path))
+    end
+
+    def save_fact_diff(path, diff)
+      write_json(path, { format: FACT_DIFF_FORMAT, before: state_data(diff.before), after: state_data(diff.after) })
+    end
+
+    def load_fact_diff(schema, path)
+      data = read_json(path)
+      fields!(data, %w[format before after])
+      raise ArgumentError, "未対応の入力差分の保存形式です" unless data["format"] == FACT_DIFF_FORMAT
+
+      # 不整合を解消する差分もあるため、復元時には推論しない。
+      before, after = %w[before after].map do |side|
+        restore_world(schema, data.fetch(side))
+      rescue ArgumentError => e
+        raise ArgumentError, "入力差分の #{side} が不正です: #{e.message}"
+      end
+      before.fact_diff(after)
+    end
+
+    def state_data(state)
+      world_data(state.schema, state.records, state.different_pairs, state.asserted_identity_pairs, state.sources)
+    end
+
+    def world_data(schema, records, differences, identities, sources)
       data = {
         format: FORMAT, prefix: schema.prefix, version: schema.version,
         records: records.values.map do |record|
@@ -52,6 +83,10 @@ module Onto
           record.fact_sources.map { |key, ids| [record.id, *key, ids] }
         end
       end
+      data
+    end
+
+    def write_json(path, data)
       target = File.expand_path(path)
       Tempfile.create([".onto-", ".json"], File.dirname(target)) do |file|
         file.binmode
@@ -64,8 +99,13 @@ module Onto
       target
     end
 
-    def load_world(schema, path)
-      data = JSON.parse(File.binread(path))
+    def read_json(path)
+      JSON.parse(File.binread(path))
+    rescue JSON::ParserError => e
+      raise ArgumentError, "保存した JSON が不正です: #{e.message}"
+    end
+
+    def restore_world(schema, data)
       fields = %w[format prefix version records different]
       case data.is_a?(Hash) && data["format"]
       when FORMAT then fields!(data, fields)
@@ -125,8 +165,6 @@ module Onto
       end
       list(data.fetch("citations", [])).each { |entry| restore_citation(world, ids, entry) }
       world
-    rescue JSON::ParserError => e
-      raise ArgumentError, "保存した JSON が不正です: #{e.message}"
     end
 
     def restore_citation(world, ids, entry)

@@ -311,6 +311,10 @@ module Onto
       Storage.load_world(self, path)
     end
 
+    def load_fact_diff(path)
+      Storage.load_fact_diff(self, path)
+    end
+
     def world_from_turtle(text)
       require_relative "importers/turtle"
       Importers::Turtle.new(self).read(text)

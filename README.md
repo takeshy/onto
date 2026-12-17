@@ -74,7 +74,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.49.0.gem
+gem install ./pkg/onto-0.50.0.gem
 ```
 
 ## 商品・顧客・注文の定義を再利用する
@@ -856,7 +856,41 @@ updated.snapshot[:oat_latte].respond_to?(:allergy_badge)  # => false
 - 適用先は同じスキーマで、差分の変更前と `same_facts?` が成立する World に限ります。別の個体の変更も競合として扱います。`result.stale?` が真なら適用を止め、`result.input_diff` に想定した入力から実際の入力への差分を返します。
 - 取り消しも通常の適用と同じ検査を通ります。変更前に矛盾があっても、矛盾を解消する差分は適用できます。その矛盾を復活させる取り消しは拒否されます。`validate:` と `strict_methods:` は適用ごとに指定します。
 - `world.transaction(changes: changes, validate: profile)` でも適用できます。編集ブロックとの併用はできません。戻り値は `Onto::TransactionResult` です。成功後は `world[id]` で編集用 Record を取り直してください。
-- 差分は比較時点の両方の World の明示事実を凍結して保持します。個体の追加・削除、順序、未設定と nil、出典や閉鎖状態も復元します。推論結果は毎回計算します。差分を保持するメモリは全個体数に応じて増えるため、履歴を残す場合は保持する件数を決めてください。差分自体のファイル保存と自動マージは対象外です。
+- 差分は比較時点の両方の World の明示事実を凍結して保持します。個体の追加・削除、順序、未設定と nil、出典や閉鎖状態も復元します。推論結果は毎回計算します。差分を保持するメモリは全個体数に応じて増えるため、履歴を残す場合は保持する件数を決めてください。自動マージは行いません。
+
+### 入力差分を JSON に保存して後から適用する
+
+0.50 から `changes.save(path)` で変更案を保存し、`schema.load_fact_diff(path)` で不変の `Onto::FactDiff` を復元できます。たとえば次のように、価格変更を保存した後に読み直して適用し、元の価格に戻せます。
+
+```ruby
+require "tmpdir"
+require_relative "examples/shop"
+
+shop = ShopDemo.world
+shop[:order].pickup = "12:00"
+proposal = shop.dup
+proposal[:coffee].price = 650
+
+Dir.mktmpdir do |dir|
+  path = File.join(dir, "price-change.json")
+  shop.fact_diff(proposal).save(path)
+  changes = ShopDemo::Shop.load_fact_diff(path)
+  puts changes.explain
+
+  result = changes.apply_to(shop, validate: ShopDemo::Checkout)
+  if result.committed?
+    puts shop[:coffee].price # => 650
+    undo = changes.reverse.apply_to(shop, validate: ShopDemo::Checkout)
+    puts shop[:coffee].price if undo.committed? # => 500
+  elsif result.stale?
+    puts result.input_diff.explain
+  end
+end
+```
+
+- JSON の形式は `onto/fact-diff/1` です。`before` と `after` にそれぞれの時点の全個体の明示事実と出典を収録します。変更のない個体も両方に含むため、ファイルのサイズと共有する情報の範囲に注意してください。
+- 各時点に必要な `onto/world/1`〜`onto/world/5` の形式を個別に選びます。読み込み時に両方の `prefix`、`version`、各項目を検査します。World 単体のファイルには従来どおり `schema.load_world(path)` を使います。
+- 読み込みだけでは推論も編集も行いません。不整合を解消する変更案も保存できます。推論結果、Ruby のメソッド、検証プロファイルは保存しません。後で適用する際も同じスキーマを用意し、必要な `validate:` と `strict_methods:` を指定してください。互換性のない定義変更時にはスキーマの `version` を更新してください。
 
 ### 変更案を分岐させる
 
@@ -926,7 +960,7 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.49 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。0.50 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
 | 形式 | 保存する条件 | 読み込み |
 | --- | --- | --- |

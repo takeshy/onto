@@ -57,6 +57,10 @@ module Onto
 
     def reverse = self.class.new(after, before)
 
+    def save(path)
+      Storage.save_fact_diff(path, self)
+    end
+
     def apply_to(world, validate: nil, strict_methods: false)
       raise ArgumentError, "適用先には World が必要です" unless world.is_a?(World)
       raise ArgumentError, "入力差分と編集ブロックは同時に指定できません" if block_given?

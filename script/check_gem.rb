@@ -41,9 +41,24 @@ Dir.mktmpdir("onto-gem-") do |dir|
     after = copy.reason
     abort if after[:oat_latte].respond_to?(:allergy_badge)
     abort unless before[:oat_latte].respond_to?(:allergy_badge)
+    world.fact_diff(copy).save("menu-change.json")
     abort if Gem.loaded_specs.key?("rdf-turtle") || Gem.loaded_specs.key?("sparql")
   RUBY
   run.call("-e", smoke)
+
+  # 別プロセスで同じスキーマを定義し直し、保存した入力差分を適用・取り消しする。
+  run.call("-e", <<~'RUBY')
+    require "onto"
+    require File.join(Gem.loaded_specs.fetch("onto").full_gem_path, "examples", "cafe")
+    schema = CafeDemo::CafeOntology
+    target = schema.load_world("cafe.json")
+    change = schema.load_fact_diff("menu-change.json")
+    applied = change.apply_to(target, validate: CafeDemo::MenuProfile)
+    abort unless applied.committed? && !applied.snapshot[:oat_latte].respond_to?(:allergy_badge)
+    undone = change.reverse.apply_to(target, validate: CafeDemo::MenuProfile)
+    abort unless undone.committed? && undone.snapshot[:oat_latte].respond_to?(:allergy_badge)
+    abort unless target.same_facts?(schema.load_world("cafe.json"))
+  RUBY
 
   examples = File.join(dir, "gems", package.spec.full_name, "examples")
   [

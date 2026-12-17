@@ -2,6 +2,7 @@
 
 require_relative "provenance"
 require_relative "shop"
+require "tmpdir"
 
 if $PROGRAM_NAME == __FILE__
   cafe = ProvenanceDemo.new_world
@@ -44,7 +45,11 @@ if $PROGRAM_NAME == __FILE__
 
   proposed = shop.dup
   proposed[:coffee].price = 700
-  price_change = shop.fact_diff(proposed)
+  price_change = Dir.mktmpdir do |dir|
+    path = File.join(dir, "price-change.json")
+    shop.fact_diff(proposed).save(path)
+    ShopDemo::Shop.load_fact_diff(path)
+  end
   updated = price_change.apply_to(shop, validate: ShopDemo::Checkout)
   abort "Price update failed" unless updated.committed?
   restored = price_change.reverse.apply_to(shop, validate: ShopDemo::Checkout)
