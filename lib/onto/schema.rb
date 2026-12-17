@@ -10,12 +10,38 @@ module Onto
       @disjoint_pairs = Set.new
     end
 
+    def title(value = nil)
+      return @title if value.nil?
+
+      @title = Annotation.text(value)
+    end
+
+    def version(value = nil)
+      return @version if value.nil?
+
+      @version = Annotation.text(value)
+    end
+
+    def lookup(text, lang: nil)
+      tag = Annotation.language(lang)
+      @concepts.values.filter_map do |meta|
+        match = meta.annotations.any? do |entry|
+          entry.kind != :definition && entry.text == text && (tag.nil? || entry.lang == tag)
+        end
+        meta.mod if match
+      end.freeze
+    end
+
     def concept(name, &block)
       raise ArgumentError, "概念の重複: #{name}" if @concepts.key?(name)
 
       schema = self
       meta = ConceptMeta.new(Onto.name!(name))
       mod = meta.mod
+      mod.define_singleton_method(:meta) { meta }
+      %i[pref_label alt_label definition].each do |kind|
+        mod.define_singleton_method(kind) { |text, lang: nil| meta.annotate(kind, text, lang) }
+      end
       mod.define_singleton_method(:sub_class_of) { |parent| meta.parents << Onto.name!(parent) }
       mod.define_singleton_method(:disjoint_with) do |other|
         schema.disjoint_pairs.add([name, Onto.name!(other)].sort.freeze)

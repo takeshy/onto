@@ -4,6 +4,9 @@ require "onto"
 
 module CafeDemo
   CafeOntology = Onto.define(prefix: "http://example.org/cafe#") do
+    title "カフェ商品オントロジー"
+    version "1.0"
+
     concept :Drink do
       property :ingredients, type: :object, multiple: true
       property :price, type: :integer
@@ -61,6 +64,10 @@ module CafeDemo
     end
 
     concept :DairyFree do
+      pref_label "乳製品不使用", lang: :ja
+      pref_label "Dairy-free", lang: :en
+      alt_label "乳製品なし", lang: :ja
+      definition "すべての材料が乳製品と排他的な飲料", lang: :ja
       sub_class_of :Drink
       equivalent_to all_values_from(:ingredients, not_a: :Dairy)
 
@@ -120,7 +127,8 @@ module CafeDemo
     puts "oat_milk の型は #{before[:oat_milk].all_types.join(', ')}"
     puts "#{latte.label}  #{latte.coffee_badge}  #{latte.blend_badge}  #{latte.allergy_badge}"
     puts "掲載条件を満たすか  #{MenuProfile.validate(before).valid?}"
-    puts "乳製品不使用の飲料  #{before.instances_of(:DairyFree).map(&:id).join(', ')}"
+    category = CafeOntology.lookup("乳製品なし", lang: :ja).first.meta
+    puts "#{category.label(:ja)}の飲料  #{before.instances_of(category.name).map(&:id).join(', ')}"
     puts "オーツ麦を原料とする材料  #{before.subjects(:made_from, :oats).map(&:id).join(', ')}"
     puts before.explain_method(:oat_latte, :allergy_badge)
 
