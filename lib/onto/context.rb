@@ -188,6 +188,10 @@ module Onto
       @relations.inferred(id)
     end
 
+    def negative_property_proof(id, prop, value)
+      @relations.negatives.proof(id, prop, value)
+    end
+
     def relation_evidence(id, prop, value)
       @schema.object_property!(prop)
       value_evidence(id, prop, value)

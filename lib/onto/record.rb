@@ -4,13 +4,17 @@ module Onto
   # 編集は代入で行う。配列・文字列は入力時にコピーし、入れ物も値も凍結する。
   # 編集のたびに該当する入れ物を交換するので、過去の Record と安全に共有できる。
   class Record
-    attr_reader :id, :props, :asserted_types, :closed_properties
+    NO_NEGATIVES = Set.new.freeze
+    private_constant :NO_NEGATIVES
+
+    attr_reader :id, :props, :asserted_types, :closed_properties, :negative_assertions
 
     def initialize(id:, schema:, asserted_types: [])
       @id = Onto.name!(id)
       @schema = schema
       @props = {}.freeze
       @closed_properties = Set.new.freeze
+      @negative_assertions = NO_NEGATIVES
       @asserted_types = Set.new(Array(asserted_types)).freeze
       @asserted_types.each { |t| schema.ancestors_of(t) }
     end
@@ -22,6 +26,16 @@ module Onto
 
     def retract_type!(name)
       @asserted_types = (@asserted_types - [name]).freeze
+    end
+
+    def assert_not!(prop, value)
+      pair = [prop, ValueMatch.new(@schema, prop, value).expected].freeze
+      @negative_assertions = (@negative_assertions | [pair]).freeze
+    end
+
+    def retract_not!(prop, value)
+      pair = [prop, ValueMatch.new(@schema, prop, value).expected].freeze
+      @negative_assertions = (@negative_assertions - [pair]).freeze
     end
 
     def close_property!(prop)

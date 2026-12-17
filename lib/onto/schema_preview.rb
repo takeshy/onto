@@ -64,6 +64,17 @@ module Onto
       rescue ArgumentError => e
         issue(:facts, record.id, name, e.message)
       end
+      record.negative_assertions.each do |name, value|
+        old = schema.property!(name)
+        new_spec = world.schema.property!(name)
+        if old.type != new_spec.type || old.vocabulary != new_spec.vocabulary
+          issue(:facts, record.id, name, "否定した値の型または参照する語彙が変わりました。")
+          next
+        end
+        copy.assert_not!(name, value)
+      rescue ArgumentError => e
+        issue(:facts, record.id, name, e.message)
+      end
       record.closed_properties.each do |name|
         copy.close_property!(name)
       rescue ArgumentError => e

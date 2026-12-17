@@ -69,6 +69,12 @@ module Onto
       end
 
       def refutation(ctx, id)
+        if (negative = ctx.negative_property_proof(id, @prop, @value))
+          return negative unless @include_narrower
+
+          negatives = @match.candidates.map { |value| ctx.negative_property_proof(id, @prop, value) }
+          return Evidence.new(:excluded_candidates, id, @prop, @value, negatives) if negatives.all?
+        end
         if %i[integer string].include?(@match.property.type)
           source = ctx.requirement_source(id) do |rule|
             rule.is_a?(DataValuesFrom) && !rule.some? && rule.prop == @prop && !rule.range.include?(@value)

@@ -20,6 +20,14 @@ module Onto
       @records.fetch(id)
     end
 
+    def assert_not!(id, prop, value)
+      self[id].assert_not!(prop, value)
+    end
+
+    def retract_not!(id, prop, value)
+      self[id].retract_not!(prop, value)
+    end
+
     def assert_different!(left, right)
       pair = different_pair(left, right)
       @different_pairs = (@different_pairs | [pair]).freeze
@@ -56,6 +64,16 @@ module Onto
     def with_term_replacements
       copy = dup
       @records.each do |id, record|
+        record.negative_assertions.each do |prop, value|
+          vocabulary = @schema.property!(prop).vocabulary
+          next unless vocabulary
+
+          replacement = @schema.vocabulary(vocabulary).replacements[value]
+          next unless replacement
+
+          copy[id].retract_not!(prop, value)
+          copy[id].assert_not!(prop, replacement.name)
+        end
         record.props.each do |prop, raw|
           next if raw.nil?
 

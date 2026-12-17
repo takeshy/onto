@@ -34,6 +34,9 @@ module Onto
           lines << ":#{spec.name} rdfs:range :#{spec.range} ." if spec.range
           lines << ":#{spec.name} a owl:TransitiveProperty ." if spec.transitive
           lines << ":#{spec.name} a owl:SymmetricProperty ." if spec.symmetric
+          lines << ":#{spec.name} a owl:ReflexiveProperty ." if spec.reflexive
+          lines << ":#{spec.name} a owl:IrreflexiveProperty ." if spec.irreflexive
+          lines << ":#{spec.name} a owl:AsymmetricProperty ." if spec.asymmetric
           lines << ":#{spec.name} a owl:FunctionalProperty ." if spec.functional
           lines << ":#{spec.name} a owl:InverseFunctionalProperty ." if spec.inverse_functional
           spec.super_properties.each { |parent| lines << ":#{spec.name} rdfs:subPropertyOf :#{parent} ." }
@@ -42,6 +45,7 @@ module Onto
 
           lines << ":#{spec.name} owl:inverseOf :#{spec.inverse_of} ."
         end
+        schema.disjoint_property_pairs.sort.each { |a, b| lines << ":#{a} owl:propertyDisjointWith :#{b} ." }
         schema.property_chains.each do |path, result|
           names = path.map { |name| ":#{name}" }.join(" ")
           lines << ":#{result} owl:propertyChainAxiom ( #{names} ) ."
@@ -107,6 +111,13 @@ module Onto
               value = property_value(schema, spec, v)
               lines << ":#{id} :#{prop} #{value} ."
             end
+          end
+          rec.negative_assertions.each do |prop, raw|
+            spec = schema.property!(prop)
+            target = spec.object? || spec.vocabulary ? "targetIndividual" : "targetValue"
+            value = property_value(schema, spec, raw)
+            lines << "[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :#{id} ; " \
+                     "owl:assertionProperty :#{prop} ; owl:#{target} #{value} ."
           end
           rec.closed_properties.each do |prop|
             schema.object_property!(prop)

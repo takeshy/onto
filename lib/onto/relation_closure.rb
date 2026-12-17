@@ -14,10 +14,13 @@ module Onto
       @chains = {}
       @pending = []
       @transitive = Set.new
+      @self_properties = []
+      schema.disjoint_property_pairs.each { |pair| pair.each { |name| @graph[name] ||= {} } }
       schema.properties.each_value do |spec|
+        @self_properties << spec if spec.reflexive || spec.irreflexive || spec.asymmetric
         @incoming[spec.name] = {} if spec.inverse_functional
         if !identity.empty? || spec.functional || spec.inverse_functional || spec.transitive ||
-           spec.symmetric || schema.inverses.key?(spec.name)
+           spec.symmetric || spec.reflexive || spec.irreflexive || spec.asymmetric || schema.inverses.key?(spec.name)
           @graph[spec.name] = {}
         end
         spec.super_properties.each do |parent|
@@ -36,6 +39,9 @@ module Onto
     end
 
     def expand(records, required)
+      records.each_value do |record|
+        record.negative_assertions.each { |prop, _| @graph[prop] ||= {} }
+      end
       required.each { |proof| @graph[proof.predicate] ||= {} }
       return @graph if @graph.empty?
 
@@ -50,6 +56,14 @@ module Onto
       required.each do |proof|
         add(proof.subject, proof.predicate, proof.object, proof.kind, proof.premises)
       end
+      unless @self_properties.empty?
+        @individual_ids = individual_ids(records, required)
+        @self_properties.each do |spec|
+          next unless spec.reflexive
+
+          @individual_ids.each { |id| add(id, spec.name, id, :reflexive) }
+        end
+      end
 
       until @pending.empty?
         # each は走査中に末尾へ追加した辺も処理する。
@@ -61,6 +75,10 @@ module Onto
       @graph
     end
 
+    def negatives(records)
+      NegativeRelations.new(@schema, @identity, records, @graph, @individual_ids)
+    end
+
     def inverse_functional_sources
       @incoming.select { |prop, _| @schema.property!(prop).inverse_functional }.each_value do |targets|
         targets.each_value(&:freeze)
@@ -69,6 +87,18 @@ module Onto
     end
 
     private
+
+    # 未登録の参照先も名前付き個体。自己辺を扱っても Record は増やさない。
+    def individual_ids(records, required)
+      ids = records.keys.to_set
+      records.each_value do |record|
+        record.props.each { |prop, raw| ids.merge(Array(raw)) if @schema.property!(prop).object? }
+        record.negative_assertions.each { |prop, value| ids << value if @schema.property!(prop).object? }
+      end
+      required.each { |edge| ids << edge.object if @schema.property!(edge.predicate).object? }
+      @identity.each_group { |members| ids.merge(members) }
+      ids
+    end
 
     def add(source, prop, target, kind, premises = [])
       edges = (@graph.fetch(prop)[source] ||= {})

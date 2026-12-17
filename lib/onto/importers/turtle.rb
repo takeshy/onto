@@ -22,6 +22,9 @@ module Onto
           (props[predicate] ||= Set.new) << object
         end
         @nodes.keys.reject(&:node?).each { |iri| read_subject(local(iri), @nodes.delete(iri)) }
+        @nodes.keys.each do |node|
+          read_negative(node) if @nodes[node][RDF.type]&.include?(RDF::OWL.NegativePropertyAssertion)
+        end
         raise ArgumentError, "未対応の空白ノードがあります" unless @nodes.empty?
 
         @world
@@ -58,6 +61,23 @@ module Onto
         restrictions.each { |node| close(record, node) }
       end
 
+      def read_negative(node)
+        props = @nodes.fetch(node)
+        target = props.key?(RDF::OWL.targetIndividual) ? RDF::OWL.targetIndividual : RDF::OWL.targetValue
+        _, source, property, object = fields(node, RDF.type, RDF::OWL.sourceIndividual, RDF::OWL.assertionProperty, target)
+        spec = @schema.property!(local(property))
+        expected = spec.object? || spec.vocabulary ? RDF::OWL.targetIndividual : RDF::OWL.targetValue
+        raise ArgumentError, "否定表明の対象とプロパティの型が一致しません" unless target == expected
+
+        id = local(source)
+        record = begin
+          @world[id]
+        rescue KeyError
+          raise ArgumentError, "否定表明の主語 :#{id} が未登録です"
+        end
+        record.assert_not!(spec.name, decode(spec, object))
+      end
+
       def decode(spec, object)
         if spec.vocabulary
           index = @terms[spec.vocabulary] ||= @schema.vocabulary(spec.vocabulary).terms.values.to_h do |term|
@@ -76,7 +96,7 @@ module Onto
       def fields(node, *predicates)
         props = @nodes.delete(node) if node.node?
         unless props && props.size == predicates.size && predicates.all? { |p| props[p]&.size == 1 }
-          raise ArgumentError, "未対応の閉鎖公理です"
+          raise ArgumentError, "未対応の閉鎖公理または否定表明です"
         end
 
         predicates.map { |p| props.fetch(p).first }

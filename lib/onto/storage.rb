@@ -8,6 +8,7 @@ module Onto
   module Storage
     FORMAT = "onto/world/1"
     IDENTITY_FORMAT = "onto/world/2"
+    NEGATIVE_FORMAT = "onto/world/3"
 
     module_function
 
@@ -23,6 +24,14 @@ module Onto
       unless identities.empty?
         data[:format] = IDENTITY_FORMAT
         data[:same] = identities.sort
+      end
+      negatives = records.values.flat_map do |record|
+        record.negative_assertions.map { |prop, value| [record.id, prop, value] }
+      end
+      unless negatives.empty?
+        data[:format] = NEGATIVE_FORMAT
+        data[:same] ||= []
+        data[:negative] = negatives
       end
       target = File.expand_path(path)
       Tempfile.create([".onto-", ".json"], File.dirname(target)) do |file|
@@ -42,6 +51,7 @@ module Onto
       case data.is_a?(Hash) && data["format"]
       when FORMAT then fields!(data, fields)
       when IDENTITY_FORMAT then fields!(data, fields + ["same"])
+      when NEGATIVE_FORMAT then fields!(data, fields + %w[same negative])
       else raise ArgumentError, "未対応の保存形式です"
       end
       unless data["prefix"] == schema.prefix && data["version"] == schema.version
@@ -59,6 +69,16 @@ module Onto
         record = world.individual(id, type: types)
         restore_properties(schema, record, entry["properties"])
         list(entry["closed"]).each { |property| record.close_property!(name(property)) }
+      end
+      list(data.fetch("negative", [])).each do |triple|
+        raise ArgumentError, "否定表明には個体、プロパティ、値が必要です" unless list(triple).size == 3
+
+        id, prop = name(triple[0]), name(triple[1])
+        raise ArgumentError, "否定表明の主語 :#{id} が未登録です" unless ids.include?(id)
+
+        spec = schema.property!(prop)
+        value = spec.object? || spec.vocabulary ? name(triple[2]) : triple[2]
+        world.assert_not!(id, prop, value)
       end
       list(data["different"]).each do |pair|
         raise ArgumentError, "相異性には二つの ID が必要です" unless list(pair).size == 2

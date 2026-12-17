@@ -56,6 +56,18 @@ module Onto
       disjoint_from?(id, name) ? :refuted : :unknown
     end
 
+    def classify_value(id, prop, value)
+      rule = value_rule(prop, value)
+      return :entailed if rule.satisfied?(self, id)
+
+      rule.refutation(self, id) ? :refuted : :unknown
+    end
+
+    def negative_evidence(id, prop, value)
+      @records.fetch(id)
+      value_rule(prop, value).refutation(self, id)
+    end
+
     def classification(obj, name)
       Classification.new(classify(obj, name), evidence(obj, name))
     end
@@ -156,6 +168,12 @@ module Onto
     end
 
     private
+
+    def value_rule(prop, value)
+      rule = Axioms::HasValue.new(prop, value)
+      rule.validate!(@schema)
+      rule
+    end
 
     def membership(id, meta)
       return unless instance_of?(id, meta.name)

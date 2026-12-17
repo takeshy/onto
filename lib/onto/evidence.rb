@@ -66,6 +66,16 @@ module Onto
       when :method then ":#{subject} の #{predicate} は :#{object} が提供します。"
       when :closed then ":#{subject} の :#{predicate} は閉鎖済みです。"
       when :value then ":#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
+      when :reflexive then ":#{predicate} は反射的なので :#{subject} は自身を指します。"
+      when :negative_assertion, :irreflexive, :asymmetric, :disjoint_property, :negative_inverse,
+           :negative_symmetric, :negative_sub_property, :negative_alias
+        reason = { negative_assertion: "明示した否定", irreflexive: "非反射性", asymmetric: "非対称性",
+                   disjoint_property: "プロパティの排他性", negative_inverse: "逆関係",
+                   negative_symmetric: "対称性", negative_sub_property: "上位プロパティの否定",
+                   negative_alias: "同一性" }.fetch(kind)
+        "#{reason}により :#{subject} の :#{predicate} に #{object.inspect} は含まれません。"
+      when :excluded_candidates then ":#{subject} の :#{predicate} では :#{object} とその下位語がすべて否定されています。"
+      when :property_difference then ":#{predicate} の肯定と否定から :#{subject} と :#{object} は別個体です。"
       when :required_value then "has_value により :#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
       when :range_value then "範囲条件から :#{subject} の :#{predicate} に #{object.inspect} が必要です。"
       when :data_some_values_from

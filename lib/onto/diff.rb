@@ -54,6 +54,8 @@ module Onto
       changed_ids.each do |id|
         change = self[id]
         lines << ":#{id}（#{STATUS_LABELS.fetch(change.status)}）"
+        change.added_negatives.each { |prop, value| lines << "  :#{prop} の #{value.inspect} を否定" }
+        change.removed_negatives.each { |prop, value| lines << "  :#{prop} の #{value.inspect} の否定を撤回" }
         change.changed_properties.each do |property, (old_value, new_value)|
           lines << "  :#{property}  #{old_value.inspect} → #{new_value.inspect}"
         end
@@ -79,7 +81,7 @@ module Onto
       attr_reader :status, :added_types, :removed_types, :retained_types,
                   :added_methods, :removed_methods, :changed_method_owners,
                   :changed_properties, :changed_inferred_properties, :added_assertions, :removed_assertions,
-                  :closed_properties, :opened_properties
+                  :closed_properties, :opened_properties, :added_negatives, :removed_negatives
 
       def initialize(before, after, id)
         old_record = before.records[id]
@@ -89,6 +91,9 @@ module Onto
         @added_types = (new_types - old_types).freeze
         @removed_types = (old_types - new_types).freeze
         @retained_types = (old_types & new_types).freeze
+        old_negatives, new_negatives = old_record&.negative_assertions.to_a, new_record&.negative_assertions.to_a
+        @added_negatives = (new_negatives - old_negatives).freeze
+        @removed_negatives = (old_negatives - new_negatives).freeze
         @added_assertions = (new_record&.asserted_types.to_a - old_record&.asserted_types.to_a).freeze
         @removed_assertions = (old_record&.asserted_types.to_a - new_record&.asserted_types.to_a).freeze
         @closed_properties = (new_record&.closed_properties.to_a - old_record&.closed_properties.to_a).freeze
@@ -150,6 +155,7 @@ module Onto
         return :changed unless added_methods.empty? && removed_methods.empty? && changed_method_owners.empty?
         return :changed unless old_record.asserted_types == new_record.asserted_types
         return :changed unless old_record.closed_properties == new_record.closed_properties
+        return :changed unless added_negatives.empty? && removed_negatives.empty?
 
         changed_properties.empty? && changed_inferred_properties.empty? ? :unchanged : :changed
       end

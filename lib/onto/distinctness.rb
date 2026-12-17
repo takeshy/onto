@@ -117,6 +117,8 @@ module Onto
       return if left == right
       proof = known_difference(left, right)
       return proof if proof
+      proof = @relations.negatives.difference(left, right)
+      return proof if proof
 
       unless @identity.empty? || (@different_pairs.empty? && @count_differences.empty?)
         @identity.members(left).each do |a|

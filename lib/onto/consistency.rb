@@ -6,7 +6,7 @@ module Onto
     private
 
     def check_consistency!
-      conflicts = []
+      conflicts = @relations.negatives.conflicts.dup
       check_identities(conflicts)
       @types_map.each do |id, types|
         check_closures(id, conflicts)

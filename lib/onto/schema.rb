@@ -3,13 +3,14 @@
 module Onto
   module SchemaMethods
     attr_reader :prefix, :concepts, :disjoint_pairs, :properties, :inverses, :vocabularies
-    attr_reader :property_chains
+    attr_reader :property_chains, :disjoint_property_pairs
 
     def init_schema(prefix)
       @prefix = String.new(prefix).freeze
       @concepts, @properties, @ancestors_cache = {}, {}, {}
       @disjoint_pairs = Set.new
       @property_chains = []
+      @disjoint_property_pairs = Set.new
       @vocabularies = {}
     end
 
@@ -47,6 +48,12 @@ module Onto
       end
 
       @property_chains << [path.map { |p| Onto.name!(p) }.freeze, Onto.name!(implies)].freeze
+    end
+
+    def disjoint_properties(*names)
+      raise ArgumentError, "排他なプロパティを二つ以上指定してください" if names.size < 2
+
+      names.map { |name| Onto.name!(name) }.combination(2) { |pair| @disjoint_property_pairs.add(pair.sort.freeze) }
     end
 
     def concept(name, &block)
@@ -120,6 +127,7 @@ module Onto
           raise ArgumentError, "プロパティ :#{prop} の宣言が一致しません"
         end
         schema.properties[prop] = spec
+        spec.disjoint_properties.each { |other| schema.disjoint_properties(prop, other) }
         meta.properties << prop
         define_method(prop) do
           raw = @snapshot.property_value(@id, prop)
@@ -177,6 +185,13 @@ module Onto
         ancestors_of(spec.range) if spec.range
       end
       wire_property_hierarchy!
+      @disjoint_property_pairs.each do |left, right|
+        a, b = property!(left), property!(right)
+        unless a.type == b.type && a.vocabulary == b.vocabulary
+          raise ArgumentError, "排他なプロパティ :#{left} と :#{right} の値の型が一致しません"
+        end
+      end
+      @disjoint_property_pairs.freeze
       @disjoint_pairs.each do |a, b|
         ancestors_of(a)
         ancestors_of(b)
