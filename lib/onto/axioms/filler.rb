@@ -29,7 +29,7 @@ module Onto
         condition?(type) ? type : normalize(type)
       end
 
-      # 式内の制約は複数の参照経路を持てる。単一路径の依存索引は使わない。
+      # 式内の制約は複数の参照経路を持てる。単一経路の依存索引は使わない。
       def mixed?(type)
         case type
         when CompoundExpression then type.names.any? { |part| condition?(part) || mixed?(part) }

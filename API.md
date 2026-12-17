@@ -1,9 +1,13 @@
 # Onto の公開 API
 
-0.39 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.40 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
+| 合成 | `Onto.fragment`、`Onto.define(prefix:, fragments:)`、`import`、`schema.fragments` |
+| 差分推論 | `world.reason(previous: snapshot)`、`snapshot.incremental?`、`snapshot.recomputed_ids` |
+| 修正候補 | `world.repairs`、結果の `conflicts`、`candidates`、`truncated?`、`trials` |
+| 入力検証の規則 | `required`、`required_if`、`min_value`、`max_value`、`min_length`、`max_length`、`pattern`、`min_count`、`max_count`、`closed`、`registered`、`current_terms`、`allowed_terms` |
 | 定義の検査 | `schema.unsatisfiable_concepts`、`explain_unsatisfiable`、`Onto.spec`、`Onto::SpecFailure` |
 | 非所属の編集 | `assert_not_type!`、`retract_not_type!`、Record の `negative_types` |
 | 出典 | `world.source`、`world.sources`、`snapshot.sources`、Record の `set!` と `fact_sources`、`Evidence#sources` |
@@ -20,6 +24,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.40 から `Onto.fragment(:name) { ... }` で定義を分けられます。`Onto.define` の `fragments: [part]` または定義内の `import part` で合成し、`schema.fragments` で取り込んだ定義を確認できます。
 
 - 0.39 から `world.reason(previous: snapshot)` が同じスキーマで差分推論を試みます。`incremental?` と `recomputed_ids` で型を再計算した範囲が分かります。省略時は従来の全件推論です。
 

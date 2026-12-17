@@ -4,6 +4,7 @@ module Onto
   module SchemaMethods
     attr_reader :prefix, :concepts, :disjoint_pairs, :properties, :inverses, :vocabularies
     attr_reader :property_chains, :disjoint_property_pairs, :definition_index
+    attr_reader :fragments
 
     def init_schema(prefix)
       @prefix = String.new(prefix).freeze
@@ -12,16 +13,42 @@ module Onto
       @property_chains = []
       @disjoint_property_pairs = Set.new
       @vocabularies = {}
+      @fragments, @importing = {}, []
+    end
+
+    # 確定済みの Module を共有せず、合成先ごとに定義を評価し、最後に前方参照を解決する。
+    def import(*parts)
+      parts.each do |part|
+        raise ArgumentError, "Onto.fragment の定義が必要です" unless part.is_a?(Fragment)
+
+        name = part.name
+        if @importing.include?(name)
+          raise ArgumentError, "循環 import: #{(@importing + [name]).join(' → ')}"
+        end
+        next if @fragments[name].equal?(part)
+        raise ArgumentError, "異なる fragment が同名です: #{name}" if @fragments.key?(name)
+
+        @importing << name
+        begin
+          part.apply(self)
+          @fragments[name] = part
+        ensure
+          @importing.pop
+        end
+      end
+      self
     end
 
     def title(value = nil)
       return @title if value.nil?
+      raise ArgumentError, "title は合成先で指定してください" unless @importing.empty?
 
       @title = Annotation.text(value)
     end
 
     def version(value = nil)
       return @version if value.nil?
+      raise ArgumentError, "version は合成先で指定してください" unless @importing.empty?
 
       @version = Annotation.text(value)
     end
@@ -168,6 +195,8 @@ module Onto
     end
 
     def finalize!
+      @fragments.freeze
+      @importing.freeze
       @vocabularies.each_value { |vocab| vocab.link!(self) }
       @vocabularies.each_value(&:finalize!)
       @vocabularies.freeze

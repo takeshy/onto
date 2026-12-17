@@ -8,6 +8,8 @@ Ruby 3.2 以上を使います。ソースを展開したディレクトリで�
 
 ```sh
 ruby -Ilib examples/cafe.rb
+ruby -Ilib examples/shop.rb
+ruby -Ilib examples/combinations.rb
 ruby -Ilib examples/cafe.rb --turtle > cafe.ttl
 ruby -Ilib examples/cafe.rb --shacl > menu.shacl.ttl
 ruby -Ilib examples/cafe.rb --mermaid > cafe.mmd
@@ -72,8 +74,42 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.35.0.gem
+gem install ./pkg/onto-0.40.0.gem
 ```
+
+## 商品・顧客・注文の定義を再利用する
+
+0.40 から `Onto.fragment` に定義を分けられます。たとえば商品だけを扱うカタログと、商品を参照する受注システムで商品定義を共用できます。
+
+```ruby
+require "onto"
+
+products = Onto.fragment(:products) do
+  concept(:Product) { property :price, type: :integer }
+  concept(:Coffee) { sub_class_of :Product }
+end
+orders = Onto.fragment(:orders) do
+  import products
+  concept(:Order) { property :items, multiple: true }
+  concept :CoffeeOrder do
+    equivalent_to intersection_of(:Order, some_values_from(:items, is_a: :Coffee))
+    def points = 10
+  end
+end
+
+catalog = Onto.define(prefix: "urn:catalog:", fragments: [products])
+shop = Onto.define(prefix: "urn:shop:") { import orders }
+w = shop.new_world
+w.individual(:cup, type: :Coffee)
+w.individual(:sale, type: :Order).items = [:cup]
+w.reason[:sale].points  # => 10
+```
+
+[店舗の例](examples/shop.rb) は会員と商品の両方を調べ、特典と受け取り時刻の検査を組み合わせます。複数のファイルに分けるときは通常の Ruby の `require_relative` で定義を読み込み、定数に保存した fragment を渡します。
+
+- 同じ fragment は一つのスキーマで一度だけ評価し、全定義が揃ってから前方参照を解決します。循環、同名の別 fragment、重複する概念、互換性のないプロパティ定義はエラーです。
+- 名前空間は合成先で一つです。`prefix`、`title`、`version` は合成先で指定します。別のスキーマでは概念の Module を作り直すため、共通の定義から作った型でも Ruby の Module は別です。
+- 取り込む対象は信頼できる Ruby の定義ブロックです。外部の `owl:imports` 文書は取得しません。スキーマ差分と Turtle 出力には合成後の定義を使います。
 
 ## 最小例
 
@@ -338,6 +374,29 @@ candidate[:latte].category            # => :Coffee
 
 `term.replaced_by` は直後の語、`term.replacement` は最終的な現行語を返し、該当しなければ `nil` を返します。Turtle では明示した後継語への関係を [`dcterms:isReplacedBy`](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/#isReplacedBy) で出力します。上位語や別語彙の対応から置換先を推測することはありません。
 
+### 値の範囲、件数、条件付き必須を検査する
+
+```ruby
+require_relative "examples/shop"
+
+checkout = Onto.profile(ShopDemo::Shop) do
+  target :Order do
+    min_count :items, 1
+    max_count :items, 10
+    min_length :code, 2
+    max_length :code, 8
+    pattern :code, /\A[A-Z][0-9]+\z/i
+    required_if :pickup, takeout: true
+  end
+  target(:Product) { max_value :price, 5000 }
+end
+checkout.validate(ShopDemo.world.reason).violations.map(&:property) # => [:pickup]
+```
+
+0.36 から、上記の規則を Ruby と SHACL で使えます。上下限は境界を含み、値の件数は明示した値の重複を除いて数えます。異なる ID は別の入力値として数えます。OWL の個数制約で必要な相異性の証明は行いません。`required_if` は条件に指定した値が明示値のどれかに一致するとき、対象の入力を要求します。`false` も値として扱います。
+
+正規表現は文字列か Regexp を指定できます。外部検証と共用するときは両処理系で意味が一致する構文を使ってください。SHACL 出力では先頭の `\A` と末尾の `\z` を `^` と `$` に変換し、フラグは `i` に対応します。複数行の境界や Ruby 独自の構文は互換性を保証しません。
+
 ### SHACL で外部検証する
 
 プロファイルから検証用の Turtle を生成できます。検証対象のデータには `before.to_turtle` を使い、SHACL の文書と分けて検証器に渡します。
@@ -352,6 +411,8 @@ menu.to_shacl(snapshot: before)  # before で対象になった個体に適用�
 `required` は `sh:minCount 1`、`min_value` は `sh:minInclusive` に対応します。`registered` と `closed` は Onto の Turtle 表現を前提にします。前者は参照先の `owl:NamedIndividual` への所属、後者は指定プロパティに対する `owl:oneOf` または `owl:Nothing` を含む閉鎖公理の存在を検査します。SHACL の `sh:closed` は許可されるプロパティを限定する別の規則です。
 
 `current_terms` と `allowed_terms` は、対象の型または個体に限って適用する `sh:in` を追加します。語彙全体の登録語を検査する既存の `sh:targetSubjectsOf` はそのまま出力します。
+
+外部検証にはスキーマを含む `snapshot.to_turtle` と `profile.to_shacl`、または事実だけの `snapshot.facts_to_turtle` と `profile.to_shacl(snapshot: snapshot)` を組み合わせます。事実だけでは継承関係がなく、親クラスを対象にした規則が適用されないことがあります。Onto 独自の推論で対象が決まるときも後者を使ってください。
 
 ### 所属・非所属・未確定を区別する
 
@@ -578,6 +639,25 @@ puts trial.after.method_evidence(:order, :offer).to_mermaid
 - 競合があっても通常の推論は成功します。競合を例外として扱う場合は `world.reason(strict_methods: true)` または `snapshot.check_method_conflicts!` を使います。`Onto::MethodConflictError#conflicts` で全件を調べられます。OWL の不整合は従来どおり `Onto::InconsistencyError` です。
 - `changed_method_conflicts` はメソッドごとに競合する概念の変更前後の組を返します。競合のなかった側は `nil` です。選ばれた提供元が変わらず、競合だけが解消した場合も差分に残ります。
 
+### 不整合を解消する撤回案を調べる
+
+```ruby
+require_relative "examples/shop"
+
+w = ShopDemo.world
+w.assert_not_type!(:aya, :Member)
+report = w.repairs(max_changes: 1, limit: 10, max_trials: 100)
+report.candidates.map(&:explain)
+# => [":aya の :Member への所属を撤回", ":aya の :Member への非所属を撤回"]
+candidate = report.candidates.find { |c| c.edits.first.kind == :not_a }
+candidate.snapshot[:order].points # => 10
+corrected = candidate.to_world
+```
+
+0.38 から、所属・非所属、値・値の否定、閉鎖、同一性・相異性の明示を撤回する組を、小さい組から試します。矛盾の根拠にある事実を優先し、コピー上で再推論と投影に成功した案だけを残します。元の World は変更しません。入力値の除去では同じ値をすべて除きます。候補の検査でも概念の `extended` フックが動く点に注意してください。
+
+`conflicts` は元の不整合、`trials` は検討した組の数です。すでに成功した案を含む組では推論を省きます。`max_changes` は一案の撤回数、`limit` は候補数、`max_trials` は検討数の上限で、既定値は例のとおりです。候補数・検討数で打ち切ると `truncated?` が真になります。空の候補一覧だけでは、修正不能とは判定できません。
+
 ### 変更案を分岐させる
 
 `world.what_if` は現在の World を一度推論して基準を作ります。同じ基準から複数案を試すなら `snapshot.what_if` でその推論を省けます。ブロックには明示した型と値、閉鎖、相異性、同一性、否定表明を引き継いだ編集用の World を渡します。推論した型・値・同一性は再計算します。
@@ -602,6 +682,27 @@ puts blocked.conflicts.first.to_text
 
 変更後の推論で不整合や投影時の入力エラーが起きると `after` と `diff` は `nil` になり、`issues` と `explain` に理由が残ります。`conflicts` は論理的不整合の根拠を返します。基準の推論に失敗した場合や、編集ブロック内で例外が起きた場合はその例外が呼び出し元に伝わります。ブロックや Ruby のフックがコピーの外で行った操作は取り消されません。
 
+### 前の結果を使って型の再計算を減らす
+
+```ruby
+require_relative "examples/cafe"
+
+w = CafeDemo::CafeOntology.new_world
+w.individual(:milk, type: :Ingredient)
+w.individual(:latte, type: :Drink).ingredients = [:milk]
+w.individual(:tea, type: :Drink)
+before = w.reason
+w[:milk].assert_type!(:Dairy)
+after = w.reason(previous: before)
+after.incremental?                           # => true
+after.recomputed_ids                         # => [:milk, :latte]
+after.diff(w.reason).empty?                  # => true
+```
+
+0.39 から同じスキーマの Snapshot を `previous:` で指定できます。編集前後の個体参照、否定した参照、相異性を双方向にたどり、変更とつながる個体群の型を計算し直します。未変更の個体群では証明を再利用します。事実の比較、関係の再構築、Ruby 個体の投影には全体に比例する処理が残ります。
+
+キー、個体を指定した `has_value`、制約を含む複合式、独自の公理、同一性、出典登録の変更、全件に及ぶ変更などは全件推論に戻ります。この場合 `incremental?` は偽で `recomputed_ids` に全 ID が入ります。既定の `world.reason` は常に全件推論です。
+
 ## 編集内容の保存と復元
 
 `world.save(path)` で編集中の事実を、`snapshot.save(path)` で推論時点の入力を JSON ファイルに保存できます。どちらも同じ形式を使います。復元には同じスキーマの `load_world` を使い、必要な時点で `reason` を呼びます。
@@ -625,7 +726,7 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.35 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。0.40 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
 | 形式 | 保存する条件 | 読み込み |
 | --- | --- | --- |
@@ -899,7 +1000,21 @@ before[:order].respond_to?(:offer)         # => true
 - `equivalent_to` に親や他の条件を併記した場合、推論による所属には定義全体の成立が必要です。`sub_class_of intersection_of(:A, :B)` は、所属済みの個体に A と B を要求する片方向の制約です。
 - `intersection_of(:A, :B)` はどちらか一方への非所属が分かると反証できます。逆に `complement_of(intersection_of(:A, :B))` だけからは、どちらの条件が成立しないかは決まりません。A への所属も分かれば B への非所属を導けます。
 - `some_values_from`、`all_values_from`、`min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` にも合成した式を指定できます。例えば `min_cardinality(:items, 2, is_a: intersection_of(:Coffee, :Plain))` には両条件を満たし、互いに別個体と証明できる商品が 2 個以上必要です。
-- 匿名の式は `all_types` に追加されません。積集合・和集合・補集合の引数にプロパティ制約を直接書く構文は対象外です。制約に概念名を付けて参照できます。
+- 匿名の式は `all_types` に追加されません。0.37 から積集合・和集合・補集合の引数にプロパティ制約を直接書けます。
+
+### クラス式にプロパティの条件を直接書く
+
+[組み合わせの例](examples/combinations.rb) では、豆を含む飲み物が季節商品か販促対象なら `badge` を提供します。
+
+```ruby
+concept :Special do
+  equivalent_to intersection_of(:Drink, some_values_from(:items, is_a: :Bean),
+                                union_of(:Seasonal, has_value(:promo, true)))
+  def badge = "special"
+end
+```
+
+`Special` への明示的な所属から `Drink` と豆の存在を導けます。どの豆かは選びません。季節商品への非所属も分かれば、残った枝から `promo = true` を導きます。`complement_of(has_value(:promo, true))` はその値の否定であり、未入力だけでは成立しません。存在・全称・個数・値・データ範囲の制約を組み合わせられます。複合式のあらゆる論理的帰結を列挙する機能はありません。
 
 ### 「店内または持ち帰り」と「店内ではない」を組み合わせる
 
@@ -1661,13 +1776,17 @@ bundle exec rake build
 
 含意 64 件、非含意 3 件、不整合 28 件、整合性 3 件を検査します。対象は型の継承、積集合・和集合・補集合、排他性、個体の相異性と同一性、型を指定した場合を含む個数制約、上限 1・逆機能性・キーから導く同一性、逆関係・対称性・非対称性・推移性、反射性・非反射性、プロパティの階層・同値性・連鎖・排他性、否定表明、domain・range、`has_value`、`some_values_from`、`all_values_from`、入れ子の存在制約、整数の範囲制約です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
+### pySHACL との比較
+
+任意の開発用検証です。Python で pySHACL を利用できる環境で `ruby -Ilib script/check_shacl.rb` を実行します。`PYTHON` で実行ファイルを指定できます。入力 96 通りについて、クラスを指定した検証と対象個体を列挙した検証の両方で Ruby の合否と比較します。
+
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意や、複数の商品に共通する材料などの固定例 94 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コードの例を各 64 件生成します（合計 1,246 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意や、複数の商品に共通する材料などの固定例 99 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コードの例を各 64 件生成します（合計 1,251 件）。`COUNT` はそれぞれの生成件数です。
 
-推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、明示した非所属の例、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、シフト、商品コードの各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。シフトの例では、個体間の各参照を仮定して不整合になるかも調べ、`classify_value` の否定と照合します。型の非所属は `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、明示した非所属の例、クラス式と制約の組み合わせ、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、シフト、商品コードの各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。シフトの例では、個体間の各参照を仮定して不整合になるかも調べ、`classify_value` の否定と照合します。型の非所属は `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300

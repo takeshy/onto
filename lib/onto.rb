@@ -61,14 +61,35 @@ require_relative "onto/exporters/shacl"
 require_relative "onto/exporters/mermaid"
 
 module Onto
+  class Fragment
+    attr_reader :name
+
+    def initialize(name, &definition)
+      raise ArgumentError, "fragment に定義ブロックが必要です" unless definition
+
+      @name = Onto.name!(name)
+      @definition = definition
+      freeze
+    end
+
+    def apply(schema)
+      schema.module_eval(&@definition)
+    end
+  end
+
+  def self.fragment(name, &block) = Fragment.new(name, &block)
+
   def self.profile(schema, &block)
     Validation::Profile.new(schema, &block)
   end
 
-  def self.define(prefix:, &block)
+  def self.define(prefix:, fragments: [], &block)
+    raise ArgumentError, "fragments は配列で指定してください" unless fragments.is_a?(Array)
+
     schema = Module.new.extend(SchemaMethods)
     schema.init_schema(prefix)
-    schema.module_eval(&block)
+    schema.import(*fragments)
+    schema.module_eval(&block) if block
     schema.finalize!
   end
 
