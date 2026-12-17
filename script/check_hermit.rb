@@ -17,6 +17,7 @@ require_relative "../examples/pantry"
 require_relative "../examples/bundles"
 require_relative "../examples/review"
 require_relative "../examples/picks"
+require_relative "../examples/trays"
 
 module HermitComparison
   module_function
@@ -250,6 +251,60 @@ module HermitComparison
     world
   end
 
+  def generate_tray(random)
+    world = TraysDemo.new_world
+    world[:tray].close_property!(:cups) if random.rand(2).zero?
+    world.assert_different!(:hot, :iced) if random.rand(2).zero?
+    %i[hot iced].each do |id|
+      world[id].ingredients = %i[shot1 shot2 milk].sample(random.rand(4), random: random)
+      world[id].close_property!(:ingredients) if random.rand(2).zero?
+    end
+    world
+  end
+
+  # 外側の上限から、各参照先の内側の制約が否定される例。
+  def denial_cases
+    schema = Onto.define(prefix: "https://example.org/limits#") do
+      concept :Box do
+        property :cups
+        property :beans
+      end
+      concept :Local
+      concept(:HasLocal) { equivalent_to some_values_from(:beans, is_a: :Local) }
+      concept(:NoLocal) { equivalent_to all_values_from(:beans, not_a: :Local) }
+      concept(:Two) { equivalent_to min_cardinality(:beans, 2) }
+      concept(:Small) { equivalent_to max_cardinality(:beans, 1) }
+      concept(:One) { equivalent_to exact_cardinality(:beans, 1) }
+      concept(:NoSome) { sub_class_of max_cardinality(:cups, 0, is_a: some_values_from(:beans, is_a: :Local)) }
+      concept(:NoAll) { sub_class_of max_cardinality(:cups, 0, is_a: all_values_from(:beans, not_a: :Local)) }
+      concept(:NoMin) { sub_class_of max_cardinality(:cups, 0, is_a: min_cardinality(:beans, 2)) }
+      concept(:NoMax) { sub_class_of max_cardinality(:cups, 0, is_a: max_cardinality(:beans, 1)) }
+      concept(:NoExact) { sub_class_of max_cardinality(:cups, 0, is_a: exact_cardinality(:beans, 1)) }
+    end
+    %i[NoSome NoAll NoMin NoMax NoExact].to_h do |type|
+      world = schema.new_world
+      world.individual(:box, type: type).cups = [:cup]
+      world.individual(:cup)
+      ["denial-#{type}", world]
+    end
+  end
+
+  def anonymous_tray
+    schema = Onto.define(prefix: "https://example.org/anonymous-tray#") do
+      concept :Group do
+        property :cups
+        property :beans
+        sub_class_of min_cardinality(:cups, 2, is_a: min_cardinality(:beans, 2))
+      end
+      concept(:Limited) { sub_class_of all_values_from(:cups, is_a: max_cardinality(:beans, 2)) }
+      concept(:Duo) { equivalent_to min_cardinality(:cups, 2, is_a: exact_cardinality(:beans, 2)) }
+      concept(:Trio) { equivalent_to min_cardinality(:cups, 3, is_a: exact_cardinality(:beans, 2)) }
+    end
+    world = schema.new_world
+    world.individual(:g, type: [:Group, :Limited])
+    world
+  end
+
   def composition_cases
     schema = Onto.define(prefix: "https://example.org/composition#") do
       concept(:Box) { property :items }
@@ -299,6 +354,9 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return %i[Group Limited Duo Trio] if name == "anonymous-tray"
+    return %i[Local HasLocal NoLocal Two Small One NoSome NoAll NoMin NoMax NoExact] if name.start_with?("denial-")
+    return TraysDemo::Cafe.concepts.keys if name.start_with?("tray-")
     return %i[A B C Impossible Both Outside Choice Pair None Only] if name.start_with?("composition-")
     return PicksDemo::Cafe.concepts.keys if name.start_with?("picks-")
     return ReviewDemo::Cafe.concepts.keys if name.start_with?("review-")
@@ -551,6 +609,23 @@ module HermitComparison
     cases["picks-anonymous"] = PicksDemo::Cafe.new_world
     cases["picks-anonymous"].individual(:item, type: :Pick)
     cases.merge!(composition_cases)
+    cases.merge!(denial_cases)
+    cases["anonymous-tray"] = anonymous_tray
+    cases["tray-open"] = TraysDemo.new_world
+    tray = cases["tray-closed"] = TraysDemo.new_world
+    tray.assert_different!(:hot, :iced)
+    tray[:tray].close_property!(:cups)
+    %i[hot iced].each { |cup| tray[cup].close_property!(:ingredients) }
+    cases["tray-conflict"] = tray.dup
+    cases["tray-conflict"][:tray].assert_type!(:Light)
+    cases["tray-milk"] = tray.dup
+    cases["tray-milk"][:iced].ingredients = [:milk]
+    required = cases["tray-required"] = TraysDemo::Cafe.new_world
+    required.individual(:tray, type: :CoffeePair).cups = [:hot, :iced]
+    required[:tray].close_property!(:cups)
+    %i[hot iced].each { |cup| required.individual(cup, type: :Cup) }
+    cases["tray-limited"] = TraysDemo.new_world
+    cases["tray-limited"][:tray].assert_type!(:Light)
     count.times { |i| cases["random-#{i}"] = generate(random) }
     # カフェ用の乱数列を変えず、COUNT を変えても同じ番号の入力が再現できる。
     origins = Random.new(seed)
@@ -579,6 +654,8 @@ module HermitComparison
     count.times { |i| cases["review-#{i}"] = generate_review(review) }
     picks = Random.new(seed)
     count.times { |i| cases["picks-#{i}"] = generate_picks(picks) }
+    trays = Random.new(seed)
+    count.times { |i| cases["tray-#{i}"] = generate_tray(trays) }
 
     Dir.mktmpdir("onto-hermit-") do |dir|
       cases.each do |name, world|
@@ -606,7 +683,7 @@ module HermitComparison
       end
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
            "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} " \
-           "bundles=#{count} review=#{count} picks=#{count} total=#{cases.size} " \
+           "bundles=#{count} review=#{count} picks=#{count} trays=#{count} total=#{cases.size} " \
            "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")
