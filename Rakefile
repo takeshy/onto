@@ -9,6 +9,11 @@ Rake::TestTask.new(:test) do |t|
   t.warning = true
 end
 
+desc "Run the selected W3C OWL 2 cases offline"
+task :w3c do
+  ruby "-Ilib", "test/w3c_test.rb", "--verbose"
+end
+
 desc "Benchmark fixed-point inference and projection"
 task :benchmark do
   ruby "-Ilib", "benchmark/reason.rb"

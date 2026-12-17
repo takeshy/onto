@@ -663,6 +663,12 @@ bundle exec rake build
 
 テストには Minitest を使います。ビルドした gem は `pkg/` に出力されます。`ruby script/check_gem.rb` は一時ディレクトリにこの gem をインストールし、同梱例と保存・再推論を検査します。[公開 API](API.md) に利用側で確認する項目をまとめています。
 
+### W3C の OWL 2 テスト
+
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 18 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+
+検査するのは、前提が整合し指定の結論をすべて導ける 15 件と、前提が不整合になる 3 件です。対象は型の継承、排他性、個体の相異性、逆関係・対称性・推移性、domain・range、`has_value` と `some_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。

@@ -1,0 +1,27 @@
+# frozen_string_literal: true
+
+module W3C
+  SOURCE = "https://www.w3.org/2009/11/owl-test/approved/semantics-direct.rdf"
+  SHA256 = "f3590e0f99d9110b3bd33cc257c81ae03b68f7d1a0b63bc1c1b4f34ed54e5574"
+  FIXTURE = File.expand_path("cases.json", __dir__)
+  IDS = %w[
+    DisjointClasses-001
+    DisjointClasses-002
+    DisjointClasses-003
+    rdfbased-sem-char-symmetric-inst
+    rdfbased-sem-char-transitive-inst
+    rdfbased-sem-eqdis-disclass-inst
+    rdfbased-sem-inv-inst
+    rdfbased-sem-ndis-alldisjointclasses-fw
+    rdfbased-sem-rdfs-domain-cond
+    rdfbased-sem-rdfs-range-cond
+    rdfbased-sem-rdfs-subclass-cond
+    rdfbased-sem-rdfs-subclass-trans
+    rdfbased-sem-rdfsext-domain-superclass
+    rdfbased-sem-rdfsext-range-superclass
+    rdfbased-sem-restrict-hasvalue-inst-subj
+    rdfbased-sem-restrict-somevalues-inst-subj
+    WebOnt-differentFrom-001
+    WebOnt-disjointWith-001
+  ].freeze
+end

@@ -1,0 +1,102 @@
+# frozen_string_literal: true
+
+require "digest"
+require "json"
+require "rdf/rdfxml"
+require "rexml/document"
+require_relative "../test/w3c/manifest"
+
+# 開発時だけ使う。固定した W3C アーカイブの選択済みケースに限る。
+module W3C
+  class Extractor
+    TEST = "http://www.w3.org/2007/OWL/testOntology#"
+    VOCABULARIES = { RDF.to_uri.to_s => "rdf", RDF::RDFS.to_uri.to_s => "rdfs", RDF::OWL.to_uri.to_s => "owl" }.freeze
+
+    def extract(data)
+      raise "Unexpected archive (expected #{SHA256} from #{SOURCE})" unless Digest::SHA256.hexdigest(data) == SHA256
+
+      cases = {}
+      REXML::Document.new(data).root.elements.each("test:TestCase") do |test|
+        id = test.elements["test:identifier"].text
+        next unless IDS.include?(id)
+
+        raise "Duplicate case #{id}" if cases.key?(id)
+        raise "Not Approved/DIRECT: #{id}" unless resources(test, "test:status").include?("#{TEST}Approved") &&
+                                                resources(test, "test:semantics").include?("#{TEST}DIRECT")
+
+        @names = {}
+        types = resources(test, "rdf:type")
+        premise = triples(test.elements["test:rdfXmlPremiseOntology"].text)
+        expected = if types.include?("#{TEST}InconsistencyTest")
+                     "InconsistencyTest"
+                   elsif types.include?("#{TEST}PositiveEntailmentTest") && types.include?("#{TEST}ConsistencyTest")
+                     triples(test.elements["test:rdfXmlConclusionOntology"].text)
+                   else
+                     raise "Unsupported test type: #{id}"
+                   end
+        cases[id] = { creator: test.elements["test:creator"].text, premise: premise, expected: expected }
+      end
+      rows = IDS.map { |id| "  #{JSON.generate(id)}: #{JSON.generate(cases.fetch(id))}" }
+      "{\n#{rows.join(",\n")}\n}\n"
+    end
+
+    private
+
+    def resources(test, name)
+      test.elements.to_a(name).map { |element| element.attributes["rdf:resource"] }
+    end
+
+    # 同一ケースの前提・結論で別々の IRI が同名に潰れたら中止する。
+    def name(term)
+      raise "Unsupported term: #{term}" unless term.uri?
+
+      iri = term.to_s
+      base, separator, local = iri.rpartition(%r{[/#]})
+      prefix = VOCABULARIES[base + separator]
+      return "#{prefix}:#{local}" if prefix
+
+      raise "Unsupported IRI: #{iri}" if base.empty? || !/\A[A-Za-z]\w*\z/.match?(local)
+      raise "IRI collision: #{iri}" unless (@names[local] ||= iri) == iri
+
+      local
+    end
+
+    def triples(xml)
+      graph = RDF::Graph.new << RDF::RDFXML::Reader.new(xml, library: :rexml, validate: true)
+      rows = []
+      declarations = [RDF::OWL.Ontology, RDF::OWL.Class, RDF::OWL.Thing, RDF::OWL.AllDisjointClasses]
+      graph.each_statement do |statement|
+        s, p, o = statement.to_triple
+        # 宣言は残りの公理に現れる名前から復元する。
+        next if p == RDF.type && declarations.include?(o)
+        next if [RDF.first, RDF.rest, RDF::OWL.complementOf].include?(p)
+
+        if p == RDF::OWL.members && graph.has_statement?(RDF::Statement(s, RDF.type, RDF::OWL.AllDisjointClasses))
+          members = RDF::List.new(subject: o, graph: graph).map { |item| name(item) }
+          raise "Empty AllDisjointClasses" if members.size < 2
+
+          members.combination(2) { |a, b| rows << [a, "owl:disjointWith", b] }
+        elsif p == RDF.type && o.node?
+          rows << [name(s), "notType", name(graph.first_object([o, RDF::OWL.complementOf, nil]))]
+        else
+          rows << [name(s), name(p), name(o)]
+        end
+      end
+      raise "No logical statements" if rows.empty?
+
+      rows.sort
+    end
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  path = ARGV.shift || abort("Usage: bundle exec ruby script/extract_w3c.rb ARCHIVE [--check]")
+  data = W3C::Extractor.new.extract(File.binread(path))
+  case ARGV
+  when [] then File.binwrite(W3C::FIXTURE, data)
+  when ["--check"]
+    abort "W3C fixture differs" unless File.binread(W3C::FIXTURE).gsub("\r\n", "\n") == data
+  else abort "Expected --check or no option"
+  end
+  puts "#{W3C::IDS.size} W3C cases: #{W3C::FIXTURE}"
+end
