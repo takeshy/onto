@@ -24,6 +24,11 @@ module Onto
         lines = ["graph LR", %Q(  i_#{id}["#{id}"]), %Q(  c_#{name}(["#{name}"]))]
         if kind.nil? && (exclusion = snapshot.exclusion_proof(id, name))
           lines << %Q(  i_#{id} -.->|"#{escape(exclusion.label)}"| c_#{name})
+        elsif %i[union_member union_ancestor double_negation].include?(kind)
+          proof = snapshot.evidence(id, name)
+          [proof, *proof.premises].each do |fact|
+            lines << %Q(  i_#{id} -.->|"#{escape(fact.label)}"| c_#{name})
+          end
         elsif kind.nil? || kind == :inferred
           meta.conditions.each { |c| lines.concat(c.to_mermaid_lines(snapshot, id, name)) }
           lines << %Q(  i_#{id} -.->|"equivalent_to の定義なし"| c_#{name}) if meta.axioms.empty?

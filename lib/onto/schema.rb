@@ -61,7 +61,7 @@ module Onto
       end
       mod.define_singleton_method(:sub_class_of) do |parent|
         case parent
-        when Axioms::Universal, Axioms::SomeValuesFrom, Axioms::HasValue, Axioms::DataValuesFrom,
+        when Axioms::ClassExpression, Axioms::Universal, Axioms::SomeValuesFrom, Axioms::HasValue, Axioms::DataValuesFrom,
              Axioms::MinCardinality, Axioms::MaxCardinality, Axioms::ExactCardinality
           meta.restrictions << parent
         else
@@ -72,6 +72,8 @@ module Onto
         schema.disjoint_pairs.add([name, Onto.name!(other)].sort.freeze)
       end
       mod.define_singleton_method(:equivalent_to) { |ax| meta.axioms << ax }
+      mod.define_singleton_method(:union_of) { |*names| Axioms::UnionOf.new(*names) }
+      mod.define_singleton_method(:complement_of) { |name| Axioms::ComplementOf.new(name) }
       mod.define_singleton_method(:all_values_from) do |prop, **options|
         case options
         in { is_a: type, **nil } then Axioms::AllValuesFrom.new(prop, type)

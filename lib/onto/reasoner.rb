@@ -24,9 +24,11 @@ module Onto
       share_types
       value_rules = {}
       data_domains = {}
+      expressions = []
       single_rules = {}
       qualified_counts = {}
       @schema.concepts.each do |type, meta|
+        meta.requirements.grep(Axioms::ClassExpression).each { |rule| expressions << [meta, rule] }
         rules = meta.requirements.grep(Axioms::HasValue)
         data = meta.requirements.grep(Axioms::DataValuesFrom).select(&:some?)
         rules.concat(data)
@@ -47,13 +49,14 @@ module Onto
         infer_property_types
         propagate_universals(@records.each_key)
         classify
+        expression_added = propagate_expressions(expressions)
         domain_added = infer_data_domains(data_domains)
         counted = propagate_counts(qualified_counts)
         merged = infer_identity(single_rules)
         shared = share_types
         additions = value_rules.empty? ? [] : required_values(value_rules)
         refresh = merged || counted || !additions.empty?
-        break unless refresh || shared || domain_added
+        break unless refresh || shared || domain_added || expression_added
 
         required.concat(additions)
       end
@@ -80,6 +83,33 @@ module Onto
     end
 
     private
+
+    def propagate_expressions(expressions)
+      return false if expressions.empty?
+
+      changed = false
+      @types_map.each do |id, types|
+        expressions.each do |meta, rule|
+          rule.each_consequence(self, id, meta) do |proof|
+            target = proof.object
+            if proof.predicate == :not_a
+              excluded = (@exclusions[id] ||= {})
+              next if excluded.key?(target)
+
+              excluded[target] = proof
+            else
+              next if types.include?(target)
+
+              @proofs[id][target] = proof
+              inherit_proof(id, target)
+              types.merge(@schema.ancestors_of(target))
+            end
+            changed = true
+          end
+        end
+      end
+      changed
+    end
 
     # 価格そのものが不明でも、価格の存在が保証されれば domain は確定する。
     def infer_data_domains(rules)
