@@ -286,7 +286,14 @@ module HermitComparison
       end
     end
     rows.sort
-  rescue Onto::InconsistencyError
+  rescue Onto::InconsistencyError => error
+    # HermiT とは整合性を比較する。各反例の出力は Onto 側で別途検査する。
+    raise "Missing conflict details" if error.conflicts.empty?
+    error.conflicts.each do |conflict|
+      raise "Missing evidence" if conflict.evidence.premises.size < 2
+      raise "Missing conflict message" unless conflict.to_text.start_with?(conflict.message)
+      raise "Missing conflict graph" unless conflict.to_mermaid.include?("e0 --> e1")
+    end
     ["INCONSISTENT"]
   end
 

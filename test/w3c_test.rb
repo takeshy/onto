@@ -28,7 +28,13 @@ class W3CTest < Minitest::Test
         assert probe.instance_of?(:sample, :Class_Satisfiable)
         assert_includes probe.explain(:sample, :Class_Satisfiable), ":invR"
       in "InconsistencyTest"
-        assert_raises(Onto::InconsistencyError, id) { world.reason }
+        error = assert_raises(Onto::InconsistencyError, id) { world.reason }
+        refute_empty error.conflicts, id
+        assert_equal error.message, error.conflicts.map(&:message).join("\n"), id
+        error.conflicts.each do |conflict|
+          assert_operator conflict.evidence.premises.size, :>=, 2, id
+          assert_includes conflict.to_text, conflict.message, id
+        end
       in Hash
         assert_non_entailment(world, expected.fetch("notEntailed"))
       in Array
