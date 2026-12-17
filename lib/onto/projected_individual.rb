@@ -13,16 +13,18 @@ module Onto
       MethodResolution.new(item, schema).owners
     end
 
-    def initialize(record, snapshot)
+    def initialize(record, snapshot, orders = {})
       @id = record.id
       @record, @snapshot = record, snapshot
       @asserted_types = record.asserted_types.to_a.freeze
       @all_types = snapshot.types_map.fetch(@id).to_a.freeze
       @inferred_types = (@all_types - @asserted_types).freeze
       schema = snapshot.schema
-      parents = @all_types.flat_map { |type| schema.concepts.fetch(type).parents }.uniq
-      # 子の include 順で祖先を組み込んでから、各祖先の extended フックを呼ぶ。
-      extension_order = (@all_types - parents).sort.reverse + parents.sort
+      # 同じ型構成の拡張順だけを共有し、extended フックは個体ごとに呼ぶ。
+      extension_order = orders[@all_types] ||= begin
+        parents = @all_types.flat_map { |type| schema.concepts.fetch(type).parents }.uniq
+        ((@all_types - parents).sort.reverse + parents.sort).freeze
+      end
       # 概念のメソッドが投影の組み立てや凍結を上書きしないようにする。
       extension_order.each { |type| EXTEND.bind_call(self, schema.concepts.fetch(type).mod) }
       FREEZE.bind_call(self)

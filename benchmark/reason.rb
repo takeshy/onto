@@ -30,6 +30,36 @@ module ReasonBenchmark
     world
   end
 
+  # 多数の定義から値で一つを選ぶケースと、無関係な排他ペアが多いケースを分離する。
+  def codes(size, width)
+    schema = Onto.define(prefix: "https://example.org/codes#") do
+      concept(:Item) { property :code, type: :string }
+      width.times do |i|
+        concept(:"Code#{i}") do
+          sub_class_of :Item
+          equivalent_to has_value(:code, i.to_s)
+        end
+      end
+    end
+    world = schema.new_world
+    size.times { |i| world.individual(:"item#{i}", type: :Item).code = (i % width).to_s }
+    world
+  end
+
+  def exclusions(size, width)
+    schema = Onto.define(prefix: "https://example.org/exclusions#") do
+      concept(:Item) { property :enabled, type: :boolean }
+      concept(:Selected) { equivalent_to has_value(:enabled, true) }
+      width.times do |i|
+        concept(:"Group#{i}") { disjoint_with :"Other#{i}" }
+        concept(:"Other#{i}")
+      end
+    end
+    world = schema.new_world
+    size.times { |i| world.individual(:"item#{i}", type: :"Group#{i % width}").enabled = i.even? }
+    world
+  end
+
   def measure(label, world, type, expected, repeats)
     samples = []
     allocations = []
@@ -41,6 +71,7 @@ module ReasonBenchmark
       elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
       allocated = GC.stat(:total_allocated_objects) - count
       raise "unexpected #{type} count" unless snapshot.instances_of(type).size == expected
+      yield snapshot if block_given?
       next if i.zero?
 
       samples << elapsed * 1000
@@ -49,17 +80,23 @@ module ReasonBenchmark
     puts format("%-18s %10.2f ms %12d objects", label, samples.sort[repeats / 2], allocations.sort[repeats / 2])
   end
 
-  def run(size, repeats)
-    raise ArgumentError, "個体数は正の整数、反復回数は正の奇数を指定してください" unless
-      size.positive? && repeats.positive? && repeats.odd?
+  def run(size, repeats, width = 100)
+    raise ArgumentError, "個体数と定義数は正の整数、反復回数は正の奇数を指定してください" unless
+      size.positive? && width.positive? && repeats.positive? && repeats.odd?
 
-    puts "#{RUBY_DESCRIPTION}  n=#{size}  median of #{repeats}"
+    puts "#{RUBY_DESCRIPTION}  n=#{size}  width=#{width}  median of #{repeats}"
     measure("seed last", chain(size, reverse: false), :Reachable, size, repeats)
     measure("seed first", chain(size, reverse: true), :Reachable, size, repeats)
     measure("catalog", catalog(size), :CoffeeProduct, size, repeats)
+    measure("codes", codes(size, width), :Code0, (size + width - 1) / width, repeats) do |snapshot|
+      size.times do |i|
+        raise "unexpected code for item#{i}" unless snapshot[:"item#{i}"].inferred_types == [:"Code#{i % width}"]
+      end
+    end
+    measure("exclusions", exclusions(size, width), :Selected, (size + 1) / 2, repeats)
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  ReasonBenchmark.run(Integer(ARGV.fetch(0, "500")), Integer(ARGV.fetch(1, "5")))
+  ReasonBenchmark.run(Integer(ARGV.fetch(0, "500")), Integer(ARGV.fetch(1, "5")), Integer(ARGV.fetch(2, "100")))
 end

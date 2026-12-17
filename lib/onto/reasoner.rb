@@ -35,6 +35,8 @@ module Onto
         keys[type] = meta.keys unless meta.keys.empty?
         meta.requirements.grep(Axioms::ClassExpression).each { |rule| expressions << [meta, rule] }
         rules = meta.requirements.grep(Axioms::HasValue)
+        # 複数の候補からは特定の一値を要求できない。
+        rules.reject! { |rule| rule.instance_of?(Axioms::HasValue) && rule.candidates.size > 1 }
         data = meta.requirements.grep(Axioms::DataValuesFrom).select(&:some?)
         rules.concat(data)
         some = meta.requirements.grep(Axioms::SomeValuesFrom)
@@ -58,7 +60,7 @@ module Onto
         expression_added = propagate_expressions(expressions)
         domain_added = infer_required_domains(required_domains)
         counted = propagate_bounds(bounds)
-        merged = infer_identity(has_singles)
+        merged = infer_identity(has_singles, has_closures)
         keys.each do |type, declarations|
           declarations.each { |key| merged = true if infer_key(type, key) }
         end
@@ -69,7 +71,7 @@ module Onto
 
         required.concat(additions)
       end
-      check_consistency!
+      check_consistency!(has_closures)
       check_single_values!
       @exclusions.each_value(&:freeze)
       @exclusions.freeze
@@ -269,7 +271,7 @@ module Onto
     end
 
     # functional は終点を、inverse_functional は始点を同一視する。
-    def infer_identity(has_singles)
+    def infer_identity(has_singles, has_closures)
       changed = false
       @relations.inverse_functional_sources.each do |prop, targets|
         targets.each do |target, sources|
@@ -287,6 +289,8 @@ module Onto
         limit = Evidence.new(:functional, first.subject, first.predicate, 1)
         changed = true if identify_targets(edges, limit)
       end
+      return changed unless has_singles || has_closures || !@restrictions.empty?
+
       @types_map.each_key do |id|
         closed = @records.fetch(id).closed_properties
         next unless has_singles || @restrictions.key?(id) || !closed.empty?
@@ -446,14 +450,15 @@ module Onto
     # この一巡では辺を固定し、所属・非所属が判明した本人と参照元を再検査する。
     def classify
       # 必要条件一つの反例で非所属を証明できる。肯定方向は従来どおり同値定義だけ。
-      definitions = @schema.concepts.values.select { |meta| !meta.axioms.empty? || meta.refutable? }
+      index = @schema.definition_index
+      definitions = index.definitions
       return if definitions.empty?
 
       ids = @records.keys
       pending = ids
       dependents = nil
       loop do
-        changed = pending.select { |id| classify_individual(id, definitions) }
+        changed = pending.select { |id| classify_individual(id, index.candidates(@records.fetch(id), @relations)) }
         break if changed.empty?
 
         unless @universal_rules.empty? && @restrictions.empty?
@@ -600,8 +605,13 @@ module Onto
 
     # 関係は型推論の前に確定済み。未登録の参照先に個体を生成しない。
     def infer_property_types
+      return unless @schema.properties.each_value.any? { |spec| spec.domain || spec.range }
+
       @records.each do |source, record|
-        (record.props.keys | inferred_properties(source).keys).each do |prop|
+        props = record.props.keys
+        inferred = inferred_properties(source)
+        props |= inferred.keys unless inferred.empty?
+        props.each do |prop|
           spec = @schema.property!(prop)
           next unless spec.domain || spec.range
 
@@ -637,6 +647,8 @@ module Onto
 
     # multiple は Ruby の値の形を指定する。複数の ID から一つを勝手に選ばない。
     def check_single_values!
+      return unless @schema.properties.each_value.any? { |spec| spec.multiple == false }
+
       @records.each_key do |id|
         inferred_properties(id).each_key do |prop|
           next unless @schema.property!(prop).multiple == false && property_value(id, prop).is_a?(Array)

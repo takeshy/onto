@@ -31,16 +31,20 @@ module Onto
           end
         end
       end
+      @data_edges = {}
       unless @queue.empty?
         propagate(schema, identity)
         compare(schema, graph)
       end
+      @data_edges.each_value(&:freeze).freeze
       @queue = nil
       @proofs.freeze
       @differences.freeze
       @conflicts.freeze
       freeze
     end
+
+    def data_edges(id) = @data_edges[id]
 
     def proof(id, prop, value)
       @proofs[[id, prop, value]] unless @proofs.empty?
@@ -113,6 +117,7 @@ module Onto
       incoming = {}
       @queue.each do |negative|
         id, prop, value = negative.subject, negative.predicate, negative.object
+        (@data_edges[id] ||= []) << negative unless schema.property!(prop).object?
         edges = graph.fetch(prop)
         if (positive = edges.dig(id, value))
           message = ":#{id} の :#{prop} に #{value.inspect} が含まれることと否定が矛盾します。"

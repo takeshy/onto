@@ -5,11 +5,11 @@ module Onto
   module Consistency
     private
 
-    def check_consistency!
+    def check_consistency!(has_closures)
       conflicts = @relations.negatives.conflicts.dup
       check_identities(conflicts)
       @types_map.each do |id, types|
-        check_closures(id, conflicts)
+        check_closures(id, conflicts) if has_closures
         @expressions[id]&.each_value do |rule, proof|
           check_requirement(id, rule, proof, conflicts)
         end
@@ -17,7 +17,7 @@ module Onto
           check_requirement(id, rule, proof, conflicts)
         end
         # 型集合は祖先を含むので宣言されたペアを一度ずつ調べる。
-        @schema.disjoint_pairs.each do |a, b|
+        @schema.each_disjoint_pair_for(types) do |a, b|
           next unless types.include?(a) && types.include?(b)
 
           facts = [Evidence.new(:disjoint, a, :disjoint_with, b), evidence(id, a), evidence(id, b)]

@@ -3,7 +3,7 @@
 module Onto
   module SchemaMethods
     attr_reader :prefix, :concepts, :disjoint_pairs, :properties, :inverses, :vocabularies
-    attr_reader :property_chains, :disjoint_property_pairs
+    attr_reader :property_chains, :disjoint_property_pairs, :definition_index
 
     def init_schema(prefix)
       @prefix = String.new(prefix).freeze
@@ -192,11 +192,17 @@ module Onto
         end
       end
       @disjoint_property_pairs.freeze
-      @disjoint_pairs.each do |a, b|
+      @ordered_pairs = @disjoint_pairs.to_a.freeze
+      @pairs_by_type = {}
+      @ordered_pairs.each_with_index do |(a, b), i|
         ancestors_of(a)
         ancestors_of(b)
+        (@pairs_by_type[a] ||= []) << i
+        (@pairs_by_type[b] ||= []) << i unless a == b
       end
+      @pairs_by_type.each_value(&:freeze).freeze
       @concepts.each_value { |meta| meta.finalize!(self) }
+      @definition_index = DefinitionIndex.new(@concepts.values)
       @ancestors_cache.freeze
       @concepts.freeze
       @properties.freeze
@@ -224,9 +230,35 @@ module Onto
 
     def concepts_disjoint?(a, b)
       left, right = ancestors_of(a), ancestors_of(b)
-      @disjoint_pairs.any? do |x, y|
-        (left.include?(x) && right.include?(y)) || (left.include?(y) && right.include?(x))
+      each_disjoint_pair_for(left.size <= right.size ? left : right) do |x, y|
+        return true if (left.include?(x) && right.include?(y)) || (left.include?(y) && right.include?(x))
       end
+      false
+    end
+
+    # 証拠と矛盾の順序を保つため、型の列挙順によらず宣言順で調べる。
+    def each_disjoint_pair_for(types)
+      if @ordered_pairs.size <= types.size
+        @ordered_pairs.each { |pair| yield pair }
+        return
+      end
+
+      first = nil
+      combined = nil
+      types.each do |type|
+        matches = @pairs_by_type[type]
+        next unless matches
+
+        if first
+          (combined ||= first.dup).concat(matches)
+        else
+          first = matches
+        end
+      end
+      return unless first
+
+      indices = combined ? combined.uniq.sort : first
+      indices.each { |i| yield @ordered_pairs.fetch(i) }
     end
 
     def new_world

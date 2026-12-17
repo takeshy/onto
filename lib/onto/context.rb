@@ -17,16 +17,8 @@ module Onto
       @expressions = expressions
       @restrictions = restrictions
       @relations = relations || Relations.new(schema, records, identity: identity)
-      @universal_rules = {}
-      @size_rules = {}
-      schema.concepts.each do |type, meta|
-        sizes = meta.requirements.select { |rule| Axioms::Filler.counted?(rule) }
-        @size_rules[type] = sizes.freeze unless sizes.empty?
-        rules = meta.requirements.grep(Axioms::Universal)
-        @universal_rules[type] = rules.freeze unless rules.empty?
-      end
-      @universal_rules.freeze
-      @size_rules.freeze
+      @universal_rules = schema.definition_index.universal_rules
+      @size_rules = schema.definition_index.size_rules
     end
 
     def property_value(id, prop)
@@ -316,7 +308,9 @@ module Onto
 
     # 型集合は祖先を含む。宣言された排他ペアを引数に対応する向きで返す。
     def disjoint_pair(left_types, right_types)
-      @schema.disjoint_pairs.each do |a, b|
+      return if @schema.disjoint_pairs.empty?
+
+      @schema.each_disjoint_pair_for(left_types.size <= right_types.size ? left_types : right_types) do |a, b|
         return [a, b] if left_types.include?(a) && right_types.include?(b)
         return [b, a] if left_types.include?(b) && right_types.include?(a)
       end

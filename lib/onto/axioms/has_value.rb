@@ -5,6 +5,8 @@ module Onto
     class HasValue
       include Contradictions
 
+      attr_reader :prop, :candidates
+
       def initialize(prop, value, include_narrower: false)
         @prop = Onto.name!(prop)
         @value = value.is_a?(String) ? String.new(value).freeze : value
@@ -16,6 +18,7 @@ module Onto
         return if @schema.equal?(schema)
 
         @match = ValueMatch.new(schema, @prop, @value, include_narrower: @include_narrower)
+        @candidates = @match.candidates.freeze
         @value = @match.expected
         @schema = schema
       end
@@ -28,7 +31,7 @@ module Onto
 
       def schema_key
         key = [:has_value, @prop, @value]
-        key << { include_narrower: true, candidates: @match.candidates.sort.freeze }.freeze if @include_narrower
+        key << { include_narrower: true, candidates: @candidates.sort.freeze }.freeze if @include_narrower
         key.freeze
       end
 
@@ -38,7 +41,7 @@ module Onto
 
       # 下位語を含む選択肢が複数ある場合、どれか一つを選ぶことはできない。
       def required_value(ctx, id, membership)
-        return unless @match.candidates.size == 1
+        return unless @candidates.size == 1
         return if satisfied?(ctx, id)
 
         Evidence.new(:required_value, id, @prop, @value, [membership])
@@ -72,7 +75,7 @@ module Onto
         if (negative = ctx.negative_property_proof(id, @prop, @value))
           return negative unless @include_narrower
 
-          negatives = @match.candidates.map { |value| ctx.negative_property_proof(id, @prop, value) }
+          negatives = @candidates.map { |value| ctx.negative_property_proof(id, @prop, value) }
           return Evidence.new(:excluded_candidates, id, @prop, @value, negatives) if negatives.all?
         end
         if %i[integer string].include?(@match.property.type)
@@ -114,7 +117,7 @@ module Onto
       end
 
       def to_turtle_expr
-        terms = @match.candidates.map do |value|
+        terms = @candidates.map do |value|
           Exporters::Turtle.property_value(@schema, @match.property, value)
         end
         restriction = if terms.one?

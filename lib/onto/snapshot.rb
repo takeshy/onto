@@ -15,7 +15,8 @@ module Onto
       super(schema, records.freeze, types_map.freeze, different_pairs.freeze, relations: relations, exclusions: exclusions,
             identity: identity.freeze, count_differences: count_differences, expressions: expressions, restrictions: restrictions)
       @proofs = proofs
-      @individuals = records.transform_values { |rec| ProjectedIndividual.new(rec, self) }.freeze
+      orders = {}
+      @individuals = records.transform_values { |rec| ProjectedIndividual.new(rec, self, orders) }.freeze
       freeze
     end
 
