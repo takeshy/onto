@@ -13,6 +13,7 @@ ruby -Ilib examples/cafe.rb --shacl > menu.shacl.ttl
 ruby -Ilib examples/cafe.rb --mermaid > cafe.mmd
 ruby -Ilib examples/cafe.rb --mermaid ContainsCoffee > coffee.mmd
 ruby -Ilib examples/cafe.rb --mermaid Blend > blend.mmd
+ruby -Ilib examples/regions.rb
 ```
 
 [カフェの例](examples/cafe.rb)では、飲み物を先に登録し、あとで登録した原料からオーツミルク、ラテの順に分類します。`--turtle` と `--mermaid` は閉鎖後の状態を使います。`--mermaid` の概念名を省略すると `DairyFree` の図を出力します。`--shacl` はメニュー掲載用の検証規則を出力します。
@@ -42,7 +43,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.3.1.gem
+gem install ./pkg/onto-0.4.0.gem
 ```
 
 ## 最小例
@@ -226,6 +227,46 @@ puts diff.explain
 
 明示した型と閉鎖状態の変更も比較します。個体間の相異性の宣言は `diff.added_different_pairs` と `diff.removed_different_pairs` で確認できます。宣言だけが変わり個体の事実や型に影響がない場合、`changed_ids` は空でも `diff.empty?` は `false` です。
 
+## 逆関係と推移関係
+
+[地域の例](examples/regions.rb)では「京都は関西にある」「日本は関西を含む」の二つを登録します。`inverse_of` から「関西は日本にある」が分かり、`transitive: true` から「京都は日本にある」が分かります。国に属する地域は `InsideCountry` に分類され、`country_badge` が使えます。
+
+```ruby
+concept :Region do
+  property :located_in, multiple: true, inverse_of: :contains, transitive: true
+  property :contains, multiple: true
+end
+```
+
+リポジトリのルートで `ruby -Ilib` を使って次の例を実行できます。
+
+```ruby
+require_relative "examples/regions"
+
+world = RegionsDemo.new_world
+before = world.reason
+before[:kyoto].located_in.map(&:id)        # => [:kansai, :japan]
+before[:kyoto].country_badge               # => "国内"
+before.records[:kyoto].props[:located_in]  # => [:kansai]
+before.inferred_properties(:kyoto)         # => { located_in: [:japan] }
+puts before.relation_evidence(:kyoto, :located_in, :japan).to_text
+
+world[:japan].contains = []
+change = before.diff(world.reason)[:kyoto]
+change.changed_inferred_properties[:located_in]  # => [[:japan], nil]
+change.removed_methods                           # => [:country_badge]
+before[:kyoto].country_badge                     # => "国内"
+```
+
+`world.reason` は型を判定する前に関係を推論します。投影した個体の参照、`subjects`、公理の判定には推論した関係も含みます。`property_value(:kyoto, :located_in)` は同じ参照を ID で返します。`relation_evidence` は明示または推論した関係の根拠を返し、関係が分からなければ `nil` を返します。入力データの検証と `changed_properties` は明示した値を使います。
+
+- 逆関係の両方をオブジェクトプロパティとして宣言します。`inverse_of` は片側の指定で双方向に効きます。各プロパティに指定できる相手は一つで、自分自身も指定できます。
+- 推移関係では一歩以上の経路をたどります。循環があれば自分自身も参照先になります。明示した値の後に、新たに判明した ID を重複なく名前順に加えます。未登録の ID は Symbol のままです。
+- 複数の参照先があり得る場合は `multiple: true` を推奨します。`multiple: false` で推論後に複数の ID があると `ArgumentError` になります。
+- 閉鎖した一覧が空なら、新たな参照は矛盾です。一覧が空でなければ、新しい ID が列挙済みの全候補と別個体だと証明できたときに `Onto::InconsistencyError` になります。ID の違いだけでは別個体とみなしません。候補の同一性を推論して統合する機能はありません。
+
+Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitiveProperty` で表します。OWL 2 DL で利用する場合、推移関係やその逆関係には `min_cardinality` を指定できません。Onto はこの[OWL 2 DL の制約](https://www.w3.org/TR/owl2-syntax/#Global_Restrictions_on_Axioms_in_OWL_2_DL)を検査しません。
+
 ## 推論と編集
 
 0.2 以降は、個体の識別と型照会に使う `id`、`asserted_types`、`inferred_types`、`all_types`、`is_a?`、`kind_of?`、`respond_to?` を予約しています。概念やその中で読み込む Module にこれらのメソッドがあると、`Onto.define` は `ArgumentError` を送出します。移行時は、たとえば商品番号を返す `id` を `product_id` に改名してください。
@@ -299,7 +340,7 @@ end
 | `after.closure_to_turtle` | 明示した事実と閉鎖公理の Turtle 断片 |
 | `after.to_turtle` | 接頭辞、スキーマ、事実、閉鎖公理を含む Turtle 文書 |
 
-Turtle には推論後の型を事実として書き戻しません。閉鎖した値は `owl:oneOf`、空なら `owl:Nothing` を使います。Ruby のメソッドは出力対象外です。Onto の推論は上記の規則による前向き推論に限られ、OWL 2 全体の推論や Turtle の読み込みは対象外です。
+Turtle には推論した型や関係を事実として書き戻しません。閉鎖した値は `owl:oneOf`、空なら `owl:Nothing` を使います。Ruby のメソッドは出力対象外です。Onto の推論は上記の規則による前向き推論に限られ、OWL 2 全体の推論や Turtle の読み込みは対象外です。
 
 ## 開発
 
