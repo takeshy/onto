@@ -18,6 +18,7 @@ ruby -Ilib examples/latte.rb
 ruby -Ilib examples/regions.rb
 ruby -Ilib examples/origins.rb
 ruby -Ilib examples/orders.rb
+ruby -Ilib examples/accounts.rb
 ruby -Ilib examples/catalog.rb
 ruby -Ilib examples/catalog.rb --replace
 ruby -Ilib examples/catalog.rb --turtle
@@ -55,7 +56,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.13.0.gem
+gem install ./pkg/onto-0.14.0.gem
 ```
 
 ## 最小例
@@ -317,7 +318,7 @@ original[:latte].category             # => :OldCoffee
 candidate[:latte].category            # => :Coffee
 ```
 
-`with_term_replacements` は World 全体の語彙プロパティに対して、後継語をたどり現行語に置換した編集用のコピーを返します。検証プロファイルの対象外の個体も含みます。現行語までたどれない場合は元の値を残します。配列の順序と重複、同名の個体 ID、文字列、閉鎖状態、相異性は保たれます。保存・復元や `reason` だけで置換が起きることはありません。置換後の型が互いに排他的なら、コピーの `reason` が `Onto::InconsistencyError` を送出します。
+`with_term_replacements` は World 全体の語彙プロパティに対して、後継語をたどり現行語に置換した編集用のコピーを返します。検証プロファイルの対象外の個体も含みます。現行語までたどれない場合は元の値を残します。配列の順序と重複、同名の個体 ID、文字列、閉鎖状態、相異性と同一性の宣言は保たれます。保存・復元や `reason` だけで置換が起きることはありません。置換後の型が互いに排他的なら、コピーの `reason` が `Onto::InconsistencyError` を送出します。
 
 `term.replaced_by` は直後の語、`term.replacement` は最終的な現行語を返し、該当しなければ `nil` を返します。Turtle では明示した後継語への関係を [`dcterms:isReplacedBy`](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/#isReplacedBy) で出力します。上位語や別語彙の対応から置換先を推測することはありません。
 
@@ -366,7 +367,7 @@ puts diff.explain
 
 同じスキーマで作成した二つのスナップショットを ID ごとに比較します。`status` は `:added`、`:removed`、`:changed`、`:unchanged` のいずれかです。型は `added_types`、`removed_types`、`retained_types`、概念の公開メソッドは `added_methods`、`removed_methods` で確認できます。同名メソッドの提供元の変更は `changed_method_owners` に `{ label: [:Alpha, :Zeta] }` の形で入ります。
 
-明示した型と閉鎖状態の変更も比較します。個体間の相異性の宣言は `diff.added_different_pairs` と `diff.removed_different_pairs` で確認できます。宣言だけが変わり個体の事実や型に影響がない場合、`changed_ids` は空でも `diff.empty?` は `false` です。
+明示した型と閉鎖状態の変更も比較します。個体間の相異性の宣言は `diff.added_different_pairs` と `diff.removed_different_pairs` で確認できます。同一性の宣言は `added_asserted_identity_pairs` と `removed_asserted_identity_pairs`、推論を含む同一性の変化は `added_identity_pairs` と `removed_identity_pairs` で確認できます。宣言だけが変わり個体の事実や型に影響がない場合、`changed_ids` は空でも `diff.empty?` は `false` です。
 
 ## 編集内容の保存と復元
 
@@ -389,7 +390,9 @@ Dir.mktmpdir do |dir|
 end
 ```
 
-保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
+保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
+
+0.14 から `assert_same!` による宣言があるときだけ `onto/world/2` 形式で `same` に ID の組を保存します。従来の `onto/world/1` も引き続き読み込めます。同一性の宣言がなければ、推論で同一性が判明しても `/1` で保存します。0.13 以前では `/2` を読み込めません。
 
 保存先の親ディレクトリは事前に作成してください。書き込みは同じディレクトリの一時ファイルを経由し、既存ファイルを置き換えます。複数の書き手の排他制御や履歴管理はありません。読み込みでは保存形式とスキーマの `prefix`、`version` が一致するか確認し、各値をスキーマに従って検査します。JSON にはスキーマの定義を保存しないため、互換性のない変更時は `version` を更新してください。
 
@@ -429,7 +432,7 @@ end
 
 ### 保存済みのデータで試す
 
-旧版で `original = UpgradeDemo::V1.load_world("menu-v1.json").reason` としてから `comparison.preview(original)` を実行します。明示した型、値、閉鎖、相異性を新版の一時的な World に写し、新しいスキーマで推論します。変更前のスナップショットやファイルには書き込みません。通常の `snapshot.diff` は同じスキーマ同士に限定されます。
+旧版で `original = UpgradeDemo::V1.load_world("menu-v1.json").reason` としてから `comparison.preview(original)` を実行します。明示した型、値、閉鎖、相異性と同一性の宣言を新版の一時的な World に写し、新しいスキーマで推論します。変更前のスナップショットやファイルには書き込みません。通常の `snapshot.diff` は同じスキーマ同士に限定されます。
 
 失敗した場合は `preview.snapshot` と `preview.diff` が `nil` になり、`preview.issues` に `stage`、`id`、`field`、`message` が入ります。名前空間の変更は `:schema`、未定義の型・語や値の変換が必要な場合は `:facts`、再推論による矛盾は `:reasoning` です。語の名前が同じでも別の語彙への読み替えは行いません。
 
@@ -782,7 +785,42 @@ before.diff(after).removed_identity_pairs # => Set[[:online, :store]]
 - `functional: true` は全個体に対する上限 1 で、Turtle では `owl:FunctionalProperty` です。型の制約や閉鎖から上限 1 が分かった個体でも同じ推論が働きます。相異性や排他な型と衝突した場合は `Onto::InconsistencyError` になります。
 - 同じ個体を指す ID ごとに投影を保ち、型・値・参照を共有します。`multiple: false` は Ruby 側で単一の値を要求します。別名が複数返る場合にも `ArgumentError` になるため、配列で受け取る場合は `multiple: true` を使います。
 - 再推論で同一性の根拠が消えれば、共有されていたメソッドも新しい結果から外れます。保存と Turtle 出力には明示した事実だけを使います。推論込みの SPARQL では別名間の `owl:sameAs` も検索できます。
-- 同一性の明示入力、上限 2 以上で候補の組み合わせを網羅して同一性を導く推論、型で数える対象を絞る個数制約には対応していません。`same_as?` と `different?` が両方とも偽なら、同一か別個体かは未確定です。
+- 上限 2 以上で候補の組み合わせを網羅して同一性を導く推論、型で数える対象を絞る個数制約には対応していません。`same_as?` と `different?` が両方とも偽なら、同一か別個体かは未確定です。
+
+### 同一人物の ID を明示して撤回する
+
+0.14 から `world.assert_same!(a, b)` で、二つの ID が同じ個体を指すと宣言できます。[会員の例](examples/accounts.rb)ではオンライン、アプリ、店頭の 3 ID が同一人物を指します。オンライン ID にだけ会員の型を登録すると、店頭で発行したレシートにもポイントが付きます。
+
+```ruby
+require_relative "examples/accounts"
+
+world = AccountsDemo::Shop.new_world
+world.individual(:online, type: :Member)
+world.individual(:app, type: :Customer)
+world.individual(:store, type: :Customer)
+world.individual(:receipt, type: :Order).buyer = [:store]
+world.assert_same!(:online, :app)
+world.assert_same!(:app, :store)
+
+before = world.reason
+before.same_as?(:online, :store)             # => true
+before[:receipt].points                      # => 10
+before[:online].purchases.map(&:id)          # => [:receipt]
+puts before.identity_evidence(:online, :store).to_text
+
+world.retract_same!(:store, :app)
+after = world.reason
+after.same_as?(:online, :store)              # => false
+after.different?(:online, :store)            # => false
+after[:receipt].respond_to?(:points)         # => false
+before[:receipt].points                      # => 10
+```
+
+宣言の順序は問いません。同じ組を何度登録しても 1 件として扱います。撤回は指定した組の宣言だけを取り消します。他の宣言をたどれる場合や `functional` で同一性が導かれる場合は、撤回後も同一です。`assert_different!` や排他的な型と矛盾する場合は `reason` が `Onto::InconsistencyError` を送出します。
+
+`asserted_identity_pairs` は直接宣言した組を返し、`snapshot.identity_pairs` は推論も含めた異なる ID の組を返します。上の例で `before.facts_to_turtle` に出力する `owl:sameAs` は 2 件です。オンラインと店頭の組は再推論で復元できます。同じ ID 同士の宣言も保存できます。
+
+未登録の ID も宣言に使えます。登録済みの別名があれば、その型や閉鎖を使って判定します。宣言だけでは個体のレコードを作りません。対象は個体 ID で、概念名・プロパティ名・語彙の語を置き換える機能はありません。
 
 ### プロパティ
 
@@ -821,7 +859,7 @@ restored = CatalogDemo::Catalog.world_from_turtle(facts)
 snapshot.diff(restored.reason).empty?   # => true
 ```
 
-`world_from_turtle` は文字列を受け取り、既存のスキーマで新しい World を作ります。入力は `facts_to_turtle` が生成する明示した型、プロパティ値、相異性、閉鎖公理に対応します。スキーマを含む `to_turtle` 全体や任意の OWL 文書の読み込みには対応していません。未定義の型やプロパティ、明示値と異なる閉鎖一覧は拒否します。
+`world_from_turtle` は文字列を受け取り、既存のスキーマで新しい World を作ります。入力は `facts_to_turtle` が生成する明示した型、プロパティ値、相異性、同一性、閉鎖公理に対応します。スキーマを含む `to_turtle` 全体や任意の OWL 文書の読み込みには対応していません。未定義の型やプロパティ、明示値と異なる閉鎖一覧は拒否します。
 
 RDF のトリプル集合では配列の順序、重複、未設定と空配列の区別は保存されません。一要素でも必ず配列として復元したいプロパティには `multiple: true` を指定してください。空の閉鎖は復元されます。
 
@@ -837,15 +875,15 @@ bundle exec rake build
 
 ### W3C の OWL 2 テスト
 
-`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 39 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
+`bundle exec rake w3c` で [W3C の承認済みケース](https://www.w3.org/2009/11/owl-test/approved/) から選んだ 45 件を、元の識別子付きで実行します。通常の `bundle exec rake test` にも含まれ、実行時にネットワークや Java は不要です。
 
-含意 32 件、非含意 2 件、不整合 5 件を検査します。対象は型の継承、排他性、個体の相異性、個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
+含意 35 件、非含意 2 件、不整合 8 件を検査します。対象は型の継承、排他性、個体の相異性と同一性、個数制約、上限 1 から導く同一性、逆関係・対称性・推移性、プロパティ階層と連鎖、domain・range、`has_value`、`some_values_from`、`all_values_from` です。OWL 2 全体の適合性や RDF/XML の読み込み機能は検査しません。[対象の選び方と再生成手順](test/w3c/README.md) を参照してください。
 
 ### HermiT との比較
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-カフェ、図書リスト、ラテ、原料、注文の固定例 13 件に加え、既定では乱数シード 1729 でカフェ、原料、注文の例を各 64 件生成します（合計 205 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
+カフェ、図書リスト、ラテ、原料、注文、会員の固定例 17 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員の例を各 64 件生成します（合計 273 件）。`COUNT` はそれぞれの生成件数です。推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 
 ```sh
 bundle exec rake hermit SEED=7921 COUNT=300
