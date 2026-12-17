@@ -106,6 +106,11 @@ module Onto
       Classification.new(classify(obj, name), evidence(obj, name))
     end
 
+    def proofs(obj, name, limit: 8, max_trials: 64)
+      id = obj.respond_to?(:id) ? obj.id : obj
+      ProofSet.new(self, id, name, limit: limit, max_trials: max_trials)
+    end
+
     def evidence(obj, name)
       id = obj.respond_to?(:id) ? obj.id : obj
       meta = @schema.concepts.fetch(name)

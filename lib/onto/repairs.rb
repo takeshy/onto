@@ -4,6 +4,52 @@ module Onto
   # 撤回だけを探索し、実際に再推論できた候補を返す。元の World は変更しない。
   class Repairs
     Edit = Data.define(:kind, :id, :field, :value) do
+      def self.explicit(records, differences, identities)
+        edits = []
+        identities.each { |a, b| edits << Edit.new(:same, a, b, nil) }
+        differences.each { |a, b| edits << Edit.new(:different, a, b, nil) }
+        records.each do |id, record|
+          record.asserted_types.each { |type| edits << Edit.new(:type, id, type, nil) }
+          record.negative_types.each { |type| edits << Edit.new(:not_a, id, type, nil) }
+          record.negative_assertions.each { |p, v| edits << Edit.new(:negative, id, p, v) }
+          record.closed_properties.each { |p| edits << Edit.new(:closed, id, p, nil) }
+          record.props.each do |p, raw|
+            Array(raw).uniq.each { |v| edits << Edit.new(:value, id, p, v) }
+          end
+        end
+        edits
+      end
+
+      def self.supports(roots)
+        pending = roots.dup
+        seen = {}.compare_by_identity
+        edits = Set.new
+        pending.each do |proof|
+          next if seen[proof]
+
+          seen[proof] = true
+          pending.concat(proof.premises)
+          id, prop, value = proof.subject, proof.predicate, proof.object
+          case proof.kind
+          when :asserted then edits << Edit.new(:type, id, value, nil)
+          when :negative_type then edits << Edit.new(:not_a, id, value, nil)
+          when :negative_assertion then edits << Edit.new(:negative, id, prop, value)
+          when :closed then edits << Edit.new(:closed, id, prop, nil)
+          when :value then edits << Edit.new(:value, id, prop, value)
+          when :asserted_identity, :different
+            left, right = [id, value].sort
+            edits << Edit.new(proof.kind == :different ? :different : :same, left, right, nil)
+          end
+        end
+        edits
+      end
+
+      # 閉じた列挙の縮小は別の強い公理になるため、証明の探索では閉鎖も外す。
+      def withdraw(world)
+        world[id].open_property!(field) if kind == :value && world[id].closed?(field)
+        apply(world)
+      end
+
       def apply(world)
         case kind
         when :type then world[id].retract_type!(field)
@@ -72,45 +118,10 @@ module Onto
     end
 
     def withdrawals(records, differences, identities)
-      edits = []
-      identities.each { |a, b| edits << Edit.new(:same, a, b, nil) }
-      differences.each { |a, b| edits << Edit.new(:different, a, b, nil) }
-      records.each do |id, record|
-        record.asserted_types.each { |type| edits << Edit.new(:type, id, type, nil) }
-        record.negative_types.each { |type| edits << Edit.new(:not_a, id, type, nil) }
-        record.negative_assertions.each { |p, v| edits << Edit.new(:negative, id, p, v) }
-        record.closed_properties.each { |p| edits << Edit.new(:closed, id, p, nil) }
-        record.props.each do |p, raw|
-          Array(raw).uniq.each { |v| edits << Edit.new(:value, id, p, v) }
-        end
-      end
+      edits = Edit.explicit(records, differences, identities)
       # 一つの証明には出ない事実もあるため、優先順位だけを変える。
-      likely = evidence_edits
+      likely = Edit.supports(@conflicts.map(&:evidence))
       edits.partition { |edit| likely.include?(edit) }.flatten(1)
-    end
-
-    def evidence_edits
-      pending = @conflicts.map(&:evidence)
-      seen = {}.compare_by_identity
-      edits = Set.new
-      pending.each do |proof|
-        next if seen[proof]
-
-        seen[proof] = true
-        pending.concat(proof.premises)
-        id, prop, value = proof.subject, proof.predicate, proof.object
-        case proof.kind
-        when :asserted then edits << Edit.new(:type, id, value, nil)
-        when :negative_type then edits << Edit.new(:not_a, id, value, nil)
-        when :negative_assertion then edits << Edit.new(:negative, id, prop, value)
-        when :closed then edits << Edit.new(:closed, id, prop, nil)
-        when :value then edits << Edit.new(:value, id, prop, value)
-        when :asserted_identity, :different
-          left, right = [id, value].sort
-          edits << Edit.new(proof.kind == :different ? :different : :same, left, right, nil)
-        end
-      end
-      edits
     end
 
     def search(world, edits, depth, limit, max_trials)

@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.41 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.42 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -24,6 +24,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.42 から `snapshot.proofs(id, type, limit: 8, max_trials: 64)` で明示した前提の撤回により発見できる証明を探索します。`complete?` はこの探索を打ち切らなかったことだけを示します。
 
 - 0.41 から 判定が同じでも選択された証明が変わると `diff.changed_ids` に含めます。`diff[id].changed_evidence`、`changed_type_sources`、`changed_method_sources` で内訳を確認できます。
 
