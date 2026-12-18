@@ -3,7 +3,7 @@
 module Onto
   # spec のシナリオと本番の契約が同じ三値判定を使う。
   module Expectations
-    Check = Data.define(:kind, :id, :field) do
+    Check = Data.define(:kind, :id, :field, :argument) do
       EXPECTED_STATUS = { entails: :entailed, refutes: :refuted, unknown: :unknown }.freeze
 
       def violation(snapshot)
@@ -11,9 +11,13 @@ module Onto
           return issue(:missing, ":#{id} が登録されていません。")
         end
         if kind == :responds_to
-          return if snapshot[id].respond_to?(field)
+          return issue(false, ":#{id} で :#{field} を呼び出せません。") unless snapshot[id].respond_to?(field)
+          return unless argument
 
-          return issue(false, ":#{id} で :#{field} を呼び出せません。")
+          owner = snapshot.method_providers(id, field).first
+          return if owner == argument
+
+          return issue(owner, ":#{id} の :#{field} の提供元は :#{argument} を期待しましたが #{owner.inspect} でした。")
         end
 
         actual = snapshot.classify(id, field)
@@ -34,17 +38,18 @@ module Onto
     def refutes(id, type) = expect_type(id, type, :refutes)
     def unknown(id, type) = expect_type(id, type, :unknown)
 
-    def responds_to(id, method)
+    def responds_to(id, method, provided_by: nil)
       raise ArgumentError, "メソッド名は Symbol で指定してください" unless method.is_a?(Symbol)
 
-      @checks << Check.new(:responds_to, Onto.name!(id), method)
+      @schema.ancestors_of(provided_by) unless provided_by.nil?
+      @checks << Check.new(:responds_to, Onto.name!(id), method, provided_by)
     end
 
     private
 
     def expect_type(id, type, kind)
       @schema.ancestors_of(type)
-      @checks << Check.new(kind, Onto.name!(id), type)
+      @checks << Check.new(kind, Onto.name!(id), type, nil)
     end
   end
   private_constant :Expectations
