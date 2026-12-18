@@ -66,7 +66,7 @@ module Onto
         return if witness(ctx, id)
 
         threshold = @required.is_a?(Universal) ? Float::INFINITY : 1
-        ctx.each_closed_bound(id, @prop, threshold, @required) do |bound, candidates|
+        ctx.each_candidate_bound(id, @prop, threshold, @required) do |bound, candidates|
           if candidates.size > 1
             @required.each_common_consequence(ctx, candidates, [requirement(membership), bound]) do |proof|
               yield proof, @required.target

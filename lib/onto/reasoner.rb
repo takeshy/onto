@@ -61,7 +61,7 @@ module Onto
         value_rules[type] = rules unless rules.empty?
         has_singles ||= counts.any? { |rule| rule.respond_to?(:maximum) && rule.maximum == 1 }
         active = counts.select { |rule| rule.qualifier || (has_closures && rule.requires_value?) }
-        active.concat(some) if has_closures
+        active.concat(some)
         bounds[type] = active unless active.empty?
       end
       required = value_rules.empty? ? [] : required_values(value_rules)

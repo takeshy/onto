@@ -245,7 +245,7 @@ module Onto
       end
       return false unless enough
       return true unless upper
-      return true if upper >= 1 && super_properties_of(target.prop).any? { |p| @schema.property!(p).functional }
+      return true if upper >= 1 && super_properties_of(target.prop).any? { |p| ObjectBounds.functional(@schema, p) }
 
       rules.any? do |rule|
         Filler.counted?(rule) && Filler.maximum(rule) && Filler.maximum(rule) <= upper &&

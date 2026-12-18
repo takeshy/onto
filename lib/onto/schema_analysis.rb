@@ -99,13 +99,16 @@ module Onto
       return reason if reason
 
       constraints = rules.select { |rule| Filler.restriction?(rule) || rule.is_a?(Axioms::ClassExpression) }
+      if (pair = ObjectBounds.incompatible_pair(@schema, @taxonomy, constraints))
+        return ObjectBounds.describe(*pair.take(3))
+      end
       constraints.each do |rule|
         if rule.is_a?(Axioms::ClassExpression) && Filler.disjoint?(@taxonomy, name, rule)
           return ":#{name} と必要条件の#{Filler.describe(rule.schema_key)}は排他的です。"
         end
         next unless Filler.counted?(rule) && Filler.minimum(rule) > 1
 
-        functional = @schema.super_properties_of(rule.prop).find { |p| @schema.property!(p).functional }
+        functional = @schema.super_properties_of(rule.prop).find { |p| ObjectBounds.functional(@schema, p) }
         return ":#{functional} の機能性と#{Filler.describe(rule.schema_key)}が矛盾します。" if functional
       end
       constraints.combination(2) do |a, b|

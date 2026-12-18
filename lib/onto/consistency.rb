@@ -20,6 +20,7 @@ module Onto
           conflicts << Conflict.build(:functional, id, message, facts)
         end
         check_closures(id, conflicts) if has_closures
+        check_single_requirements(id, conflicts) unless @size_rules.empty? && !@restrictions.key?(id)
         @expressions[id]&.each_value do |rule, proof|
           check_requirement(id, rule, proof, conflicts)
         end
@@ -45,6 +46,24 @@ module Onto
         end
       end
       raise InconsistencyError.new(conflicts: conflicts) unless conflicts.empty?
+    end
+
+    def check_single_requirements(id, conflicts)
+      proofs = {}
+      each_size_rule(id) { |rule, proof| proofs[rule] = proof }
+      return if proofs.size < 2
+
+      pair = ObjectBounds.incompatible_pair(@schema, @schema.taxonomy, proofs.keys)
+      return unless pair
+
+      a, b, prop, limit = pair
+      bound = if limit.is_a?(Array)
+                Evidence.new(limit.first, id, limit.last, 1)
+              else
+                limit.requirement(proofs.fetch(limit))
+              end
+      facts = [bound, a.requirement(proofs.fetch(a)), b.requirement(proofs.fetch(b))]
+      conflicts << Conflict.build(:single_target, id, ObjectBounds.describe(a, b, prop), facts)
     end
 
     def check_identities(conflicts)

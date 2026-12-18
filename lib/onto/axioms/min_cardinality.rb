@@ -54,7 +54,7 @@ module Onto
         return unless @minimum.positive?
 
         threshold = @qualifier.is_a?(Universal) ? Float::INFINITY : @minimum
-        ctx.each_closed_bound(id, @prop, threshold, @qualifier) do |limit, candidates|
+        ctx.each_candidate_bound(id, @prop, threshold, @qualifier) do |limit, candidates|
           if candidates.size > @minimum
             @qualifier.each_common_consequence(ctx, candidates, [proof_for(id, [membership]), limit]) do |proof|
               yield proof, @qualifier.target

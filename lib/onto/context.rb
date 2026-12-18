@@ -63,18 +63,49 @@ module Onto
 
       if threshold >= 1
         @schema.super_properties_of(prop).each do |name|
-          spec = @schema.property!(name)
-          return Evidence.new(:functional, id, name, 1) if spec.functional
-
-          inverse = @schema.inverses[name]
-          if inverse && @schema.property!(inverse).inverse_functional
-            return Evidence.new(:inverse_functional, id, inverse, 1)
-          end
-          return Evidence.new(:inverse_functional, id, name, 1) if spec.symmetric && spec.inverse_functional
+          kind, key = ObjectBounds.functional(@schema, name)
+          return Evidence.new(kind, id, key, 1) if kind
         end
       end
       each_closed_bound(id, prop, threshold, qualifier) { |bound, _| return bound }
+      if threshold.zero? && qualifier
+        each_single_target(id, prop, except: except) do |value, facts|
+          next unless (excluded = Axioms::Filler.exclusion(self, value, qualifier))
+
+          return Evidence.cardinality(:upper_bound, id, prop, 0, qualifier, [*facts, excluded])
+        end
+      end
       required_upper_bound(id, prop, threshold, qualifier: qualifier, except: except)
+    end
+
+    # 上限 1 と既知の辺を組み合わせる。上限だけでは参照先を追加しない。
+    def each_single_target(id, prop, except: nil)
+      @schema.super_properties_of(prop).each do |name|
+        raw = property_value(id, name)
+        next if raw.nil?
+
+        kind, key = ObjectBounds.functional(@schema, name)
+        limit = kind ? Evidence.new(kind, id, key, 1) : required_upper_bound(id, name, 1, except: except)
+        next unless limit
+
+        Array(raw).uniq.each do |target|
+          value = registered_alias(target)
+          next unless value
+
+          facts = [limit, value_evidence(id, name, target)]
+          facts << identity_evidence(target, value) if value != target
+          yield value, facts
+        end
+      end
+    end
+
+    def each_candidate_bound(id, prop, threshold, qualifier, &block)
+      each_closed_bound(id, prop, threshold, qualifier, &block)
+      return unless qualifier && threshold >= 1
+
+      each_single_target(id, prop) do |value, facts|
+        yield Evidence.cardinality(:upper_bound, id, prop, 1, qualifier, facts), [value]
+      end
     end
 
     def each_closed_bound(id, prop, threshold, qualifier)
