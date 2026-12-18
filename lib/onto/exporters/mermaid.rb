@@ -19,6 +19,14 @@ module Onto
           taxonomy&.inferred_parents_of(meta.name)&.each do |parent|
             lines << "  c_#{parent} -. inferred .-> c_#{meta.name}"
           end
+          next unless taxonomy
+          if taxonomy.explain_unsatisfiable(meta.name)
+            lines << "  c_#{meta.name} -. equivalent .- owl_Nothing[\"owl:Nothing\"]"
+          else
+            taxonomy.equivalent_concepts(meta.name).each do |other|
+              lines << "  c_#{meta.name} -. equivalent .- c_#{other}" if meta.name < other
+            end
+          end
         end
         lines.uniq.join("\n")
       end

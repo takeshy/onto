@@ -267,6 +267,10 @@ module Onto
     def subsumption(child, parent) = taxonomy.subsumption(child, parent)
     def explain_subsumption(child, parent) = taxonomy.explain_subsumption(child, parent)
     def inferred_parents_of(child) = taxonomy.inferred_parents_of(child)
+    def equivalent_concepts(name) = taxonomy.equivalent_concepts(name)
+    def explain_equivalence(a, b) = taxonomy.explain_equivalence(a, b)
+    def redundant_axioms = taxonomy.redundant_axioms
+    def inferred_axioms_to_turtle = taxonomy.to_turtle
 
     def taxonomy_to_mermaid(inferred: false)
       Exporters::Mermaid.taxonomy(self, inferred: inferred)

@@ -31,9 +31,15 @@ end
 
 if $PROGRAM_NAME == __FILE__
   schema = ClassificationDemo::Menu
+  if ARGV.first == "--turtle"
+    puts schema.inferred_axioms_to_turtle
+    exit
+  end
   world = schema.new_world
   world.individual(:coffee).price = 480
   puts world.reason[:coffee].price_tag
   puts schema.explain_subsumption(:LunchOffer, :Cheap)
   puts schema.explain_unsatisfiable(:Impossible)
+  puts schema.explain_equivalence(:Cheap, :Budget)
+  schema.redundant_axioms.each { |issue| puts "#{issue.concept} -> #{issue.target}  #{issue.explain}" }
 end

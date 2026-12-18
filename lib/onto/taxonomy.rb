@@ -5,9 +5,11 @@ module Onto
   # 個体を作らないため、キーや特定個体との同一視に依存しない。
   class Taxonomy
     Filler = Axioms::Filler
+    Redundancy = Data.define(:concept, :kind, :target, :explain)
 
-    def initialize(schema)
+    def initialize(schema, omit: nil)
       @schema = schema
+      @omit = omit
       @names = schema.concepts.keys.sort.freeze
       @known = @names.to_h { |name| [name, Set[name]] }
       @rules = @names.to_h { |name| [name, Set.new] }
@@ -62,6 +64,61 @@ module Onto
       end.sort.freeze
     end
 
+    def equivalent_concepts(name)
+      @schema.ancestors_of(name)
+      @names.select do |other|
+        name != other && subsumption(name, other) == :entailed && subsumption(other, name) == :entailed
+      end.freeze
+    end
+
+    def explain_equivalence(a, b)
+      [explain_subsumption(a, b), explain_subsumption(b, a)].uniq.join("\n")
+    end
+
+    # 一度に一つだけ必要条件を外して再推論する。同値定義の親は逆方向にも効くので除外する。
+    def redundant_axioms
+      results = []
+      @names.each do |name|
+        next if explain_unsatisfiable(name)
+
+        meta = @schema.concepts.fetch(name)
+        if meta.axioms.empty?
+          meta.parents.each_with_index do |parent, i|
+            reduced = self.class.new(@schema, omit: [name, :parent, i])
+            next unless reduced.subsumption(name, parent) == :entailed
+
+            text = reduced.explain_subsumption(name, parent)
+            results << Redundancy.new(name, :sub_class_of, parent, text.freeze)
+          end
+        end
+        meta.restrictions.each_with_index do |rule, i|
+          reduced = self.class.new(@schema, omit: [name, :restriction, i])
+          next unless reduced.implies?(name, rule)
+
+          text = ":#{name} はこの公理を除いても#{Filler.describe(rule.schema_key)}を満たします。"
+          results << Redundancy.new(name, :sub_class_of, rule.schema_key, text.freeze)
+        end
+      end
+      results.freeze
+    end
+
+    # 推論した階層は通常のスキーマ出力と混ぜない。空概念からの自明な辺は省く。
+    def to_turtle
+      lines = ["@prefix : <#{@schema.prefix}> .", "@prefix owl: <http://www.w3.org/2002/07/owl#> .",
+               "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .", ""]
+      @names.each do |name|
+        if explain_unsatisfiable(name)
+          lines << ":#{name} owl:equivalentClass owl:Nothing ."
+          next
+        end
+        equivalent_concepts(name).each do |other|
+          lines << ":#{name} owl:equivalentClass :#{other} ." if name < other
+        end
+        inferred_parents_of(name).each { |p| lines << ":#{name} rdfs:subClassOf :#{p} ." }
+      end
+      lines.join("\n")
+    end
+
     private
 
     def saturate
@@ -71,8 +128,13 @@ module Onto
         @names.each do |child|
           ancestors_of(child).to_a.each do |name|
             meta = @schema.concepts.fetch(name)
-            meta.parents.each { |p| add(child, p, ":#{name} の親は :#{p} です。") }
-            meta.requirements.each { |rule| expand(child, name, rule) }
+            meta.parents.each_with_index do |p, i|
+              add(child, p, ":#{name} の親は :#{p} です。") unless @omit == [name, :parent, i]
+            end
+            meta.axioms.each { |rule| expand(child, name, rule) }
+            meta.restrictions.each_with_index do |rule, i|
+              expand(child, name, rule) unless @omit == [name, :restriction, i]
+            end
           end
           definitions.each do |meta|
             next if ancestors_of(child).include?(meta.name)
@@ -133,6 +195,7 @@ module Onto
       end
       rules.any? { |rule| Filler.covers?(self, target, rule) }
     end
+    protected :implies?
 
     def data_implies?(rules, target)
       limits = DataBounds.for_rules(@schema.property!(target.prop), rules)
