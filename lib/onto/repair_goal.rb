@@ -18,9 +18,17 @@ module Onto
         freeze
       end
 
-      def additions(records, edits)
-        (@add - edits).filter_map do |edit|
-          next unless records.key?(edit.id)
+      def permissions
+        "追加の許可 #{@add.size} 件、撤回の許可 #{@retract ? @retract.size.to_s + ' 件' : '保護対象を除く全件'}"
+      end
+
+      def additions(records, edits, diagnostics)
+        present = edits.to_set
+        @add.filter_map do |edit|
+          if !records.key?(edit.id) || present.include?(edit)
+            diagnostics.exclude(records.key?(edit.id) ? :already_present : :missing_subject, edit)
+            next
+          end
 
           kind = edit.kind == :type ? :add_type : :add_value
           Addition.new(kind, edit.id, edit.field, edit.value)
@@ -31,9 +39,12 @@ module Onto
         edit.is_a?(Addition) || !@retract || @retract.include?(edit)
       end
 
-      def try_changes(world, changes)
+      def try_changes(world, changes, diagnostics)
         changes.each do |edit|
-          return false if edit.is_a?(Addition) && !edit.possible?(world)
+          if edit.is_a?(Addition) && !edit.possible?(world)
+            diagnostics.reject(:blocked) { edit.explain }
+            return false
+          end
 
           edit.apply(world)
         end

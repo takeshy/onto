@@ -110,7 +110,7 @@ module Onto
       def to_world = snapshot.to_world
     end
 
-    attr_reader :conflicts, :candidates, :trials, :violations
+    attr_reader :conflicts, :candidates, :trials, :violations, :diagnostics
 
     def initialize(world, records, differences, goal = nil, max_changes: 1, limit: 10, max_trials: 100,
                    require_valid: false, **options)
@@ -132,28 +132,32 @@ module Onto
       @options = policy.options.merge(max_changes: max_changes, limit: limit, max_trials: max_trials,
                                       require_valid: require_valid).freeze
       @trials = 0
-      @truncated = false
+      @diagnostics = Diagnostics.new
       @candidates = []
       @violations = [].freeze
       @conflicts = conflicts_in(world)
       unless resolved?
         @input = world.dup
         edits = withdrawals(records, differences, world.asserted_identity_pairs)
-        additions = goal ? goal.additions(records, edits) : []
-        eligible = policy.eligible(additions + edits)
-        eligible.select! { |edit| goal.permits?(edit) } if goal
+        additions = goal ? goal.additions(records, edits, diagnostics) : []
+        eligible = policy.eligible(additions + edits, diagnostics)
+        eligible.reject! { |edit| diagnostics.exclude(:not_permitted, edit) unless goal.permits?(edit) } if goal
+        @stop = eligible.empty? ? :no_edits : :exhausted
         search(@input, eligible, max_changes, limit, max_trials, policy)
         if policy.ranked?
           ordered = @candidates.each_with_index.sort_by { |candidate, i| [candidate.rank, i] }
-          @truncated = true if ordered.size > limit
+          @stop = :limit if ordered.size > limit && @stop != :max_trials
           @candidates = ordered.first(limit).map(&:first)
         end
       end
+      @method_hints = (candidates.empty? ? method_hints(@original) : []).freeze
+      @original = nil
+      diagnostics.finish(eligible&.size || 0, @stop || :resolved)
       @candidates.freeze
       freeze
     end
 
-    def truncated? = @truncated
+    def truncated? = %i[max_trials limit].include?(diagnostics.stop_reason)
     def resolved? = conflicts.empty? && violations.empty?
     def contract_goal? = !@goal.nil?
 
@@ -194,6 +198,7 @@ module Onto
 
     def conflicts_in(world)
       snapshot = world.reason
+      @original = snapshot
       if @require_valid
         @violations = Validation.violations(@contracts + @profiles, snapshot)
       elsif @goal
@@ -215,30 +220,40 @@ module Onto
       1.upto([depth, edits.size].min) do |size|
         edits.combination(size) do |changes|
           if @trials >= max_trials || (!policy.ranked? && @candidates.size >= limit)
-            @truncated = true
+            @stop = @trials >= max_trials ? :max_trials : :limit
             return
           end
           @trials += 1
-          next if @candidates.any? { |candidate| (candidate.edits - changes).empty? }
+          if @candidates.any? { |candidate| (candidate.edits - changes).empty? }
+            diagnostics.reject(:superset)
+            next
+          end
 
           copy = world.dup
           if @goal
             # 置換や閉鎖解除を伴う場合は、許可された撤回を先に実行する。
             changes = changes.partition { |edit| edit.is_a?(Edit) }.flatten(1)
-            next unless @goal.try_changes(copy, changes)
+            next unless @goal.try_changes(copy, changes, diagnostics)
           else
             changes.each { |edit| edit.apply(copy) }
           end
           begin
             snapshot = copy.reason
-          rescue InconsistencyError, ProjectionError
+          rescue InconsistencyError, ProjectionError => e
+            diagnostics.reject(e.is_a?(InconsistencyError) ? :inconsistent : :projection) { e.message }
             next
           end
-          next unless policy.satisfied?(snapshot)
+          if (failure = Validation.violations(@contracts, snapshot).first)
+            diagnostics.reject(:contract) { failure.message }
+            next
+          end
 
           violations = Validation.violations(@profiles, snapshot)
           # 厳格な探索では業務違反の残る部分集合を枝刈りの根拠にしない。
-          next if @require_valid && !violations.empty?
+          if @require_valid && !violations.empty?
+            diagnostics.reject(:validation) { violations.first.message }
+            next
+          end
 
           @candidates << policy.candidate(changes, snapshot, violations)
         end

@@ -21,13 +21,16 @@ module Onto
         @options = { protect_types: types, protect_methods: methods, protect_facts: @facts.to_a.freeze }.freeze
       end
 
-      def eligible(edits)
+      def eligible(edits, diagnostics)
         return edits if @facts.empty?
-        return [] unless @facts.subset?(edits.to_set)
+        missing = @facts - edits.to_set
+        missing.each { |edit| diagnostics.exclude(:missing_fact, edit) }
+        return [] unless missing.empty?
 
         edits.reject do |edit|
-          @facts.include?(edit) ||
-            (edit.kind == :value && @facts.include?(Edit.new(:closed, edit.id, edit.field, nil)))
+          if @facts.include?(edit) || (edit.kind == :value && @facts.include?(Edit.new(:closed, edit.id, edit.field, nil)))
+            diagnostics.exclude(:protected_fact, edit)
+          end
         end
       end
 

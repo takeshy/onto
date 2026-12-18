@@ -37,11 +37,11 @@ module Onto
         @baseline || !@profiles.empty? || !@preferred.empty? || !@weights.empty?
       end
 
-      def eligible(edits)
-        @protection.eligible(edits).reject { |edit| sources_for(edit).intersect?(@protected) }
+      def eligible(edits, diagnostics)
+        @protection.eligible(edits, diagnostics).reject do |edit|
+          diagnostics.exclude(:protected_source, edit) if sources_for(edit).intersect?(@protected)
+        end
       end
-
-      def satisfied?(snapshot) = @contracts.all? { |contract| contract.validate(snapshot).valid? }
 
       def candidate(edits, snapshot, violations)
         sources = edits.flat_map { |edit| sources_for(edit) }.uniq.sort.freeze
