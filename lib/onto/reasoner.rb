@@ -65,7 +65,7 @@ module Onto
         active.concat(some)
         bounds[type] = active unless active.empty?
       end
-      required = value_rules.empty? ? [] : required_values(value_rules)
+      required, = required_consequences(value_rules)
       refresh = !required.empty?
       loop do
         # 新しい値は関係の推論、domain/range、全称制約や別の同値定義へ波及する。
@@ -84,9 +84,9 @@ module Onto
           declarations.each { |key| merged = true if infer_key(type, key) }
         end
         shared = share_types
-        additions = value_rules.empty? && @restrictions.empty? ? [] : required_values(value_rules)
+        additions, excluded = required_consequences(value_rules)
         refresh = merged || counted || !additions.empty? || (expression_added && @schema.definition_index.mixed?)
-        break unless refresh || shared || domain_added || expression_added || implied || propagate_subsumptions
+        break unless refresh || shared || excluded || domain_added || expression_added || implied || propagate_subsumptions
 
         required.concat(additions)
       end
@@ -324,6 +324,7 @@ module Onto
         next if @schema.property!(prop).super_properties.empty?
 
         strongest_minimum(id, prop, Array(property_value(id, prop)).uniq, &block)
+        observed_minima(id, prop, &block)
       end
     end
 
@@ -604,51 +605,89 @@ module Onto
     end
 
     # 上位の全枠を占める排他的な枝のうち、候補が一つに絞れた辺だけを足す。
-    def each_partition_value(id)
+    def each_partition_consequence(id, &block)
       sources = {}
-      each_size_rule(id) { |rule, proof| sources[rule] = proof if needs_reference?(rule) }
+      limits = {}
+      each_size_rule(id) do |rule, proof|
+        sources[rule] = proof if needs_reference?(rule)
+        limits[rule] = proof if rule.respond_to?(:maximum) && rule.qualifier && rule.maximum.positive?
+      end
       observed_children(id) { |rule, proof| sources[rule] = proof } unless @schema.disjoint_property_pairs.empty?
       return if sources.empty?
 
-      PropertyBounds.new(@schema, sources.keys).each_group do |parent, parts, total|
+      bounds = PropertyBounds.new(@schema, sources.keys)
+      bounds.each_group do |parent, parts, total|
         values = Array(property_value(id, parent)).uniq
         next if values.empty?
         limit = upper_bound(id, parent, total)
         limit ||= upper_bound(id, parent, total + values.size - 1) if parts.one? && values.size > 1
         next unless limit && limit.object >= total
-        remaining = limit.object - total
+        partition_values(id, parent, parts, sources, values, limit, remaining: limit.object - total, &block)
+      end
+      # 型付き上限が埋まっても、型が未確定の値や対象外の値は振り分けない。
+      limits.each do |rule, proof|
+        values = Array(property_value(id, rule.prop)).uniq.select { |value| @records.key?(value) }
+        next if values.empty?
 
-        known = parts.flat_map { |r| Array(property_value(id, r.prop)) }
-        (values - known).each do |value|
-          outside = []
-          if remaining.positive?
-            outside = outside_minimum(id, parent, remaining, nil, parts.first.prop, distinct_from: value)
-            next unless outside
-          end
-          denials = {}
-          parts.each do |r|
-            proof = negative_property_proof(id, r.prop, value)
-            proof ||= reference_limit(id, r.prop, value) if parts.size > 1
-            denials[r] = proof if proof
-          end
-          possible = parts - denials.keys
-          next if possible.size > 1
+        bounds.for_scope(@schema.taxonomy, rule.qualifier)&.each_group do |parent, parts, total|
+          next unless parent == rule.prop && total == rule.maximum
 
-          # 全枝が否定された場合も、他の枝の否定から最後の辺が必須になる。
-          # 否定との衝突は通常の辺と同様に不動点で検査する。
-          chosen = possible.first || parts.first
-          facts = [value_evidence(id, parent, value), limit, *outside]
-          parts.each { |rule| facts << rule.requirement(sources.fetch(rule)) }
-          facts.concat(denials.except(chosen).values)
-          yield Evidence.new(:property_partition, id, chosen.prop, value, facts)
+          partition_values(id, parent, parts, sources, values, rule.requirement(proof), qualified: rule, &block)
         end
       end
     end
 
-    def required_values(rules)
+    def partition_values(id, parent, parts, sources, values, limit, remaining: 0, qualified: nil)
+      known = parts.flat_map { |r| Array(property_value(id, r.prop)) }
+      (values - known).each do |value|
+        outside = []
+        if remaining.positive?
+          outside = outside_minimum(id, parent, remaining, nil, parts.first.prop, distinct_from: value)
+          next unless outside
+        end
+        denials = {}
+        parts.each do |r|
+          proof = negative_property_proof(id, r.prop, value)
+          proof ||= reference_limit(id, r.prop, value) if parts.size > 1
+          denials[r] = proof if proof
+        end
+        possible = parts - denials.keys
+        next if possible.size > 1
+
+        # 型付きの全枠が埋まり、そのどれにも入れない値は対象の型に属せない。
+        if qualified && !Axioms::Filler.matches?(self, value, qualified.qualifier)
+          type = qualified.qualifier
+          next unless possible.empty? && type.is_a?(Symbol) && !disjoint_from?(value, type)
+
+          facts = [value_evidence(id, parent, value), limit, *denials.values]
+          parts.each { |rule| facts << rule.requirement(sources.fetch(rule)) }
+          yield Evidence.new(:partition_exclusion, value, :not_a, type, facts)
+          next
+        end
+
+        # 全枝が否定された場合も、他の枝の否定から最後の辺が必須になる。
+        # 否定との衝突は通常の辺と同様に不動点で検査する。
+        chosen = possible.first || parts.first
+        edge = qualified ? qualified.matching_evidence(self, id, value) : value_evidence(id, parent, value)
+        facts = [edge, limit, *outside]
+        parts.each { |rule| facts << rule.requirement(sources.fetch(rule)) }
+        facts.concat(denials.except(chosen).values)
+        yield Evidence.new(:property_partition, id, chosen.prop, value, facts)
+      end
+    end
+
+    def required_consequences(rules)
+      return [], false if rules.empty? && @restrictions.empty?
+
       additions = {}
+      excluded = false
       collect = lambda do |proof|
-        additions[[proof.subject, proof.predicate, proof.object]] ||= proof
+        if proof.kind == :partition_exclusion
+          (@exclusions[proof.subject] ||= {})[proof.object] = proof
+          excluded = true
+        else
+          additions[[proof.subject, proof.predicate, proof.object]] ||= proof
+        end
       end
       @restrictions.each do |id, entries|
         entries.each_value { |rule, membership| each_required_value(id, rule, membership, &collect) }
@@ -659,9 +698,9 @@ module Onto
             each_required_value(id, rule, evidence(id, type), &collect)
           end
         end
-        each_partition_value(id, &collect) unless @size_rules.empty? && !@restrictions.key?(id)
+        each_partition_consequence(id, &collect) unless @size_rules.empty? && !@restrictions.key?(id)
       end
-      additions.values
+      [additions.values, excluded]
     end
 
     # 条件から分類された概念にも、同値定義とは別に必要条件があり得る。

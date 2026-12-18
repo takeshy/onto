@@ -145,6 +145,9 @@ module Onto
 
     # 上位のプロパティ・型に対する上限は、その部分集合にも適用できる。
     def required_upper_bound(id, prop, threshold, qualifier: nil, except: nil)
+      if (proof = @schema.empty_property_proof(prop))
+        return Evidence.cardinality(:upper_bound, id, prop, 0, qualifier, [proof])
+      end
       if qualifier
         @schema.super_properties_of(prop).each do |name|
           range = @schema.property!(name).range
@@ -231,6 +234,9 @@ module Onto
 
     # 既知の必要条件だけを使う。定義の成立判定をここから再帰的に呼び出さない。
     def universal_evidence(id, requested, except: nil)
+      proof = requested.schema_evidence(@schema.taxonomy)
+      return proof if proof
+
       each_universal(id, except: except) do |rule, proof|
         return proof if covers_type?(requested, rule)
       end
@@ -258,6 +264,9 @@ module Onto
     def negative_property_proof(id, prop, value)
       proof = @relations.negatives.proof(id, prop, value)
       return proof if proof || @schema.property!(prop).literal?
+      if (empty = @schema.empty_property_proof(prop))
+        return Evidence.new(:impossible_value, id, prop, value, [empty])
+      end
 
       target = registered_alias(value)
       return unless target

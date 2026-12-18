@@ -121,6 +121,13 @@ module Onto
       reason = data_contradiction(data)
       return reason if reason
 
+      rules.each do |rule|
+        next unless (Filler.counted?(rule) && Filler.minimum(rule).positive?) || rule.is_a?(Axioms::HasValue)
+
+        empty = @schema.empty_property_proof(rule.prop)
+        return "#{empty.label}#{Filler.describe(rule.schema_key)}と矛盾します。" if empty
+      end
+
       constraints = rules.select { |rule| Filler.restriction?(rule) || rule.is_a?(Axioms::ClassExpression) }
       if (pair = ObjectBounds.incompatible_pair(@schema, @taxonomy, constraints))
         return ObjectBounds.describe(*pair.take(3))

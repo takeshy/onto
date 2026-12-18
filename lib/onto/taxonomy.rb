@@ -236,6 +236,9 @@ module Onto
 
     # 参照先が匿名でも、下限を広い型へ引き継いだ根拠を説明する。
     def record_scope_step(child, target)
+      if target.is_a?(Axioms::Universal) && (proof = target.schema_evidence(self))
+        @steps.fetch(child) << [nil, proof.label.freeze].freeze
+      end
       return unless Filler.counted?(target) && Filler.minimum(target).positive?
 
       general = Filler.scope(target)
@@ -312,6 +315,8 @@ module Onto
         return target.covered_by?(DataBounds.for_rules(@schema.property!(target.prop), rules))
       when Axioms::Cardinality, Axioms::SomeValuesFrom
         return count_implies?(rules, target)
+      when Axioms::Universal
+        return true if target.schema_evidence(self)
       when Axioms::ComplementOf
         return true if Filler.disjoint?(self, child, target.name)
       else
@@ -337,6 +342,7 @@ module Onto
       end
       return false unless enough || ObjectBounds.disjoint_minima(self, rules, target.prop, lower, Filler.scope(target))
       return true unless upper
+      return true if @schema.empty_property_proof(target.prop)
       return true if upper >= 1 && super_properties_of(target.prop).any? { |p| ObjectBounds.functional(@schema, p) }
 
       rules.any? do |rule|

@@ -67,6 +67,8 @@ module Onto
       when :inherited then ":#{subject} は下位概念を通じて :#{object} に属します。"
       when :domain, :range then ":#{subject} は :#{predicate} の #{kind} により :#{object} に属します。"
       when :property_range then ":#{subject} の値域（range）は :#{object} です。"
+      when :empty_property
+        ":#{subject} は排他的な :#{object.first} と :#{object.last} の両方に含まれるため、値を持てません。"
       when :range_refutation then "反例: :#{object} は :#{predicate} の値域と排他的です。"
       when :unproven then ":#{subject} は :#{object} と推論されていません。"
       when :refuted then ":#{subject} は :#{object} に属しません。"
@@ -95,6 +97,7 @@ module Onto
       when :required_value then "has_value により :#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
       when :required_reference then ":#{subject} の :#{predicate} の必要数と上位の制約から :#{object} への参照が必要です。"
       when :property_partition then "上位の上限に達し、:#{object} を含める候補が :#{predicate} だけに絞られます。"
+      when :partition_exclusion then ":#{object} の上限を満たすどの下位プロパティにも含められないため、:#{subject} は :#{object} に属しません。"
       when :reference_limit then "反例: :#{subject} の :#{predicate} は上限に達しており、:#{object} は追加できません。"
       when :range_value then "範囲条件から :#{subject} の :#{predicate} に #{object.inspect} が必要です。"
       when :data_count then ":#{subject} は#{Axioms::Filler.describe(object)}を満たします。"
@@ -264,6 +267,7 @@ module Onto
       when :upper_bound
         source = case premises.first.kind
                  when :closed then "閉鎖"
+                 when :empty_property then "上位プロパティの排他性"
                  when :property_range then ":#{premises.first.subject} の値域 :#{premises.first.object} との排他性"
                  when :incompatible_classes then "積集合の条件の排他性"
                  when :nested_all, :same_all, :nested_count, :same_count, :filled_total, :filled_union, :remaining_maximum,

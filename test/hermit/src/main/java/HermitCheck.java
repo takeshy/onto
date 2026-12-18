@@ -129,7 +129,8 @@ public final class HermitCheck {
                         }
                         // Enumeration may return only a representative of a sameAs class.
                         // Check each named edge by entailment for the subset/alias cases.
-                        if (file.getFileName().toString().startsWith("subsets-")) {
+                        if (file.getFileName().toString().startsWith("subsets-")
+                                || file.getFileName().toString().startsWith("offer-")) {
                             for (var target : individuals) {
                                 var edge = factory.getOWLObjectHasValue(property, target);
                                 if (!reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(

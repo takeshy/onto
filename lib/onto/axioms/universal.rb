@@ -43,6 +43,21 @@ module Onto
         Filler.covers?(schema, concept, @scope)
       end
 
+      # 値域は未列挙の値にも適用される。下位の値域は上位に広げない。
+      def schema_evidence(taxonomy)
+        schema = taxonomy.schema
+        empty = schema.empty_property_proof(@prop)
+        return empty if empty
+
+        schema.super_properties_of(@prop).each do |name|
+          range = schema.property!(name).range
+          next unless range && Filler.covers?(taxonomy, @scope, range)
+
+          return Evidence.new(:property_range, name, :range, range)
+        end
+        nil
+      end
+
       # 所属済みの個体には全称制約が必要条件として働く。既知の値への適用には閉鎖不要。
       def each_consequence(ctx, id, membership)
         Array(ctx.property_value(id, @prop)).uniq.each do |value|

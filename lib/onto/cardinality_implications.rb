@@ -51,7 +51,7 @@ module Onto
         # 不整合そのものは他の公理と同じく不動点で報告する。
         return if minima.any? { |lo| maxima.any? { |hi| Filler.exceeds?(@taxonomy, lo, hi) } }
         unless @taxonomy.schema.disjoint_property_pairs.empty?
-          PropertyBounds.new(@taxonomy.schema, minima).each_consequence(maxima) do |kind, rule, parts|
+          PropertyBounds.new(@taxonomy.schema, minima).each_consequence(@taxonomy, maxima) do |kind, rule, parts|
             add(rule) { yield kind, rule, parts }
           end
         end

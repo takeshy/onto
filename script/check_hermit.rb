@@ -27,6 +27,7 @@ require_relative "../examples/forced_values"
 require_relative "../examples/party_set"
 require_relative "../examples/menu_bounds"
 require_relative "../examples/gift_set"
+require_relative "../examples/drink_offer"
 
 module HermitComparison
   module_function
@@ -93,6 +94,32 @@ module HermitComparison
                 identity: [nil, :same, :different].sample(random: random), ids: ids)
   end
 
+  def offer_world(types, item = nil)
+    world = DrinkOfferDemo::Shop.new_world
+    world.individual(:order, type: types)
+    world.individual(:x, type: Array(item))
+    world
+  end
+
+  def generate_offer(random)
+    types = [[], [:TwoPaidDrinks], %i[TwoPaidDrinks MaxTwoDrinks], [:FreeDrink]].sample(random: random)
+    types += [[], [:FreeDrink], [:MaxTwoDrinks], [:NoFreeDrink]].sample(random: random)
+    world = offer_world(types.uniq.shuffle(random: random), [nil, :Cake, :Drink, :Coffee].sample(random: random))
+    order = world[:order]
+    prop = %i[items paid gifts beverages].sample(random: random)
+    order.public_send("#{prop}=", [:x])
+    order.assert_not!(:paid, :x) if random.rand(5).zero?
+    if random.rand(2).zero?
+      world.individual(:y, type: Array([nil, :Drink, :Cake].sample(random: random)))
+      order.items = %i[x y].shuffle(random: random)
+      case random.rand(3)
+      when 0 then world.assert_different!(:x, :y)
+      when 1 then world.assert_same!(:x, :y)
+      end
+    end
+    world
+  end
+
   def subset_world(types, item = nil)
     world = GiftSetDemo::Shop.new_world
     world.individual(:x, type: item == :cake ? :Cake : [])
@@ -146,6 +173,8 @@ module HermitComparison
   # 各問い合わせを明示事実とは別ファイルで渡す。値はタブ・改行を含まない固定の候補。
   def value_queries(name)
     case name
+    when /^offer-/
+      %i[paid gifts beverages both].map { |prop| [:order, prop, :x] }
     when /^subsets-/
       %i[paid_items specials gifts featured drinks].map { |prop| [:order, prop, :x] }
     when /^party-/
@@ -528,6 +557,7 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return %i[ThreeDrinks NoFreeDrink BeveragesAreDrinks NeedBoth Drink] if name.start_with?("offer-")
     return %i[Large LimitedGift Pair AllDrinks NoGifts] if name.start_with?("subsets-")
     return %i[OnlyDrinks NoCakes LimitedCake Pair OnlyMenu] if name.start_with?("menu-")
     return %i[LargeOrder Small NeedsExtra NeedsTwo BoughtOrder] if name.start_with?("party-")
@@ -671,6 +701,18 @@ module HermitComparison
 
     random = Random.new(seed)
     cases = { "regression" => regression }
+    cases["offer-empty"] = offer_world([:NeedBoth])
+    cases["offer-sum"] = offer_world(%i[TwoPaidDrinks FreeDrink])
+    cases["offer-conflict"] = offer_world(%i[TwoPaidDrinks FreeDrink MaxTwoDrinks])
+    cases["offer-no-free"] = offer_world(%i[TwoPaidDrinks MaxTwoDrinks])
+    cases["offer-range"] = offer_world([:Order])
+    denied = cases["offer-denied"] = offer_world(%i[TwoPaidDrinks MaxTwoDrinks])
+    denied[:order].items = [:x]
+    denied.assert_not!(:order, :paid, :x)
+    forced = cases["offer-forced"] = offer_world(%i[TwoPaidDrinks MaxTwoDrinks], :Coffee)
+    forced[:order].items = [:x]
+    offers = Random.new(seed)
+    count.times { |i| cases["offer-#{i}"] = generate_offer(offers) }
     cases["subsets-sum"] = subset_world(%i[TwoPaid OneGift])
     cases["subsets-conflict"] = subset_world(%i[TwoPaid OneGift MaxTwo])
     cases["subsets-overlap"] = subset_world(%i[TwoPaid OneFeatured])
@@ -1070,7 +1112,8 @@ module HermitComparison
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
            "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} " \
            "bundles=#{count} review=#{count} picks=#{count} trays=#{count} members=#{count} shifts=#{count} " \
-           "codes=#{count} schemas=#{count} values=#{count} party=#{count} menu=#{count} subsets=#{count} total=#{cases.size} " \
+           "codes=#{count} schemas=#{count} values=#{count} party=#{count} menu=#{count} subsets=#{count} " \
+           "offers=#{count} total=#{cases.size} " \
            "value_checks=#{checked_values} inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")

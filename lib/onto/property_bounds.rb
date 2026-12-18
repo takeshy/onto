@@ -7,12 +7,13 @@ module Onto
 
     def initialize(schema, minima)
       @schema = schema
+      @minima = minima
       @by_parent = {}
       minima.each do |rule|
         child = rule.prop
         schema.super_properties_of(child).each do |parent|
           next if schema.super_properties_of(parent).include?(child) # 同値なプロパティ
-          next if disjoint?(child, child) # 空のプロパティから個数を増やさない
+          next if schema.empty_property_proof(child)
 
           entries = (@by_parent[parent] ||= {})
           old = entries[child]
@@ -29,11 +30,30 @@ module Onto
       end
     end
 
-    def each_consequence(maxima)
-      limits = maxima.reject(&:qualifier).group_by(&:prop).transform_values { |rs| rs.min_by(&:maximum) }
+    # 全値と型ごとに下限を選び直す。同じ枝の「商品 5 個」が「飲料 2 個」を隠さないようにする。
+    def each_consequence(taxonomy, maxima, &block)
+      each_bound(maxima.reject(&:qualifier), {}, &block)
+      scopes = @minima.flat_map do |rule|
+        scope = Filler.scope(rule)
+        scope.is_a?(Symbol) ? taxonomy.ancestors_of(scope).to_a : [scope]
+      end
+      scopes.concat(maxima.map(&:qualifier))
+      scopes.compact.uniq { |s| Filler.key(s) }.each do |scope|
+        limits = maxima.select { |r| r.qualifier && Filler.key(r.qualifier) == Filler.key(scope) }
+        for_scope(taxonomy, scope, minimum: limits.empty? ? 2 : 1)&.each_bound(limits, { is_a: scope }, &block)
+      end
+    end
+
+    def for_scope(taxonomy, scope, minimum: 1)
+      covered = @minima.select { |r| Filler.covers?(taxonomy, scope, Filler.scope(r)) }
+      self.class.new(@schema, covered) if covered.size >= minimum
+    end
+
+    def each_bound(maxima, options)
+      limits = maxima.group_by(&:prop).transform_values { |rs| rs.min_by(&:maximum) }
       each_group do |parent, parts, total|
         if parts.size > 1
-          yield :property_minimum, Axioms::MinCardinality.new(parent, total), parts
+          yield :property_minimum, Axioms::MinCardinality.new(parent, total, **options), parts
         end
         limit = limits[parent]
         next unless limit && total <= limit.maximum
@@ -46,11 +66,12 @@ module Onto
           next if outside.empty?
 
           remaining = limit.maximum - outside.sum { |r| Filler.minimum(r) }
-          rule = Axioms::MaxCardinality.new(spec.name, remaining)
+          rule = Axioms::MaxCardinality.new(spec.name, remaining, **options)
           yield :property_maximum, rule, [limit, *outside]
         end
       end
     end
+    protected :each_bound
 
     def each_group
       @by_parent.each do |parent, entries|

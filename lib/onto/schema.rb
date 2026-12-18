@@ -199,6 +199,9 @@ module Onto
       @super_properties.fetch(name)
     end
 
+    # 宣言だけでは矛盾しない。排他的な上位関係を両方継承すると、許される辺はゼロ。
+    def empty_property_proof(name) = @empty_properties[name]
+
     def finalize!
       @fragments.freeze
       @importing.freeze
@@ -226,6 +229,12 @@ module Onto
         end
       end
       @disjoint_property_pairs.freeze
+      @empty_properties = {}
+      @super_properties.each do |prop, supers|
+        pair = @disjoint_property_pairs.find { |a, b| supers.include?(a) && supers.include?(b) }
+        @empty_properties[prop] = Evidence.new(:empty_property, prop, :disjoint_with, pair) if pair
+      end
+      @empty_properties.freeze
       @ordered_pairs = @disjoint_pairs.to_a.freeze
       @pairs_by_type = {}
       @ordered_pairs.each_with_index do |(a, b), i|
