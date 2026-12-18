@@ -5,6 +5,7 @@ module Onto
   module Expectations
     Check = Data.define(:kind, :id, :field, :argument) do
       EXPECTED_STATUS = { entails: :entailed, refutes: :refuted, unknown: :unknown }.freeze
+      VALUE_STATUS = { entails_value: :entailed, refutes_value: :refuted, unknown_value: :unknown }.freeze
 
       def violation(snapshot)
         unless snapshot.records.key?(id)
@@ -18,6 +19,13 @@ module Onto
           return if owner == argument
 
           return issue(owner, ":#{id} の :#{field} の提供元は :#{argument} を期待しましたが #{owner.inspect} でした。")
+        end
+
+        if (expected = VALUE_STATUS[kind])
+          actual = snapshot.classify_value(id, field, argument)
+          return if actual == expected
+
+          return issue(actual, ":#{id} の :#{field} に対する #{argument.inspect} は #{expected} を期待しましたが #{actual} でした。")
         end
 
         actual = snapshot.classify(id, field)
@@ -37,6 +45,9 @@ module Onto
     def entails(id, type) = expect_type(id, type, :entails)
     def refutes(id, type) = expect_type(id, type, :refutes)
     def unknown(id, type) = expect_type(id, type, :unknown)
+    def entails_value(id, prop, value) = expect_value(id, prop, value, :entails_value)
+    def refutes_value(id, prop, value) = expect_value(id, prop, value, :refutes_value)
+    def unknown_value(id, prop, value) = expect_value(id, prop, value, :unknown_value)
 
     def responds_to(id, method, provided_by: nil)
       raise ArgumentError, "メソッド名は Symbol で指定してください" unless method.is_a?(Symbol)
@@ -46,6 +57,11 @@ module Onto
     end
 
     private
+
+    def expect_value(id, prop, value, kind)
+      normalized = ValueMatch.new(@schema, prop, value).expected
+      @checks << Check.new(kind, Onto.name!(id), prop, normalized)
+    end
 
     def expect_type(id, type, kind)
       @schema.ancestors_of(type)

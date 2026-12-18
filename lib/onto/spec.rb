@@ -45,7 +45,7 @@ module Onto
 
       def verify(name)
         if @inconsistent && !@checks.empty?
-          raise ArgumentError, "#{name} で inconsistent と所属・メソッドの検査は併用できません"
+          raise ArgumentError, "#{name} で inconsistent と期待結果の検査は併用できません"
         end
         raise ArgumentError, "#{name} に期待結果が必要です" if !@inconsistent && @checks.empty?
 

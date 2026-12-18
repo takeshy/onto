@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.56 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.57 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -35,6 +35,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.57 から `entails_value`、`refutes_value`、`unknown_value` でリテラルと推論された関係を `classify_value` と同じ三値で検査できます。
 
 - 0.56 から `responds_to :order, :points, provided_by: :Reward` で実際に選ばれた実装の提供元を `Onto.contract` と `Onto.spec` から検査できます。
 
