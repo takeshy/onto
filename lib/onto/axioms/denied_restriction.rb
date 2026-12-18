@@ -34,23 +34,21 @@ module Onto
 
       def each_consequence(ctx, id, denial)
         facts = [denial]
-        rule = case original
-               when SomeValuesFrom
-                 # 存在の否定は、条件に合う値が一つもないという制約。
-                 no_witness(original.required)
-               when Universal
-                 # 全称の否定には反例の存在が必要。参照先の ID は仮定しない。
-                 SomeValuesFrom.new(prop, opposite(original.scope))
-               when MinCardinality
-                 return if original.minimum.zero?
-
-                 MaxCardinality.new(prop, original.minimum - 1, **options)
-               when MaxCardinality
-                 MinCardinality.new(prop, original.maximum + 1, **options)
-               when ExactCardinality
-                 outside_exact(ctx, id, facts)
-               end
+        rule = original.is_a?(ExactCardinality) ? outside_exact(ctx, id, facts) : implied_rule
         yield rule.imposed_on(id, facts), rule if rule
+      end
+
+      # 個体の事実に依存しない否定の変換はスキーマでも共有する。
+      def implied_rule
+        case original
+        when SomeValuesFrom then no_witness(original.required)
+        when Universal then SomeValuesFrom.new(prop, opposite(original.scope))
+        when MinCardinality
+          MaxCardinality.new(prop, original.minimum - 1, **options) if original.minimum.positive?
+        when MaxCardinality then MinCardinality.new(prop, original.maximum + 1, **options)
+        when ExactCardinality
+          MinCardinality.new(prop, 1, **options) if original.minimum.zero?
+        end
       end
 
       private

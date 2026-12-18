@@ -55,7 +55,7 @@ module Onto
 
     def world_data(schema, records, differences, identities, sources)
       data = {
-        format: FORMAT, prefix: schema.prefix, version: schema.version,
+        format: FORMAT, prefix: schema.prefix, version: schema.version, schema_fingerprint: schema.fingerprint,
         records: records.values.map do |record|
           { id: record.id, types: record.asserted_types.to_a, properties: record.props,
             closed: record.closed_properties.to_a }
@@ -113,8 +113,14 @@ module Onto
       raise ArgumentError, "保存した JSON が不正です: #{e.message}"
     end
 
+    def check_fingerprint!(schema, data)
+      return if data["schema_fingerprint"] == schema.fingerprint
+
+      raise ArgumentError, "schema_fingerprint が一致しません。保存時のスキーマで読み込んでください"
+    end
+
     def restore_world(schema, data)
-      fields = %w[format prefix version records different]
+      fields = %w[format prefix version schema_fingerprint records different]
       case data.is_a?(Hash) && data["format"]
       when FORMAT then fields!(data, fields)
       when IDENTITY_FORMAT then fields!(data, fields + ["same"])
@@ -127,6 +133,7 @@ module Onto
         raise ArgumentError, "保存したスキーマの prefix または version が一致しません"
       end
 
+      check_fingerprint!(schema, data)
       world = schema.new_world
       list(data.fetch("sources", [])).each do |source|
         fields!(source, %w[id name url])

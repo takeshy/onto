@@ -109,6 +109,7 @@ Dir.mktmpdir("onto-gem-") do |dir|
     ["offers", nil, "CouponOffer"],
     ["regions", nil, "InsideCountry"],
     ["catalog", "--replace", "coffee_label"],
+    ["schema_guard", nil, "Cheap: entailed -> unknown"],
     ["upgrade", nil, "CoffeeProduct"]
   ].each do |name, option, expected|
     output = run.call(File.join(examples, "#{name}.rb"), *Array(option))

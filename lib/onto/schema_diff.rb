@@ -76,6 +76,10 @@ module Onto
       storage_changes.empty?
     end
 
+    def directly_loadable?
+      before.fingerprint == after.fingerprint
+    end
+
     def preview(snapshot, ensure_contract: nil)
       SchemaPreview.new(self, snapshot, ensure_contract: ensure_contract)
     end
@@ -120,13 +124,7 @@ module Onto
     end
 
     def axioms(rules)
-      rules.map do |axiom|
-        if axiom.respond_to?(:schema_key)
-          axiom.schema_key
-        else
-          [axiom.class.name, axiom.to_turtle_expr.freeze].freeze
-        end
-      end.uniq.sort_by(&:inspect).freeze
+      SchemaFingerprint.axioms(rules)
     end
 
     def annotations(meta)

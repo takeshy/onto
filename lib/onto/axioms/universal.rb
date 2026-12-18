@@ -32,6 +32,10 @@ module Onto
       end
 
       def excludes?(schema, concept)
+        taxonomy = schema.is_a?(Taxonomy) ? schema : schema.taxonomy
+        return true if taxonomy&.empty_scope_proof(@scope)
+        return false unless concept
+
         if is_a?(AllValuesFromNot)
           Filler.covers?(schema, @target, concept)
         else
@@ -41,6 +45,13 @@ module Onto
 
       def implies?(schema, concept)
         Filler.covers?(schema, concept, @scope)
+      end
+
+      def implied_by_zero?(taxonomy, rule)
+        return false unless Filler.counted?(rule) && Filler.maximum(rule) == 0
+        return false unless taxonomy.super_properties_of(@prop).include?(rule.prop)
+
+        !rule.qualifier || (@scope.is_a?(ComplementOf) && Filler.covers?(taxonomy, rule.qualifier, @scope.name))
       end
 
       # 値域は未列挙の値にも適用される。下位の値域は上位に広げない。

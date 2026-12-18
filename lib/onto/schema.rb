@@ -6,6 +6,10 @@ module Onto
     attr_reader :property_chains, :disjoint_property_pairs, :definition_index
     attr_reader :fragments
 
+    def fingerprint
+      @fingerprint || raise(ArgumentError, "スキーマの識別には拡張公理の schema_key または to_turtle_expr が必要です")
+    end
+
     def init_schema(prefix)
       @prefix = String.new(prefix).freeze
       @concepts, @properties, @ancestors_cache = {}, {}, {}
@@ -255,6 +259,7 @@ module Onto
       @concepts.freeze
       @properties.freeze
       @disjoint_pairs.freeze
+      @fingerprint = SchemaFingerprint.compute(self)
       @taxonomy = Taxonomy.new(self)
       freeze
     end

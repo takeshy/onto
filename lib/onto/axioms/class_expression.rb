@@ -31,21 +31,8 @@ module Onto
           return
         end
 
-        # C ≡ P ∧ E のとき、¬C だけでは ¬E と言えない。P の証拠も必要。
-        return unless meta.axioms.include?(self)
-
-        others = meta.conditions.reject { |condition| condition.equal?(self) }
-        return unless others.all? { |condition| condition.satisfied?(ctx, id) }
-
-        facts = [ctx.exclusion_evidence(id, meta.name)]
-        others.each do |condition|
-          facts << if condition.respond_to?(:evidence)
-                     condition.evidence(ctx, id)
-                   else
-                     Evidence.new(:axiom, id, :satisfies, condition.class.name)
-                   end
-        end
-        require_false(ctx, id, facts, &block)
+        facts = meta.denied_condition_facts(ctx, id, self)
+        require_false(ctx, id, facts, &block) if facts
       end
 
       def to_mermaid_lines(ctx, id, target)

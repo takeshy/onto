@@ -144,7 +144,7 @@ module Onto
 
       constraints.each do |rule|
         if Filler.counted?(rule) && Filler.minimum(rule).positive? && (scope = Filler.scope(rule))
-          if scope.is_a?(Axioms::IntersectionOf) && (conflict = @taxonomy.empty_scope_proof(scope))
+          if !scope.is_a?(Symbol) && (conflict = @taxonomy.empty_scope_proof(scope))
             return "#{conflict.label}#{Filler.describe(rule.schema_key)}を満たす値は存在できません。"
           end
           @schema.super_properties_of(rule.prop).each do |name|

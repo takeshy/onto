@@ -104,11 +104,20 @@ module HermitFuzz
     current
   end
 
-  def run(seed, count, shrink: false, file: nil)
+  def seed_list(starts, count)
     raise ArgumentError, "COUNT must be positive" unless count.positive?
+    raise ArgumentError, "SEEDS must contain integers" if starts.empty?
 
-    puts file ? "HermiT fuzz CASE=#{file}" : "HermiT fuzz SEED=#{seed} COUNT=#{count}"
-    cases = file ? [HermitCases.load_case(file)] : count.times.map { |i| HermitCases::Generator.new(seed + i).generate }
+    starts.split(",", -1).flat_map do |start|
+      first = Integer(start, 10)
+      (first...(first + count)).to_a
+    end.uniq
+  end
+
+  def run(starts, count, shrink: false, file: nil)
+    seeds = file ? ["replay"] : seed_list(starts, count)
+    puts file ? "HermiT fuzz CASE=#{file}" : "HermiT fuzz SEEDS=#{starts} COUNT=#{count} cases=#{seeds.size}"
+    cases = file ? [HermitCases.load_case(file)] : seeds.map { |seed| HermitCases::Generator.new(seed).generate }
     results = check(cases)
     totals = results.flatten.map(&:kind).tally
     puts "different_cases=#{results.count { |r| !r.empty? }} differences=#{totals}"
@@ -117,9 +126,10 @@ module HermitFuzz
       next if diffs.empty?
 
       target = diffs.min_by { |d| [d.kind == :missing ? 1 : 0, d.query.end_with?(" empty") ? 0 : 1] }
-      inputs[seed + i] = cases.fetch(i)
-      targets[seed + i] = target
-      label = file ? "CASE=#{file}" : "SEED=#{seed + i} COUNT=1"
+      seed = seeds.fetch(i)
+      inputs[seed] = cases.fetch(i)
+      targets[seed] = target
+      label = file ? "CASE=#{file}" : "SEED=#{seed} COUNT=1"
       puts "#{label} #{target} (#{diffs.size} differences)"
       puts diffs if ENV["VERBOSE"] == "1"
     end
@@ -140,6 +150,6 @@ end
 
 if $PROGRAM_NAME == __FILE__
   $stdout.sync = true
-  exit HermitFuzz.run(Integer(ENV.fetch("SEED", 1729)), Integer(ENV.fetch("COUNT", 64)),
+  exit HermitFuzz.run(ENV.fetch("SEEDS") { ENV.fetch("SEED", "0,1729") }, Integer(ENV.fetch("COUNT", 64)),
                       shrink: ENV["SHRINK"] == "1", file: ENV["CASE"])
 end

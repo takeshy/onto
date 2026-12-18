@@ -5,6 +5,7 @@
 | 用途 | 入口 |
 | --- | --- |
 | 合成 | `Onto.fragment`、`Onto.define(prefix:, fragments:)`、`import`、`schema.fragments` |
+| [保存時のスキーマ照合](README.md#編集内容の保存と復元) | `schema.fingerprint`、`schema.diff(other).directly_loadable?`（指紋の一致）、`storage_compatible?`（保存項目の構造などの互換性） |
 | 差分推論 | `world.reason(previous: snapshot)`、`snapshot.incremental?`、`snapshot.recomputed_ids` |
 | [有効期間](README.md#有効期間付きの事実と指定日時の推論) | `world.timeline`、`timeline.assert_type(id, type, valid_from:, valid_until:, source:)`、`assert_not_type`、`assert_not`、`set(id, prop, value, closed: false, ...)`、`remove(fact)` |
 | 履歴の参照と出典 | `timeline.base_world`、`facts`、`active_facts(at:)`、`source(id, name:, url:)`、`sources`、`without_source(id)`、`retract_source!(id)` |

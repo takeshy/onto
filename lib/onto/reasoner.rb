@@ -45,6 +45,7 @@ module Onto
       @schema.concepts.each do |type, meta|
         keys[type] = meta.keys unless meta.keys.empty?
         meta.requirements.grep(Axioms::ClassExpression).each { |rule| expressions << [meta, rule] }
+        meta.axioms.grep(Axioms::SomeValuesFrom).each { |rule| expressions << [meta, rule] }
         rules = meta.requirements.grep(Axioms::HasValue)
         # 複数の候補からは特定の一値を要求できない。
         rules.reject! { |rule| rule.instance_of?(Axioms::HasValue) && rule.candidates.size > 1 }
@@ -210,7 +211,13 @@ module Onto
       end
       unless expressions.empty?
         @types_map.each_key do |id|
-          expressions.each { |meta, rule| rule.each_consequence(self, id, meta, &apply) }
+          expressions.each do |meta, rule|
+            if rule.is_a?(Axioms::SomeValuesFrom)
+              rule.each_denied_consequence(self, id, meta, &apply)
+            else
+              rule.each_consequence(self, id, meta, &apply)
+            end
+          end
         end
       end
       changed

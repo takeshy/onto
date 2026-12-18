@@ -3,6 +3,11 @@
 module Onto
   module Axioms
     class UnionOf < CompoundExpression
+      # (A ∧ C) ∨ (B ∧ ¬C) は A と B が分かれば成立する。C の真偽は決めない。
+      def case_split(&known)
+        @splits.find { |required| required.all?(&known) }
+      end
+
       def satisfied?(ctx, id)
         !source(ctx, id).nil?
       end
@@ -46,9 +51,33 @@ module Onto
       def kind = :union_of
       def owl_predicate = "unionOf"
 
+      # 補集合の対は定義時に一度だけ探す。個体ごとの判定では残りの条件だけを調べる。
+      def build_key
+        super
+        branches = @names.map { |part| part.is_a?(IntersectionOf) ? part.names : [part] }
+        index = Hash.new { |h, key| h[key] = [] }
+        branches.each { |terms| terms.each { |term| index[Filler.key(term)] << [terms, term] } }
+        @splits = []
+        branches.each do |terms|
+          terms.grep(ComplementOf).each do |negated|
+            index[Filler.key(negated.name)].each do |other, term|
+              next if terms.equal?(other)
+
+              @splits << ((terms - [negated]) | (other - [term])).freeze
+            end
+          end
+        end
+        @splits.freeze
+      end
+
       def source(ctx, id, except: nil)
         member = @names.find { |name| Filler.matches?(ctx, id, name) }
         return [Filler.proof(ctx, id, member)] if member
+
+        if (required = case_split { |term| Filler.matches?(ctx, id, term) })
+          facts = required.map { |term| Filler.proof(ctx, id, term) }
+          return [Evidence.new(:case_split, id, :satisfies, schema_key, facts)]
+        end
 
         # より狭い和集合への所属だけで、どの枝かを決めずに証明できる。
         ctx.each_union(id, except: except) do |rule, proof|

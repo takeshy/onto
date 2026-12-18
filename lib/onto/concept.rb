@@ -67,6 +67,24 @@ module Onto
 
     def refutable? = !@refutable.empty?
 
+    # C ≡ P ∧ E から ¬E を導くには、¬C と残りの条件すべての証拠が必要。
+    def denied_condition_facts(ctx, id, rule)
+      return unless @axioms.include?(rule) && ctx.disjoint_from?(id, @name)
+
+      others = @conditions.reject { |condition| condition.equal?(rule) }
+      return unless others.all? { |condition| condition.satisfied?(ctx, id) }
+
+      facts = [ctx.exclusion_evidence(id, @name)]
+      others.each do |condition|
+        facts << if condition.respond_to?(:evidence)
+                   condition.evidence(ctx, id)
+                 else
+                   Evidence.new(:axiom, id, :satisfies, condition.class.name)
+                 end
+      end
+      facts
+    end
+
     # 必要条件の反例は一つで十分。親の非所属は Context が祖先から引き継ぐ。
     def refutation(ctx, id)
       @refutable.each do |rule|

@@ -39,7 +39,7 @@ jobs:
       - name: Compare generated schemas and individual classifications with HermiT
         if: matrix.os == 'ubuntu-latest' && matrix.ruby == '3.4'
         env:
-          SEED: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '1729' }}
+          SEEDS: ${{ github.event_name == 'workflow_dispatch' && format('0,1729,{0}', github.run_id) || '0,1729' }}
         run: bundle exec rake hermit_fuzz
       - name: Report reasoning benchmark
         if: matrix.os == 'ubuntu-latest' && matrix.ruby == '3.4'

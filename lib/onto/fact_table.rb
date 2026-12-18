@@ -33,6 +33,7 @@ module Onto
       records = {}
       positions = {}
       data = { "format" => Storage::SOURCE_FORMAT, "prefix" => schema.prefix, "version" => schema.version,
+               "schema_fingerprint" => schema.fingerprint,
                "same" => [], "different" => [], "negative" => [], "negative_types" => [],
                "sources" => [], "citations" => [] }
       entries.each do |(kind, id, *), index|

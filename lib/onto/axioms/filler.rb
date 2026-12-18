@@ -167,7 +167,7 @@ module Onto
         end
         # 存在条件は別々の値で満たせるが、全称条件は必要な値すべてに適用される。
         if left.is_a?(Universal) && counted?(right)
-          return minimum(right).positive? && !scope(right).nil? &&
+          return minimum(right).positive? &&
                  schema.super_properties_of(right.prop).include?(left.prop) && left.excludes?(schema, scope(right))
         end
         return disjoint?(schema, right, left) if right.is_a?(Universal) && counted?(left)

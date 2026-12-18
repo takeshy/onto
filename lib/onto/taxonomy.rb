@@ -83,19 +83,28 @@ module Onto
     def unsatisfiable_concepts = @analysis.names
     def explain_unsatisfiable(name) = @analysis.explain(name)
 
-    # 空の型を必須とする積集合も空。個数の判定と補集合の包含で根拠を共有する。
+    # 匿名式だけを再帰的にたどる。名前付き概念は前回の解析結果を使い、循環を避ける。
     def empty_scope_proof(scope)
-      if scope.is_a?(Axioms::IntersectionOf)
+      case scope
+      when Symbol
+        reason = @analysis&.explain(scope)
+        return Evidence.new(:reason, scope, :empty, reason) if reason
+      when Axioms::IntersectionOf
         conflict = scope.incompatibility(self)
         return conflict if conflict
-        terms = scope.names
-      else
-        terms = [scope]
-      end
-      terms.each do |term|
-        next unless term.is_a?(Symbol) && (reason = @analysis&.explain(term))
 
-        return Evidence.new(:reason, term, :empty, reason)
+        scope.names.each do |term|
+          proof = empty_scope_proof(term)
+          return proof if proof
+        end
+      when Axioms::UnionOf
+        reasons = scope.names.map { |term| empty_scope_proof(term) }
+        return Evidence.new(:empty_expression, nil, :empty, scope.schema_key, reasons) if reasons.all?
+      when Axioms::SomeValuesFrom, Axioms::Cardinality
+        return unless Filler.minimum(scope).positive?
+
+        proof = @schema.empty_property_proof(scope.prop) || empty_scope_proof(Filler.scope(scope))
+        return Evidence.new(:empty_expression, nil, :empty, scope.schema_key, [proof]) if proof
       end
       nil
     end
@@ -329,6 +338,10 @@ module Onto
 
         text = ":#{name} の必要条件は#{Filler.describe(rule.schema_key)}です。"
         @steps.fetch(child) << [nil, text.freeze].freeze
+        if rule.is_a?(Axioms::ComplementOf) && Filler.counted?(rule.name)
+          implied = Axioms::DeniedRestriction.new(rule.name).implied_rule
+          expand(child, name, implied) if implied
+        end
         return unless Filler.minimum(rule).positive? || rule.is_a?(Axioms::HasValue) ||
                       (rule.is_a?(Axioms::DataValuesFrom) && rule.some?)
 
@@ -347,7 +360,9 @@ module Onto
       when Axioms::Parent then return ancestors_of(child).include?(target.name)
       when Symbol then return true if ancestors_of(child).include?(target)
       when Axioms::IntersectionOf then return target.names.all? { |part| implies?(child, part) }
-      when Axioms::UnionOf then return true if target.names.any? { |part| implies?(child, part) }
+      when Axioms::UnionOf
+        return true if target.names.any? { |part| implies?(child, part) }
+        return true if target.case_split { |part| implies?(child, part) }
       when Axioms::DataValuesFrom
         return data_implies?(rules, target)
       when Axioms::DataCardinality
@@ -356,12 +371,10 @@ module Onto
         return count_implies?(rules, target)
       when Axioms::Universal
         return true if target.schema_evidence(self)
+        return true if rules.any? { |r| target.implied_by_zero?(self, r) }
       when Axioms::ComplementOf
         operand = target.name
         return true if empty_scope_proof(operand)
-        if Filler.counted?(operand) && Filler.minimum(operand).positive?
-          return true if empty_scope_proof(Filler.scope(operand))
-        end
         return true if Filler.disjoint?(self, child, target.name)
       else
         return false unless Filler.condition?(target)
@@ -391,7 +404,7 @@ module Onto
       return true if upper >= 1 && super_properties_of(target.prop).any? { |p| ObjectBounds.functional(@schema, p) }
 
       rules.any? do |rule|
-        if rule.is_a?(Axioms::Universal) && Filler.scope(target)
+        if rule.is_a?(Axioms::Universal)
           next super_properties_of(target.prop).include?(rule.prop) && rule.excludes?(self, Filler.scope(target))
         end
         Filler.counted?(rule) && Filler.maximum(rule) && Filler.maximum(rule) <= upper &&

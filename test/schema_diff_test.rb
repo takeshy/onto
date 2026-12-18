@@ -45,6 +45,8 @@ class SchemaDiffTest < Minitest::Test
     result = old.diff(fresh)
     assert result.empty?, result.explain
     assert result.storage_compatible?
+    assert result.directly_loadable?
+    assert_equal old.fingerprint, fresh.fingerprint
     assert_equal "", result.explain
     assert_raises(ArgumentError) { old.diff(old.new_world) }
   end

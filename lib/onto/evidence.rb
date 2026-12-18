@@ -64,6 +64,7 @@ module Onto
       when :subsumption then ":#{subject} は :#{premises.first.object} から包含関係により :#{object} に属します。"
       when :schema_disjoint then ":#{subject} は :#{premises.first.object} と :#{object} の排他性から :#{object} に属しません。"
       when :empty_class then ":#{object} は空なので :#{subject} は所属できません。"
+      when :empty_expression then "#{Axioms::Filler.describe(object)}を満たす個体は存在できません。"
       when :inherited then ":#{subject} は下位概念を通じて :#{object} に属します。"
       when :domain, :range then ":#{subject} は :#{predicate} の #{kind} により :#{object} に属します。"
       when :property_range then ":#{subject} の値域（range）は :#{object} です。"
@@ -144,6 +145,7 @@ module Onto
       when :disjoint then ":#{subject} と :#{object} は排他的です。"
       when :incompatible_classes then "#{Axioms::Filler.operand(subject)} と #{Axioms::Filler.operand(object)} は排他的です。"
       when :union_of then ":#{subject} は #{Axioms::Filler.describe([:union_of, object])} に属します。"
+      when :case_split then "条件とその補集合で場合分けすると、どちらでも #{Axioms::Filler.describe(object)} が成立します。"
       when :universal_union then "全称制約により :#{subject} は #{Axioms::Filler.describe([:union_of, object])} に属します。"
       when :required_union then "存在条件を満たせる個体は :#{subject} だけなので #{Axioms::Filler.describe([:union_of, object])} に属します。"
       when :required_exclusion then "存在条件を満たせる個体は :#{subject} だけなので :#{object} に属しません。"
@@ -270,6 +272,7 @@ module Onto
                  when :empty_property then "上位プロパティの排他性"
                  when :property_range then ":#{premises.first.subject} の値域 :#{premises.first.object} との排他性"
                  when :incompatible_classes then "積集合の条件の排他性"
+                 when :empty_expression then "参照先の条件が成立しないこと"
                  when :reason then ":#{premises.first.subject} が空であること"
                  when :nested_all, :same_all, :nested_count, :same_count, :filled_total, :filled_union, :remaining_maximum,
                       :property_maximum

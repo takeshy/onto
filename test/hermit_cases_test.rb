@@ -4,6 +4,13 @@ require_relative "test_helper"
 require_relative "../script/fuzz_hermit"
 
 class HermitCasesTest < Minitest::Test
+  def test_multiple_seed_ranges_preserve_replay_ids_and_skip_overlaps
+    assert_equal [0, 1, 2, 1729, 1730], HermitFuzz.seed_list("0,1,1729", 2)
+    assert_equal [63], HermitFuzz.seed_list("63", 1)
+    ["", "3,", "3,x"].each { |s| assert_raises(ArgumentError) { HermitFuzz.seed_list(s, 1) } }
+    assert_raises(ArgumentError) { HermitFuzz.seed_list("3", 0) }
+  end
+
   def test_seeds_reproduce_schemas_with_nested_operators
     schemas = 32.times.map { |i| HermitCases::Generator.new(1729 + i).generate }
     assert_equal schemas.first, HermitCases::Generator.new(1729).generate

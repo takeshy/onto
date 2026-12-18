@@ -240,6 +240,9 @@ module Onto
       each_universal(id, except: except) do |rule, proof|
         return proof if covers_type?(requested, rule)
       end
+      each_size_rule(id, except) do |rule, proof|
+        return rule.requirement(proof) if requested.implied_by_zero?(@schema.taxonomy, rule)
+      end
       nil
     end
 
@@ -461,12 +464,10 @@ module Onto
 
     def tightest_bound(id, prop, threshold, qualifier, except)
       supers = @schema.super_properties_of(prop)
-      if qualifier
-        each_universal(id, except: except) do |rule, proof|
-          next unless supers.include?(rule.prop) && rule.excludes?(@schema, qualifier)
+      each_universal(id, except: except) do |rule, proof|
+        next unless supers.include?(rule.prop) && rule.excludes?(@schema, qualifier)
 
-          return Evidence.cardinality(:upper_bound, id, rule.prop, 0, qualifier, [proof])
-        end
+        return Evidence.cardinality(:upper_bound, id, rule.prop, 0, qualifier, [proof])
       end
       best = nil
       each_size_rule(id, except) do |rule, proof|

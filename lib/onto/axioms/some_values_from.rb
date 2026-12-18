@@ -52,6 +52,15 @@ module Onto
         Evidence.new(:nested_some, value, @prop, Filler.key(@required), facts)
       end
 
+      # 同値定義の残りが成立し、概念への非所属が分かれば、証人は存在し得ない。
+      def each_denied_consequence(ctx, id, meta)
+        facts = meta.denied_condition_facts(ctx, id, self)
+        return unless facts && !ctx.denial_evidence(id, self)
+
+        denied = DeniedRestriction.new(self)
+        yield denied.imposed_on(id, facts), denied
+      end
+
       # 既知の値が条件に合わないだけでは反例にならない。
       def refutation(ctx, id)
         denial = ctx.denial_evidence(id, self)
