@@ -127,6 +127,19 @@ public final class HermitCheck {
                                 }
                             }
                         }
+                        // Enumeration may return only a representative of a sameAs class.
+                        // Check each named edge by entailment for the subset/alias cases.
+                        if (file.getFileName().toString().startsWith("subsets-")) {
+                            for (var target : individuals) {
+                                var edge = factory.getOWLObjectHasValue(property, target);
+                                if (!reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(
+                                        singleton, factory.getOWLObjectComplementOf(edge)))) {
+                                    rows.add(individual.getIRI().getShortForm() + " " + property.getIRI().getShortForm()
+                                            + " " + target.getIRI().getShortForm());
+                                }
+                            }
+                            continue;
+                        }
                         for (var target : reasoner.getObjectPropertyValues(individual, property).getFlattened()) {
                             rows.add(individual.getIRI().getShortForm() + " " + property.getIRI().getShortForm()
                                     + " " + target.getIRI().getShortForm());

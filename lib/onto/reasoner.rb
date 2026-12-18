@@ -56,7 +56,7 @@ module Onto
         data_counts = meta.requirements.grep(Axioms::DataCardinality)
         rules.concat(data_counts.select(&:requires_value?))
         with_domain = (data + some + (counts + data_counts).select(&:requires_value?)).select do |rule|
-          @schema.property!(rule.prop).domain
+          domain_properties(rule.prop).any?
         end
         required_domains[type] = with_domain unless with_domain.empty?
         value_rules[type] = rules unless rules.empty?
@@ -235,6 +235,12 @@ module Onto
     end
 
     # 具体的な値が不明でも、存在が保証されれば domain は確定する。
+    def domain_properties(name)
+      spec = @schema.property!(name)
+      props = spec.object? ? @schema.super_properties_of(name) : [name]
+      props.select { |prop| @schema.property!(prop).domain }
+    end
+
     def infer_required_domains(rules)
       return false if rules.empty? && @restrictions.empty?
 
@@ -245,19 +251,23 @@ module Onto
                       (rule.is_a?(Axioms::DataValuesFrom) && rule.some?) ||
                       (rule.is_a?(Axioms::DataCardinality) && rule.requires_value?)
 
-          domain = @schema.property!(rule.prop).domain
-          next unless domain && !types.include?(domain)
+          domain_properties(rule.prop).each do |name|
+            domain = @schema.property!(name).domain
+            next if types.include?(domain)
 
-          add_property_type(id, domain, :domain, rule.prop, proof)
-          changed = true
+            add_property_type(id, domain, :domain, name, proof)
+            changed = true
+          end
         end
         types.to_a.each do |type|
           rules[type]&.each do |rule|
-            domain = @schema.property!(rule.prop).domain
-            next if types.include?(domain)
+            domain_properties(rule.prop).each do |name|
+              domain = @schema.property!(name).domain
+              next if types.include?(domain)
 
-            add_property_type(id, domain, :domain, rule.prop, rule.requirement(evidence(id, type)))
-            changed = true
+              add_property_type(id, domain, :domain, name, rule.requirement(evidence(id, type)))
+              changed = true
+            end
           end
         end
       end
@@ -271,7 +281,8 @@ module Onto
       @types_map.each_key do |id|
         sources = {}
         each_size_rule(id) { |rule, proof| sources[rule] = proof }
-        next unless sources.keys.any? { |r| r.respond_to?(:maximum) }
+        add_property_bounds(id, sources) unless @schema.disjoint_property_pairs.empty?
+        next if sources.empty?
 
         # 型の必要数と、実際に確認した値の個数を同じ下限として扱う。
         sources.keys.select { |r| r.respond_to?(:maximum) && !r.qualifier }.map(&:prop).uniq.each do |prop|
@@ -281,7 +292,8 @@ module Onto
         CardinalityImplications.each(@schema.taxonomy, sources.keys) do |kind, rule, reasons|
           facts = reasons.map do |reason|
             source = sources.fetch(reason)
-            next source if source.object == reason.schema_key || source.kind == :min_cardinality
+            next source if source.object == reason.schema_key
+            next source if %i[min_cardinality upper_bound functional inverse_functional].include?(source.kind)
 
             meta = @schema.concepts[source.object] if source.object.is_a?(Symbol)
             meta = nil unless meta&.requirements&.include?(reason)
@@ -295,27 +307,51 @@ module Onto
       changed
     end
 
-    def observed_minima(id, prop)
+    # 閉鎖と機能性による上限も、個体に明示した上限と同じ計算に渡す。
+    def add_property_bounds(id, sources)
+      observed_children(id) { |rule, proof| sources[rule] = proof }
+      parents = sources.keys.select { |r| needs_reference?(r) }.flat_map { |r| @schema.super_properties_of(r.prop).to_a }
+      parents.uniq.each do |prop|
+        next unless closure_owner(id, prop) || ObjectBounds.functional(@schema, prop)
+
+        bound = upper_bound(id, prop, Float::INFINITY)
+        sources[Axioms::MaxCardinality.new(prop, bound.object)] = bound
+      end
+    end
+
+    def observed_children(id, &block)
+      (@records.fetch(id).props.keys | inferred_properties(id).keys).each do |prop|
+        next if @schema.property!(prop).super_properties.empty?
+
+        strongest_minimum(id, prop, Array(property_value(id, prop)).uniq, &block)
+      end
+    end
+
+    def observed_minima(id, prop, &block)
       groups = {}
       Array(property_value(id, prop)).uniq.each do |target|
         @types_map[target]&.each { |type| (groups[type] ||= []) << target }
       end
       groups.each do |type, targets|
-        # ID の個数は探索の上限。相異性を証明できた個数だけを採用する。
-        low, high = 1, targets.size
-        best = nil
-        while low <= high
-          count = (low + high) / 2
-          rule = Axioms::MinCardinality.new(prop, count, is_a: type)
-          if (proof = rule.witness_evidence(self, id, targets))
-            best = [rule, proof]
-            low = count + 1
-          else
-            high = count - 1
-          end
-        end
-        yield(*best) if best
+        strongest_minimum(id, prop, targets, is_a: type, &block)
       end
+    end
+
+    # ID の個数は探索の上限。相異性を証明できた個数だけを採用する。
+    def strongest_minimum(id, prop, targets, **options)
+      low, high = 1, targets.size
+      best = nil
+      while low <= high
+        count = (low + high) / 2
+        rule = Axioms::MinCardinality.new(prop, count, **options)
+        if (proof = rule.witness_evidence(self, id, targets))
+          best = [rule, proof]
+          low = count + 1
+        else
+          high = count - 1
+        end
+      end
+      yield(*best) if best
     end
 
     def each_bound(counts)
@@ -567,6 +603,48 @@ module Onto
       end
     end
 
+    # 上位の全枠を占める排他的な枝のうち、候補が一つに絞れた辺だけを足す。
+    def each_partition_value(id)
+      sources = {}
+      each_size_rule(id) { |rule, proof| sources[rule] = proof if needs_reference?(rule) }
+      observed_children(id) { |rule, proof| sources[rule] = proof } unless @schema.disjoint_property_pairs.empty?
+      return if sources.empty?
+
+      PropertyBounds.new(@schema, sources.keys).each_group do |parent, parts, total|
+        values = Array(property_value(id, parent)).uniq
+        next if values.empty?
+        limit = upper_bound(id, parent, total)
+        limit ||= upper_bound(id, parent, total + values.size - 1) if parts.one? && values.size > 1
+        next unless limit && limit.object >= total
+        remaining = limit.object - total
+
+        known = parts.flat_map { |r| Array(property_value(id, r.prop)) }
+        (values - known).each do |value|
+          outside = []
+          if remaining.positive?
+            outside = outside_minimum(id, parent, remaining, nil, parts.first.prop, distinct_from: value)
+            next unless outside
+          end
+          denials = {}
+          parts.each do |r|
+            proof = negative_property_proof(id, r.prop, value)
+            proof ||= reference_limit(id, r.prop, value) if parts.size > 1
+            denials[r] = proof if proof
+          end
+          possible = parts - denials.keys
+          next if possible.size > 1
+
+          # 全枝が否定された場合も、他の枝の否定から最後の辺が必須になる。
+          # 否定との衝突は通常の辺と同様に不動点で検査する。
+          chosen = possible.first || parts.first
+          facts = [value_evidence(id, parent, value), limit, *outside]
+          parts.each { |rule| facts << rule.requirement(sources.fetch(rule)) }
+          facts.concat(denials.except(chosen).values)
+          yield Evidence.new(:property_partition, id, chosen.prop, value, facts)
+        end
+      end
+    end
+
     def required_values(rules)
       additions = {}
       collect = lambda do |proof|
@@ -581,6 +659,7 @@ module Onto
             each_required_value(id, rule, evidence(id, type), &collect)
           end
         end
+        each_partition_value(id, &collect) unless @size_rules.empty? && !@restrictions.key?(id)
       end
       additions.values
     end

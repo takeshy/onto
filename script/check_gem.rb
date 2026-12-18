@@ -76,6 +76,7 @@ Dir.mktmpdir("onto-gem-") do |dir|
     ["forced_values", nil, "[499, 500]"],
     ["party_set", nil, ":free"],
     ["menu_bounds", nil, ":pour"],
+    ["gift_set", nil, ":entailed"],
     ["classification", "--turtle", ":Budget owl:equivalentClass :Cheap"],
     ["semantic_diff", nil, ":Cheap owl:disjointWith :Expensive"],
     ["revision", nil, "merged order = 650, 13:00, 10"],

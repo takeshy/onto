@@ -2118,6 +2118,37 @@ before[:x].serve                     # => :pour
 
 この計算では、型を指定した個数制約に加え、登録済みの商品の型と相異性も下限の根拠になります。複数の型の下限を足すには、対象が互いに排他的である証拠が必要です。和集合から一つの型の下限を求めるときは、残りの候補をすべて覆う上限が必要です。推論した型や制約は明示事実の Turtle に追加されません。
 
+### 有料品と特典の個数から、品物の扱いを決める
+
+[ギフトセットの例](examples/gift_set.rb) では、`paid_items`（有料品）と `gifts`（特典）はどちらも `items` の下位プロパティです。同じ注文で同じ品物を両方に含めることはできないと `disjoint_with` で宣言しています。
+
+```ruby
+require_relative "examples/gift_set"
+
+w = GiftSetDemo::Shop.new_world
+w.individual(:coffee)
+order = w.individual(:order, type: %i[TwoPaid OneGift MaxThree])
+order.items = [:coffee]
+s = w.reason
+s.classify(:order, :Large)                 # => :entailed （最低 3 個）
+s.classify(:order, :LimitedGift)           # => :entailed （特典は最大 1 個）
+s.classify_value(:order, :gifts, :coffee)  # => :unknown
+
+order.assert_not!(:paid_items, :coffee)
+before = w.reason
+before.classify_value(:order, :gifts, :coffee)  # => :entailed
+puts before.value_evidence(:order, :gifts, :coffee).to_text
+
+order.retract_not!(:paid_items, :coffee)
+after = w.reason(previous: before)
+after.classify_value(:order, :gifts, :coffee)   # => :unknown
+before.property_value(:order, :gifts)           # => [:coffee]
+```
+
+有料品が最低 2 個、特典が最低 1 個で、全体の上限 3 個に達します。コーヒーが有料品から外れると、残る候補は特典だけです。上限がなければ、どちらにも属さない品物かもしれません。おすすめ商品（`featured`）は有料品と重なり得るため、同じようには足せません。
+
+同じ例の `drinks` は値域（`range`）が `Drink` です。飲み物が最低 2 個なら、ID が未登録でも注文には最低 2 個の `Drink` が必要です。さらに商品が最大 2 個なら、既知の商品はすべて `drinks` に含まれ、登録済みの個体で `Drink#serve` が使えます。推論のために架空の ID を作ることはありません。
+
 ### 最小個数制約
 
 `min_cardinality(:ingredients, 2)` は、材料のうち互いに別個体だと確認できるものが少なくとも二つあれば、未閉鎖でも成立します。既知の型の必要条件が同じかそれ以上の最小個数を保証する場合も成立します。存在制約は最小個数 1 を保証します。対象はオブジェクトプロパティで、個数には 0 以上の整数を指定します。
@@ -2532,7 +2563,7 @@ bundle exec rake build
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意、複数の商品に共通する材料、会員資格の期限前後に選ばれた事実などの固定例 127 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コード、値が確定する注文、追加商品のある注文、メニューの個数制約の例と、定義を変えた小さなスキーマを各 64 件生成します（合計 1,535 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意、複数の商品に共通する材料、会員資格の期限前後に選ばれた事実などの固定例 138 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コード、値が確定する注文、追加商品のある注文、メニューの個数制約、ギフトセットの例と、定義を変えた小さなスキーマを各 64 件生成します（合計 1,610 件）。`COUNT` はそれぞれの生成件数です。
 
 メニューの例では商品の型、全体と型別の上下限、和集合による全称制約、閉鎖、相異性、同一性を組み合わせます。全商品が飲み物かどうか、ケーキの上限、飲み物の下限などについて、所属と非所属を別々に比較します。
 

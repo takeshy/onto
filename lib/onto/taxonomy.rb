@@ -45,7 +45,7 @@ module Onto
       freeze
     end
 
-    attr_reader :consequences, :subclasses, :inferred_disjoint
+    attr_reader :schema, :consequences, :subclasses, :inferred_disjoint
 
     def ancestors_of(name) = @known.fetch(name)
     def requirements(name) = @rules.fetch(name)

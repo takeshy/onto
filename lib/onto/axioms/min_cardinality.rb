@@ -105,8 +105,8 @@ module Onto
           end
         elsif (facts = guaranteed_by(ctx, id, target))
           facts.each do |fact|
-            if %i[upper_bound disjoint_minimum outside_minimum combined_minimum remaining_minimum filled_total filled_union
-                  nested_some same_some nested_all same_all
+            if %i[upper_bound disjoint_minimum outside_minimum combined_minimum property_minimum range_minimum
+                  remaining_minimum filled_total filled_union nested_some same_some nested_all same_all
                   nested_count same_count exact_witness].include?(fact.kind)
               lines << %Q(  i_#{id} -.->|"#{Exporters::Mermaid.escape(fact.label)}"| c_#{target})
             else

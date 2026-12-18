@@ -26,6 +26,7 @@ require_relative "../examples/classification"
 require_relative "../examples/forced_values"
 require_relative "../examples/party_set"
 require_relative "../examples/menu_bounds"
+require_relative "../examples/gift_set"
 
 module HermitComparison
   module_function
@@ -92,6 +93,33 @@ module HermitComparison
                 identity: [nil, :same, :different].sample(random: random), ids: ids)
   end
 
+  def subset_world(types, item = nil)
+    world = GiftSetDemo::Shop.new_world
+    world.individual(:x, type: item == :cake ? :Cake : [])
+    order = world.individual(:order, type: types)
+    order.items = [:x] if item
+    order.assert_not!(:paid_items, :x) if item == :denied
+    world
+  end
+
+  def generate_subsets(random)
+    types = [[:TwoPaid], [:TwoSpecials], [:TwoDrinks]].sample(random: random)
+    types += [[], [:OneGift], [:OneFeatured]].sample(random: random)
+    types += [[], [:MaxTwo], [:MaxThree], [:ExactlyThree]].sample(random: random)
+    item = [nil, :items, :items, :denied, :cake].sample(random: random)
+    world = subset_world(types.shuffle(random: random), item)
+    if item && random.rand(2).zero?
+      world.individual(:y)
+      world[:order].items = %i[x y].shuffle(random: random)
+      case random.rand(3)
+      when 0 then world.assert_same!(:x, :y)
+      when 1 then world.assert_different!(:x, :y)
+      end
+    end
+    world[:order].close_property!(:items) if random.rand(4).zero?
+    world
+  end
+
   def menu_world(types, item = nil)
     world = MenuBoundsDemo::Menu.new_world
     world.individual(:x, type: Array(item))
@@ -118,6 +146,8 @@ module HermitComparison
   # 各問い合わせを明示事実とは別ファイルで渡す。値はタブ・改行を含まない固定の候補。
   def value_queries(name)
     case name
+    when /^subsets-/
+      %i[paid_items specials gifts featured drinks].map { |prop| [:order, prop, :x] }
     when /^party-/
       %i[aya bob].flat_map { |id| [[:order, :extras, id], [:order, :buyer, id], [id, :orders, :order]] }
     when /^values-/
@@ -498,6 +528,7 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return %i[Large LimitedGift Pair AllDrinks NoGifts] if name.start_with?("subsets-")
     return %i[OnlyDrinks NoCakes LimitedCake Pair OnlyMenu] if name.start_with?("menu-")
     return %i[LargeOrder Small NeedsExtra NeedsTwo BoughtOrder] if name.start_with?("party-")
     return %i[AyaMain BobBuyer Has500 Paid] if name.start_with?("values-")
@@ -640,6 +671,19 @@ module HermitComparison
 
     random = Random.new(seed)
     cases = { "regression" => regression }
+    cases["subsets-sum"] = subset_world(%i[TwoPaid OneGift])
+    cases["subsets-conflict"] = subset_world(%i[TwoPaid OneGift MaxTwo])
+    cases["subsets-overlap"] = subset_world(%i[TwoPaid OneFeatured])
+    cases["subsets-remaining"] = subset_world(%i[TwoPaid MaxThree])
+    cases["subsets-full"] = subset_world(%i[TwoPaid MaxTwo], :items)
+    cases["subsets-denied"] = subset_world(%i[TwoPaid MaxTwo], :denied)
+    cases["subsets-room"] = subset_world(%i[TwoPaid MaxThree], :items)
+    cases["subsets-split"] = subset_world(%i[TwoPaid OneGift MaxThree], :denied)
+    cases["subsets-range"] = subset_world([:TwoDrinks])
+    cases["subsets-typed-full"] = subset_world(%i[TwoDrinks MaxTwo], :items)
+    cases["subsets-cake"] = subset_world(%i[TwoDrinks MaxTwo], :cake)
+    subsets = Random.new(seed)
+    count.times { |i| cases["subsets-#{i}"] = generate_subsets(subsets) }
     cases["menu-full"] = menu_world(%i[TwoDrinks MaxTwo])
     cases["menu-conflict"] = menu_world(%i[TwoDrinks MaxTwo], :Cake)
     cases["menu-room"] = menu_world(%i[TwoDrinks MaxThree])
@@ -1026,7 +1070,7 @@ module HermitComparison
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
            "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} " \
            "bundles=#{count} review=#{count} picks=#{count} trays=#{count} members=#{count} shifts=#{count} " \
-           "codes=#{count} schemas=#{count} values=#{count} party=#{count} menu=#{count} total=#{cases.size} " \
+           "codes=#{count} schemas=#{count} values=#{count} party=#{count} menu=#{count} subsets=#{count} total=#{cases.size} " \
            "value_checks=#{checked_values} inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")

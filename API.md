@@ -176,6 +176,9 @@
 - `sub_class_of` に制約を渡して必要条件を指定できます。既存の `equivalent_to has_value(...)` も、型に所属していれば値を導出します。特に明示型を与えているデータでは、追加の値や型、閉鎖との矛盾、`multiple: false` の複数値エラーを確認してください。
 - `snapshot.value_evidence(id, prop, value)` は正規化済みの値（参照・語彙は Symbol、リテラルはその値）の根拠を返し、値がなければ `nil` を返します。`has_value` で追加した値の根拠は `:required_value` です。
 - 下位プロパティの必要数と上位の候補から導いた辺の根拠は `:required_reference` です。閉鎖済みの候補から否定された辺や型の反例を除外し、残りが必要数に一致すると各辺を導きます。
+- 共通の上位プロパティに対し、互いに排他的な下位プロパティの下限を足した根拠は `:property_minimum`、全体の上限から排他的な枝の必要数を引いた根拠は `:property_maximum` です。複数段の `sub_property_of` をたどります。同じ枝では最も強い下限だけを使い、異なる ID を数えるには相異性の証拠を求めます。
+- 上位の上限が埋まり、既知の参照先を含められる枝が一つに絞れたときの根拠は `:property_partition` です。`snapshot.value_evidence(id, prop, value)` で必要数、上限、他の枝を除外した理由を確認できます。上限は型を限定しない個数制約、閉鎖、機能性から求めます。
+- 正の下限に、そのプロパティか上位の `range` を適用した型付き下限の根拠は `:range_minimum` です。値域と排他的な参照先を除外した場合、`negative_evidence` の `:range_refutation` から値域の宣言（`:property_range`）と排他性をたどれます。
 - 排他的な型の下限を合算した根拠は `:disjoint_minimum` です。下位の必要数に、下位の辺が否定された上位の既知の値を加えた根拠は `:outside_minimum` です。
 - 全体の上限に一つの型の必要数が達した根拠は `:filled_total`、排他的な複数の型の合計が達した根拠は `:filled_union` です。全称条件を導き、既知の参照先にも適用します。上限を超える場合は、既知の値を含めた下限の根拠を `:combined_minimum` から確認できます。
 - 全体の上限と型の下限から補集合の上限を求めた根拠は `:remaining_maximum`、和集合の下限と他の枝の上限から一つの枝の下限を求めた根拠は `:remaining_minimum` です。全称条件の許す個数が必要数に届かない反例は `:insufficient_capacity` です。新しい計算はオブジェクトプロパティの名前付きの型と、その和集合を対象にします。

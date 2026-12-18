@@ -145,6 +145,15 @@ module Onto
 
     # 上位のプロパティ・型に対する上限は、その部分集合にも適用できる。
     def required_upper_bound(id, prop, threshold, qualifier: nil, except: nil)
+      if qualifier
+        @schema.super_properties_of(prop).each do |name|
+          range = @schema.property!(name).range
+          next unless range && Axioms::Filler.disjoint?(@schema.taxonomy, range, qualifier)
+
+          proof = Evidence.new(:property_range, name, :range, range)
+          return Evidence.cardinality(:upper_bound, id, prop, 0, qualifier, [proof])
+        end
+      end
       if qualifier.is_a?(Axioms::IntersectionOf) && (proof = qualifier.incompatibility(@schema))
         return Evidence.cardinality(:upper_bound, id, prop, 0, qualifier, [proof])
       end
@@ -247,7 +256,21 @@ module Onto
     end
 
     def negative_property_proof(id, prop, value)
-      @relations.negatives.proof(id, prop, value)
+      proof = @relations.negatives.proof(id, prop, value)
+      return proof if proof || @schema.property!(prop).literal?
+
+      target = registered_alias(value)
+      return unless target
+
+      @schema.super_properties_of(prop).each do |name|
+        range = @schema.property!(name).range
+        next unless range && (excluded = Axioms::Filler.exclusion(self, target, range))
+
+        facts = [Evidence.new(:property_range, name, :range, range), excluded]
+        facts << identity_evidence(value, target) unless target == value
+        return Evidence.new(:range_refutation, id, prop, value, facts)
+      end
+      nil
     end
 
     # 上位の上限を埋める値の全てと、追加候補との相異性を証明する。
@@ -383,19 +406,28 @@ module Onto
 
     # 下位の辺が否定された既知の値は、その下位の必須数と重ならない。
     # 値同士の相異性は通常の最小個数と同じ基準で検査する。
-    def outside_minimum(id, prop, needed, qualifier, child)
+    def outside_minimum(id, prop, needed, qualifier, child, distinct_from: nil)
       options = qualifier ? { is_a: qualifier } : {}
       minimum = Axioms::MinCardinality.new(prop, needed, **options)
       denied = {}
       minimum.matching_values(self, id).each do |value|
         proof = negative_property_proof(id, child, value)
-        denied[value] = proof if proof
+        next unless proof
+
+        if distinct_from
+          difference = difference_evidence(value, distinct_from)
+          next unless difference
+
+          denied[value] = [proof, difference]
+        else
+          denied[value] = [proof]
+        end
       end
       return if denied.size < needed
 
       selected = denied.keys
       witness = minimum.witness_evidence(self, id, selected) { |ids| selected = ids }
-      [witness, *denied.values_at(*selected)] if witness
+      [witness, *denied.values_at(*selected).flatten(1)] if witness
     end
 
     # 型の必要条件と、参照元から受け取った匿名の制約を同じ証拠として扱う。

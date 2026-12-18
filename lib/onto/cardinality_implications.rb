@@ -7,10 +7,14 @@ module Onto
 
     def self.describe(kind, key, lower_key)
       case kind
+      when :range_minimum then "値域（range）と必要数から、#{Filler.describe(key)}が成立します。"
+      when :property_minimum then "排他的な下位プロパティの必要数を合計すると、#{Filler.describe(key)}が成立します。"
+      when :property_maximum then "上位の上限から排他的なプロパティの必要数を引くと、#{Filler.describe(key)}が成立します。"
       when :filled_total then "型の必要数が全体の上限に達するため、#{Filler.describe(key)}が成立します。"
       when :remaining_maximum then "全体の上限から型の必要数を引くと、#{Filler.describe(key)}が成立します。"
       when :remaining_minimum
         count = case lower_key
+                in Integer => n then n
                 in { count: n } then n
                 in [:some_values_from, *] then 1
                 else lower_key.fetch(2)
@@ -22,7 +26,7 @@ module Onto
     end
 
     def self.each(taxonomy, rules, &block)
-      return unless rules.any? { |r| r.is_a?(Axioms::Cardinality) && r.respond_to?(:maximum) }
+      return unless rules.any? { |r| Filler.counted?(r) && Filler.minimum(r).positive? }
 
       new(taxonomy, rules).derive(&block)
     end
@@ -46,6 +50,11 @@ module Onto
         # 既に反例のある上下限から、さらに強い条件を連鎖的に作らない。
         # 不整合そのものは他の公理と同じく不動点で報告する。
         return if minima.any? { |lo| maxima.any? { |hi| Filler.exceeds?(@taxonomy, lo, hi) } }
+        unless @taxonomy.schema.disjoint_property_pairs.empty?
+          PropertyBounds.new(@taxonomy.schema, minima).each_consequence(maxima) do |kind, rule, parts|
+            add(rule) { yield kind, rule, parts }
+          end
+        end
         covers = @known.values.select { |r| r.is_a?(Axioms::AllValuesFrom) && r.scope.is_a?(Axioms::UnionOf) }
         maxima.each do |limit|
           next if limit.qualifier || limit.maximum.zero?
@@ -82,6 +91,13 @@ module Onto
           end
         end
         minima.each do |lower|
+          @taxonomy.super_properties_of(lower.prop).each do |prop|
+            range = @taxonomy.schema.property!(prop).range
+            next unless range && range != Filler.scope(lower)
+
+            rule = Axioms::MinCardinality.new(lower.prop, Filler.minimum(lower), is_a: range)
+            add(rule) { yield :range_minimum, rule, [lower] }
+          end
           covers.each do |cover|
             next unless includes?(cover.prop, lower.prop)
 

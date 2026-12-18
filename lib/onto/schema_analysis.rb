@@ -129,6 +129,14 @@ module Onto
       return reason if reason
 
       constraints.each do |rule|
+        if Filler.counted?(rule) && Filler.minimum(rule).positive? && (scope = Filler.scope(rule))
+          @schema.super_properties_of(rule.prop).each do |name|
+            range = @schema.property!(name).range
+            next unless range && Filler.disjoint?(@taxonomy, range, scope)
+
+            return ":#{name} の値域 :#{range} と#{Filler.describe(rule.schema_key)}が矛盾します。"
+          end
+        end
         if Filler.counted?(rule) && (upper = Filler.maximum(rule))
           parts = ObjectBounds.disjoint_minima(@taxonomy, constraints, rule.prop, upper + 1, Filler.scope(rule))
           return "#{ObjectBounds.describe_minima(rule.prop, parts)}#{Filler.describe(rule.schema_key)}と矛盾します。" if parts
