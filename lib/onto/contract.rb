@@ -21,6 +21,17 @@ module Onto
         new(kind, nil, field, argument)
       end
 
+      def rebind(source, target)
+        if VALUE_STATUS.key?(kind)
+          old = source.property!(field)
+          current = target.property!(field)
+          if old.type != current.type || old.vocabulary != current.vocabulary
+            raise ArgumentError, ":#{field} の型または参照する語彙が変わりました。"
+          end
+        end
+        Check.build(target, kind, field, argument).with(id: id)
+      end
+
       def violation(snapshot)
         unless snapshot.records.key?(id)
           return issue(:missing, ":#{id} が登録されていません。")
@@ -92,6 +103,20 @@ module Onto
         end
       end
 
+      def rebind(source, target)
+        target.ancestors_of(@type)
+        templates = @templates.map { |check| check.rebind(source, target) }.freeze
+        # 旧版で保護した ID はそのまま保持する。定義ブロックは再実行しない。
+        dup.bind_templates(target, templates)
+      end
+
+      protected
+
+      def bind_templates(target, templates)
+        @schema, @templates = target, templates
+        freeze
+      end
+
       private
 
       def add(kind, field, argument = nil)
@@ -145,6 +170,15 @@ module Onto
       end
 
       Validation::Report.new(checks_for(snapshot).filter_map { |check| check.violation(snapshot) }.uniq.freeze)
+    end
+
+    def for_schema(target)
+      unless target.is_a?(SchemaMethods) && target.prefix == schema.prefix
+        raise ArgumentError, "同じ名前空間のスキーマが必要です"
+      end
+
+      migrated = @checks.map { |check| check.rebind(schema, target) }
+      Contract.new(target) { @checks.concat(migrated) }
     end
   end
 

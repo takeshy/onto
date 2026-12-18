@@ -74,8 +74,8 @@ module Onto
       storage_changes.empty?
     end
 
-    def preview(snapshot)
-      SchemaPreview.new(self, snapshot)
+    def preview(snapshot, ensure_contract: nil)
+      SchemaPreview.new(self, snapshot, ensure_contract: ensure_contract)
     end
 
     def explain

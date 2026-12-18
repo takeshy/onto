@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.63 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.64 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -36,6 +36,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.64 から `comparison.preview(snapshot, ensure_contract: contract)` は変更前後の契約違反を比較できます。`contract.for_schema` で同一名前空間の新定義に検査を移せます。
 
 - 0.63 から `report.apply_to` と再確認後の `check.apply_to` は `confirmed_by:` で追加する事実ごとに確認元の出典を記録できます。
 
