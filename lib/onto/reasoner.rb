@@ -486,26 +486,29 @@ module Onto
     end
 
     def needs_reference?(rule)
-      Axioms::Filler.minimum(rule) == 1 && !@schema.property!(rule.prop).super_properties.empty?
+      Axioms::Filler.minimum(rule).positive? && !@schema.property!(rule.prop).super_properties.empty?
     end
 
-    # 下位の辺の存在と、上位で一意に定まる対象の両方が必要。
+    # 上位の候補が必要数と一致するときだけ、未確定の辺を補う。
     def each_required_value(id, rule, membership, &block)
       return rule.each_required_value(self, id, membership, &block) if rule.respond_to?(:each_required_value)
       return unless Axioms::Filler.counted?(rule) && needs_reference?(rule)
 
       prop = rule.prop
-      return unless Array(property_value(id, prop)).empty?
-
-      each_single_target(id, prop, registered_only: false) do |target, facts|
-        yield Evidence.new(:required_reference, id, prop, target, [rule.requirement(membership), *facts])
-        return
+      known = Array(property_value(id, prop))
+      minimum = Axioms::Filler.minimum(rule)
+      if minimum == 1 && known.empty?
+        each_single_target(id, prop, registered_only: false) do |target, facts|
+          yield Evidence.new(:required_reference, id, prop, target, [rule.requirement(membership), *facts])
+          return
+        end
       end
-      each_closed_bound(id, prop, 1, Axioms::Filler.scope(rule)) do |bound, candidates|
-        next unless candidates.one?
+      each_closed_bound(id, prop, minimum, Axioms::Filler.scope(rule)) do |bound, candidates|
+        next unless candidates.size == minimum
 
-        yield Evidence.new(:required_reference, id, prop, candidates.first, [rule.requirement(membership), bound])
-        return
+        (candidates - known).each do |target|
+          yield Evidence.new(:required_reference, id, prop, target, [rule.requirement(membership), bound])
+        end
       end
     end
 
@@ -651,6 +654,9 @@ module Onto
 
           properties.merge(axiom.type_dependencies)
           if axiom.is_a?(Axioms::HasValue) && axiom.reference
+            # 逆向きの上限は、まだ辺がない候補と第三者との相異性にも依存する。
+            return :all if axiom.type_dependencies.any? { |p| @schema.inverses[p] || @schema.property!(p).symmetric }
+
             axiom.type_dependencies.each { |prop| (expected[prop] ||= Set.new).add(axiom.reference) }
           end
           if axiom.respond_to?(:dependency_path)

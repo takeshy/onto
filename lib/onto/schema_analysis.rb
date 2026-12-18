@@ -129,6 +129,10 @@ module Onto
       return reason if reason
 
       constraints.each do |rule|
+        if Filler.counted?(rule) && (upper = Filler.maximum(rule))
+          parts = ObjectBounds.disjoint_minima(@taxonomy, constraints, rule.prop, upper + 1, Filler.scope(rule))
+          return "#{ObjectBounds.describe_minima(rule.prop, parts)}#{Filler.describe(rule.schema_key)}と矛盾します。" if parts
+        end
         next unless Filler.counted?(rule) && Filler.minimum(rule) > 1
 
         functional = @schema.super_properties_of(rule.prop).find { |p| ObjectBounds.functional(@schema, p) }

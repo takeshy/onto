@@ -128,21 +128,7 @@ module Onto
           return
         end
 
-        ctx.closed_lists(id, @prop) do |prop, candidates, owner|
-          facts = [ctx.closure_evidence(owner, prop)]
-          facts << ctx.identity_evidence(owner, id) if owner != id
-          failures = candidates.map do |value|
-            known = ctx.registered_alias(value)
-            break unless known && (excluded = Filler.exclusion(ctx, known, @required))
-
-            facts << ctx.value_evidence(owner, prop, value)
-            facts << ctx.identity_evidence(value, known) if known != value
-            facts << excluded
-            excluded
-          end
-          next unless failures
-
-          bound = Evidence.cardinality(:upper_bound, id, prop, 0, @required, facts)
+        ctx.each_closed_bound(id, @prop, 0, @required) do |bound, _, failures|
           proof = Evidence.new(:impossible_some, id, @prop, Filler.key(@required), [bound])
           message = proof.label
           message += failures.map(&:label).join if Filler.restriction?(@required)

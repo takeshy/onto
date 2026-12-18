@@ -175,7 +175,9 @@
 - オブジェクトプロパティに `sub_property_of`、`symmetric: true`、`property_chain` を指定できます。`relation_evidence` の根拠に `:sub_property`、`:symmetric`、`:property_chain` が加わります。連鎖の `premises` は始点から終点までの順です。これらの規則の変更はスキーマ差分で `:reasoning` に分類します。
 - `sub_class_of` に制約を渡して必要条件を指定できます。既存の `equivalent_to has_value(...)` も、型に所属していれば値を導出します。特に明示型を与えているデータでは、追加の値や型、閉鎖との矛盾、`multiple: false` の複数値エラーを確認してください。
 - `snapshot.value_evidence(id, prop, value)` は正規化済みの値（参照・語彙は Symbol、リテラルはその値）の根拠を返し、値がなければ `nil` を返します。`has_value` で追加した値の根拠は `:required_value` です。
-- 下位プロパティの存在と上位の一意な参照先から導いた辺の根拠は `:required_reference` です。既知の参照先が上限を満たし、候補がそれらと別個体である場合、`negative_evidence` は `:reference_limit` を返します。型を指定した上限は、その候補も指定の型に属するときだけ適用します。
+- 下位プロパティの必要数と上位の候補から導いた辺の根拠は `:required_reference` です。閉鎖済みの候補から否定された辺や型の反例を除外し、残りが必要数に一致すると各辺を導きます。
+- 排他的な型の下限を合算した根拠は `:disjoint_minimum` です。下位の必要数に、下位の辺が否定された上位の既知の値を加えた根拠は `:outside_minimum` です。
+- 既知の参照先が上限を満たし、候補がそれらと別個体である場合、`negative_evidence` は `:reference_limit` を返します。型を指定した上限は、その候補も指定の型に属するときだけ適用します。逆向きの否定は `:negative_inverse` の前提から元の制約や相異性をたどれます。
 - `all_values_from(:items, is_a: :Book)` を使用できます。既知の参照先に必要な型を付けた根拠は `:universal_type`、閉鎖された全要素の所属を確認した根拠は `:all_values_from` です。
 - 編集中の参照は Symbol です。スナップショットでは登録済みの参照を同じスナップショットの個体に解決します。再推論後も以前の型・メソッド・値は保持されます。
 - 保存と Turtle 出力は明示した事実を使います。推論の修正で同じ入力に対する型やメソッドが増減することがあります。更新時は代表的な入力で分類と業務上の検証結果を確認してください。

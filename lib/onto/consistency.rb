@@ -94,6 +94,7 @@ module Onto
 
     def check_closures(id, conflicts)
       record = @records.fetch(id)
+      check_closed_minima(id, record, conflicts) unless @size_rules.empty? && !@restrictions.key?(id)
       inferred_properties(id).each do |prop, values|
         next unless record.closed?(prop)
 
@@ -111,6 +112,18 @@ module Onto
 
           message = ":#{id} の :#{prop} は閉鎖済みで、推論された :#{value} を含められません。"
           conflicts << Conflict.build(:closure, id, message, facts)
+        end
+      end
+    end
+
+    def check_closed_minima(id, record, conflicts)
+      record.closed_properties.each do |prop|
+        count = Array(record.props[prop]).uniq.size
+        each_closed_bound(id, prop, count, nil) do |limit, values|
+          proof = disjoint_minimum(id, prop, values.size + 1)
+          next unless proof
+
+          conflicts << Conflict.build(:closure, id, "#{proof.label} #{limit.label}", [proof, limit])
         end
       end
     end

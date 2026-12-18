@@ -232,6 +232,10 @@ module Onto
       return unless Filler.counted?(target) && Filler.minimum(target).positive?
 
       general = Filler.scope(target)
+      if (parts = ObjectBounds.disjoint_minima(self, requirements(child), target.prop, Filler.minimum(target), general))
+        @steps.fetch(child) << [nil, ObjectBounds.describe_minima(target.prop, parts).freeze].freeze
+        return
+      end
       return unless general.is_a?(Symbol)
 
       source = requirements(child).find do |rule|
@@ -324,7 +328,7 @@ module Onto
           all.is_a?(Axioms::Universal) && supers.include?(all.prop) && all.implies?(self, Filler.scope(target))
         end
       end
-      return false unless enough
+      return false unless enough || ObjectBounds.disjoint_minima(self, rules, target.prop, lower, Filler.scope(target))
       return true unless upper
       return true if upper >= 1 && super_properties_of(target.prop).any? { |p| ObjectBounds.functional(@schema, p) }
 

@@ -17,6 +17,48 @@ module Onto
       nil
     end
 
+    # 互いに排他的な条件だけを合算する。重なる枝を選んでも別の組を試す。
+    def disjoint_minima(taxonomy, rules, prop, minimum, qualifier = nil)
+      return if minimum < 2 || rules.size < 2
+
+      strongest = {}
+      rules.each do |rule|
+        next unless Filler.counted?(rule) && Filler.minimum(rule).positive?
+
+        scope = Filler.scope(rule)
+        next unless scope && taxonomy.super_properties_of(rule.prop).include?(prop)
+        next unless Filler.covers?(taxonomy, qualifier, scope)
+
+        key = Filler.key(scope)
+        old = strongest[key]
+        strongest[key] = rule unless old && Filler.minimum(old) >= Filler.minimum(rule)
+      end
+      return if strongest.size < 2
+
+      choices = strongest.values.sort_by { |r| -Filler.minimum(r) }
+      pending = [[[], choices, minimum]]
+      until pending.empty?
+        selected, candidates, needed = pending.pop
+        total = candidates.sum { |r| Filler.minimum(r) }
+        next if total < needed
+
+        first, *rest = candidates
+        count = Filler.minimum(first)
+        return selected + [first] if count >= needed && !selected.empty?
+        pending << [selected, rest, needed] if total - count >= needed
+        next if count >= needed
+
+        compatible = rest.select { |r| Filler.disjoint?(taxonomy, Filler.scope(first), Filler.scope(r)) }
+        pending << [selected + [first], compatible, needed - count] unless compatible.empty?
+      end
+      nil
+    end
+
+    def describe_minima(prop, rules)
+      parts = rules.map { |r| Filler.describe(r.schema_key) }
+      "対象が互いに排他的な#{parts.join('、')}から :#{prop} は最低 #{rules.sum { |r| Filler.minimum(r) }} 個必要です。"
+    end
+
     def incompatible_pair(schema, taxonomy, rules)
       needs = rules.select { |r| Filler.counted?(r) && Filler.minimum(r).positive? && Filler.scope(r) }
       return if needs.size < 2

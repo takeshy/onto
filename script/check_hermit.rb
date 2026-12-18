@@ -24,6 +24,7 @@ require_relative "../examples/combinations"
 require_relative "../examples/timeline"
 require_relative "../examples/classification"
 require_relative "../examples/forced_values"
+require_relative "../examples/party_set"
 
 module HermitComparison
   module_function
@@ -68,9 +69,33 @@ module HermitComparison
     world
   end
 
+  def party_world(types: [], closed: false, denied: [], buyer: nil, identity: nil, ids: %i[aya bob])
+    world = PartySetDemo::Menu.new_world
+    ids.each { |id| world.individual(id) }
+    order = world.individual(:order, type: [:Order, *types])
+    order.items = ids
+    order.close_property!(:items) if closed
+    denied.each { |id| order.assert_not!(:extras, id) }
+    order.buyer = buyer if buyer
+    world.assert_different!(:aya, :bob) if identity == :different
+    world.assert_same!(:aya, :bob) if identity == :same
+    world
+  end
+
+  def generate_party(random)
+    ids = %i[aya bob].shuffle(random: random)
+    types = [[:NeedsExtra], [:NeedsTwo], %i[NeedsDrinks NeedsCake], %i[NeedsDrinks NeedsCake Small],
+             %i[NeedsExtra NeedsTwo]].sample(random: random)
+    party_world(types: types.shuffle(random: random), closed: random.rand(4).positive?,
+                denied: ids.sample(random.rand(3), random: random), buyer: ids.sample(random: random),
+                identity: [nil, :same, :different].sample(random: random), ids: ids)
+  end
+
   # 各問い合わせを明示事実とは別ファイルで渡す。値はタブ・改行を含まない固定の候補。
   def value_queries(name)
     case name
+    when /^party-/
+      %i[aya bob].flat_map { |id| [[:order, :extras, id], [:order, :buyer, id], [id, :orders, :order]] }
     when /^values-/
       { paid: [false, true], price: (498..502).to_a, buyer: %i[aya bob], main_buyer: %i[aya bob] }
         .flat_map { |prop, values| values.map { |v| [:order, prop, v] } }
@@ -449,6 +474,7 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return %i[LargeOrder Small NeedsExtra NeedsTwo BoughtOrder] if name.start_with?("party-")
     return %i[AyaMain BobBuyer Has500 Paid] if name.start_with?("values-")
     return ClassificationDemo::Menu.concepts.keys if name.start_with?("literal-")
     return ShopDemo::Shop.concepts.keys if name.start_with?("timeline-")
@@ -589,6 +615,16 @@ module HermitComparison
 
     random = Random.new(seed)
     cases = { "regression" => regression }
+    cases["party-denied"] = party_world(types: [:NeedsExtra], closed: true, denied: %i[aya bob])
+    cases["party-one"] = party_world(types: [:NeedsExtra], closed: true, denied: [:aya])
+    cases["party-open"] = party_world(types: [:NeedsExtra], denied: [:aya])
+    cases["party-two"] = party_world(types: [:NeedsTwo], closed: true)
+    cases["party-sum"] = party_world(types: %i[NeedsDrinks NeedsCake])
+    cases["party-limit"] = party_world(types: %i[NeedsDrinks NeedsCake Small])
+    cases["party-inverse"] = party_world(buyer: :aya, identity: :different)
+    cases["party-unknown"] = party_world(buyer: :aya)
+    parties = Random.new(seed)
+    count.times { |i| cases["party-#{i}"] = generate_party(parties) }
     cases["values-required"] = ForcedValuesDemo.world
     cases["values-unknown"] = ForcedValuesDemo.world
     cases["values-unknown"].retract_different!(:aya, :bob)
@@ -954,7 +990,7 @@ module HermitComparison
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
            "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} " \
            "bundles=#{count} review=#{count} picks=#{count} trays=#{count} members=#{count} shifts=#{count} " \
-           "codes=#{count} schemas=#{count} values=#{count} total=#{cases.size} " \
+           "codes=#{count} schemas=#{count} values=#{count} party=#{count} total=#{cases.size} " \
            "value_checks=#{checked_values} inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")

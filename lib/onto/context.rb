@@ -111,26 +111,35 @@ module Onto
     def each_closed_bound(id, prop, threshold, qualifier)
       closed_lists(id, prop) do |name, listed, owner|
         groups = listed.group_by { |value| @identity.members(value).first }
-        next if !qualifier && groups.size > threshold
+        next if name == prop && !qualifier && groups.size > threshold
 
         facts = [closure_evidence(owner, name)]
         facts << identity_evidence(owner, id) if owner != id
         possible = []
+        failures = []
         groups.each_value do |values|
           facts << value_evidence(owner, name, values.first)
           values.drop(1).each { |other| facts << identity_evidence(values.first, other) }
+          # 上位の一覧にあっても、下位の辺が否定されていれば候補にならない。
+          if name != prop && (denial = negative_property_proof(id, prop, values.first))
+            facts << denial
+            values.each { failures << denial }
+            next
+          end
           # 型が不明な値は上限に残す。対象外だと証明できる値だけを引く。
           known = registered_alias(values.first) if qualifier
           facts << identity_evidence(values.first, known) if known && known != values.first
           if known && (exclusion = Axioms::Filler.exclusion(self, known, qualifier))
             facts << exclusion
+            # 数は同一個体ごと、利用者向けの反例は列挙した名前ごとに残す。
+            values.each { failures << exclusion }
           else
             possible << (known || values.first)
           end
         end
         next if possible.size > threshold
 
-        yield Evidence.cardinality(:upper_bound, id, name, possible.size, qualifier, facts), possible
+        yield Evidence.cardinality(:upper_bound, id, prop, possible.size, qualifier, facts), possible, failures
       end
     end
 
@@ -156,10 +165,17 @@ module Onto
     # 存在条件と個数の下限は、参照先の ID が分からない場合も同じ根拠を使う。
     def minimum_evidence(id, prop, minimum, qualifier, except: nil)
       each_minimum(id, except) do |rule, source, count, scope|
-        next if count < minimum
-
         supers = @schema.super_properties_of(rule.prop)
         next unless supers.include?(prop)
+        if count < minimum
+          next if count.zero? || rule.prop == prop || !covers_type?(qualifier, scope)
+
+          outside = outside_minimum(id, prop, minimum - count, qualifier, rule.prop)
+          next unless outside
+
+          facts = [rule.requirement(source), *outside]
+          return [Evidence.cardinality(:outside_minimum, id, prop, minimum, qualifier, facts)]
+        end
         return [source] if covers_type?(qualifier, scope)
 
         # 全称条件は同じ参照先すべてに効くため、必要数を保ったまま範囲を絞れる。
@@ -176,7 +192,21 @@ module Onto
         limits = outside.map { |name| required_upper_bound(id, rule.prop, 0, qualifier: name, except: except) }
         return [source, *limits] if limits.all?
       end
-      nil
+      proof = disjoint_minimum(id, prop, minimum, qualifier, except: except)
+      [proof] if proof
+    end
+
+    def disjoint_minimum(id, prop, minimum, qualifier = nil, except: nil)
+      return if minimum < 2
+
+      sources = {}
+      each_minimum(id, except) { |rule, source, count, scope| sources[rule] = source if scope && count.positive? }
+      rules = ObjectBounds.disjoint_minima(@schema.taxonomy, sources.keys, prop, minimum, qualifier)
+      return unless rules
+
+      facts = rules.map { |rule| rule.requirement(sources.fetch(rule)) }
+      total = rules.sum { |rule| Axioms::Filler.minimum(rule) }
+      Evidence.cardinality(:disjoint_minimum, id, prop, total, qualifier, facts)
     end
 
     def each_universal(id, except: nil)
@@ -345,6 +375,23 @@ module Onto
     end
 
     private
+
+    # 下位の辺が否定された既知の値は、その下位の必須数と重ならない。
+    # 値同士の相異性は通常の最小個数と同じ基準で検査する。
+    def outside_minimum(id, prop, needed, qualifier, child)
+      options = qualifier ? { is_a: qualifier } : {}
+      minimum = Axioms::MinCardinality.new(prop, needed, **options)
+      denied = {}
+      minimum.matching_values(self, id).each do |value|
+        proof = negative_property_proof(id, child, value)
+        denied[value] = proof if proof
+      end
+      return if denied.size < needed
+
+      selected = denied.keys
+      witness = minimum.witness_evidence(self, id, selected) { |ids| selected = ids }
+      [witness, *denied.values_at(*selected)] if witness
+    end
 
     # 型の必要条件と、参照元から受け取った匿名の制約を同じ証拠として扱う。
     def each_size_rule(id, except = nil)

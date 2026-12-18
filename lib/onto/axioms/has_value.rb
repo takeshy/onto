@@ -102,35 +102,60 @@ module Onto
         end
         return unless @match.property.object?
 
-        limit = ctx.required_upper_bound(id, @prop, 0)
-        return Evidence.new(:impossible_value, id, @prop, @value, [limit]) if limit
+        proof = direct_refutation(ctx, id, @prop, @value)
+        return proof if proof
 
-        full = ctx.reference_limit(id, @prop, @value)
+        # 逆向きの辺を仮定して直接の制約に反するかを調べる。逆関係を再帰しない。
+        owner = ctx.registered_alias(@value)
+        return unless owner
+
+        type_dependencies.each do |name|
+          reverse = @schema.inverses[name]
+          reverse ||= name if @schema.property!(name).symmetric
+          next unless reverse
+
+          denial = direct_refutation(ctx, owner, reverse, id)
+          next unless denial
+
+          facts = [denial]
+          facts << ctx.identity_evidence(@value, owner) if owner != @value
+          kind = reverse == name ? :negative_symmetric : :negative_inverse
+          proof = Evidence.new(kind, id, name, @value, facts)
+          return name == @prop ? proof : Evidence.new(:negative_sub_property, id, @prop, @value, [proof])
+        end
+        nil
+      end
+
+      private def direct_refutation(ctx, id, property, value)
+        limit = ctx.required_upper_bound(id, property, 0)
+        return Evidence.new(:impossible_value, id, property, value, [limit]) if limit
+
+        full = ctx.reference_limit(id, property, value)
         return full if full
 
         # 一覧が開いていても、要求する個体が全称制約に反すれば追加できない。
-        if (known = ctx.registered_alias(@value))
+        if (known = ctx.registered_alias(value))
           ctx.each_universal(id) do |rule, source|
-            next unless type_dependencies.include?(rule.prop)
+            next unless @schema.super_properties_of(property).include?(rule.prop)
             excluded = Filler.exclusion(ctx, known, rule.scope)
             next unless excluded
 
             facts = [source, excluded]
-            facts << ctx.identity_evidence(@value, known) if known != @value
-            return Evidence.new(:forbidden_reference, id, @prop, @value, facts)
+            facts << ctx.identity_evidence(value, known) if known != value
+            return Evidence.new(:forbidden_reference, id, property, value, facts)
           end
         end
 
-        ctx.closed_lists(id, @prop) do |prop, listed, owner|
+        ctx.closed_lists(id, property) do |prop, listed, owner|
           facts = [ctx.closure_evidence(owner, prop)]
           facts << ctx.identity_evidence(id, owner) if id != owner
           distinct = listed.all? do |candidate|
-            difference = ctx.difference_evidence(candidate, @value)
+            difference = ctx.difference_evidence(candidate, value)
             next false unless difference
 
             facts << ctx.value_evidence(owner, prop, candidate) << difference
           end
-          return Evidence.new(:impossible_value, id, @prop, @value, facts) if distinct
+          return Evidence.new(:impossible_value, id, property, value, facts) if distinct
         end
         nil
       end

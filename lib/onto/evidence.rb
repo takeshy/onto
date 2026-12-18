@@ -91,7 +91,7 @@ module Onto
       when :excluded_candidates then ":#{subject} の :#{predicate} では :#{object} とその下位語がすべて否定されています。"
       when :property_difference then ":#{predicate} の肯定と否定から :#{subject} と :#{object} は別個体です。"
       when :required_value then "has_value により :#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
-      when :required_reference then ":#{subject} の :#{predicate} は必須で、上位の制約から参照先は :#{object} に限られます。"
+      when :required_reference then ":#{subject} の :#{predicate} の必要数と上位の制約から :#{object} への参照が必要です。"
       when :reference_limit then "反例: :#{subject} の :#{predicate} は上限に達しており、:#{object} は追加できません。"
       when :range_value then "範囲条件から :#{subject} の :#{predicate} に #{object.inspect} が必要です。"
       when :data_count then ":#{subject} は#{Axioms::Filler.describe(object)}を満たします。"
@@ -194,7 +194,7 @@ module Onto
         closed = facts.first if facts.first&.kind == :closed
         if closed && !facts.any? { |fact| fact.predicate == closed.predicate && fact.kind == :value }
           "反例: :#{closed.predicate} は空の値集合で閉鎖されています。"
-        elsif closed && Axioms::Filler.restriction_key?(object)
+        elsif closed && (closed.predicate != predicate || Axioms::Filler.restriction_key?(object))
           "反例: 閉鎖された :#{closed.predicate} の全候補で条件が成立しません。"
         elsif closed
           "反例: 閉鎖された :#{closed.predicate} のすべての値が #{Axioms::Filler.describe(object)} と排他的です。"
@@ -251,6 +251,8 @@ module Onto
       when :max_cardinality then "#{counted_values}は #{number} 個以下です。"
       when :exact_cardinality then "#{counted_values}はちょうど #{number} 個です。"
       when :union_upper_bound then "各候補の上限の合計から、#{counted_values}は最大 #{number} 個です。"
+      when :disjoint_minimum then "互いに排他的な条件の下限を合計すると、#{counted_values}は最低 #{number} 個必要です。"
+      when :outside_minimum then "下位の必要数と下位に含まれない既知の値から、#{counted_values}は最低 #{number} 個必要です。"
       when :upper_bound
         source = case premises.first.kind
                  when :closed then "閉鎖"
