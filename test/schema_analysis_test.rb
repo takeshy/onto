@@ -3,6 +3,42 @@
 require_relative "test_helper"
 
 class SchemaAnalysisTest < Minitest::Test
+  def test_data_ranges_and_propagation_without_individuals
+    schema = Onto.define(prefix: "urn:analysis:") do
+      concept(:Small) do
+        property :price, type: :integer
+        property :title, type: :string
+        property :item
+        sub_class_of data_all_values_from(:price, lt: 500)
+      end
+      concept(:Impossible) do
+        sub_class_of :Small
+        sub_class_of data_some_values_from(:price, gte: 500)
+      end
+      concept(:EmptyOK) do
+        sub_class_of :Small
+        sub_class_of data_all_values_from(:price, gte: 500)
+      end
+      concept(:BadName) do
+        equivalent_to intersection_of(has_value(:title, "注文"), data_all_values_from(:title, length: 1))
+      end
+      concept(:Either) { equivalent_to union_of(:Impossible, :BadName) }
+      concept(:Order) { sub_class_of some_values_from(:item, is_a: :Either) }
+      concept(:Separate) do
+        sub_class_of data_some_values_from(:price, lt: 500)
+        sub_class_of data_some_values_from(:price, gte: 500)
+      end
+    end
+    assert_equal %i[BadName Either Impossible Order], schema.unsatisfiable_concepts
+    assert_includes schema.explain_unsatisfiable(:Impossible), "500"
+    assert_includes schema.explain_unsatisfiable(:BadName), "注文"
+    assert_equal :entailed, schema.subsumption(:Impossible, :Separate)
+    assert_empty schema.inferred_parents_of(:Impossible)
+    world = schema.new_world
+    world.individual(:x, type: :Impossible)
+    assert_raises(Onto::InconsistencyError) { world.reason }
+  end
+
   def test_inherited_disjointness_propagates_through_existentials_but_not_empty_universals
     schema = Onto.define(prefix: "urn:analysis:") do
       concept(:Order) { sub_class_of some_values_from(:items, is_a: :Drink) }

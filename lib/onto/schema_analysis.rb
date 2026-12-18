@@ -9,6 +9,7 @@ module Onto
       @schema = schema
       @taxonomy = taxonomy
       @reasons = {}
+      @alternatives = []
       dependents = Hash.new { |h, k| h[k] = [] }
       schema.concepts.each_key do |name|
         ancestors = taxonomy.ancestors_of(name)
@@ -16,21 +17,16 @@ module Onto
         reason = contradiction(name, ancestors, rules)
         @reasons[name] = reason.freeze if reason
         rules.each do |rule|
+          if rule.is_a?(Axioms::UnionOf) && rule.names.all?(Symbol)
+            @alternatives << [name, rule.names]
+          end
           next unless Filler.counted?(rule) && Filler.minimum(rule).positive?
 
           target = Filler.scope(rule)
           dependents[target] << [name, rule.prop] if target.is_a?(Symbol)
         end
       end
-      queue = @reasons.keys
-      queue.each do |empty|
-        dependents[empty].each do |name, prop|
-          next if @reasons.key?(name)
-
-          @reasons[name] = ":#{prop} に所属不能な :#{empty} の個体が必要です。".freeze
-          queue << name
-        end
-      end
+      propagate_empty(dependents)
       @reasons.freeze
       freeze
     end
@@ -44,16 +40,59 @@ module Onto
 
     private
 
+    def propagate_empty(dependents)
+      queue = @reasons.keys
+      loop do
+        queue.each do |empty|
+          dependents[empty].each do |name, prop|
+            next if @reasons.key?(name)
+
+            @reasons[name] = ":#{prop} に所属不能な :#{empty} の個体が必要です。".freeze
+            queue << name
+          end
+        end
+        queue.clear
+        @alternatives.each do |name, options|
+          next if @reasons.key?(name)
+          next unless options.all? { |type| @reasons.key?(type) || @taxonomy.concepts_disjoint?(name, type) }
+
+          @reasons[name] = ":#{name} は和集合のどの候補にも所属できません（#{options.join('、')}）。".freeze
+          queue << name
+        end
+        break if queue.empty?
+      end
+    end
+
+    # 全称条件だけなら値を持たない個体も許される。存在条件ごとに別の値を許す。
+    def data_contradiction(rules)
+      rules.group_by(&:prop).each do |prop, group|
+        all, some = group.grep(Axioms::DataValuesFrom).partition { |rule| !rule.some? }
+        next if all.empty?
+
+        bounds = all.map { |rule| rule.range.interval }.reduce(&:intersect)
+        impossible = some.find { |rule| bounds.intersect(rule.range.interval).empty? }
+        impossible ||= group.grep(Axioms::HasValue).find do |rule|
+          rule.candidates.none? { |v| all.all? { |r| r.range.include?(v) } }
+        end
+        next unless impossible
+
+        details = (all + [impossible]).map { |rule| Filler.describe(rule.schema_key) }
+        return ":#{prop} の範囲が両立しません。#{details.join('、')}"
+      end
+      nil
+    end
+
     def contradiction(name, ancestors, rules)
       @schema.each_disjoint_pair_for(ancestors) do |a, b|
         return ":#{name} に必要な :#{a} と :#{b} は排他的です。" if ancestors.include?(a) && ancestors.include?(b)
       end
+      data = rules.select { |rule| rule.is_a?(Axioms::DataValuesFrom) || rule.is_a?(Axioms::HasValue) }
+      reason = data_contradiction(data)
+      return reason if reason
+
       constraints = rules.select { |rule| Filler.restriction?(rule) || rule.is_a?(Axioms::ClassExpression) }
       constraints.each do |rule|
-        if rule.is_a?(Axioms::IntersectionOf) && rule.incompatibility(@schema)
-          return "必要な積集合の#{Filler.describe(rule.schema_key)}に排他的な条件があります。"
-        end
-        if rule.is_a?(Axioms::ClassExpression) && Filler.disjoint?(@schema, name, rule)
+        if rule.is_a?(Axioms::ClassExpression) && Filler.disjoint?(@taxonomy, name, rule)
           return ":#{name} と必要条件の#{Filler.describe(rule.schema_key)}は排他的です。"
         end
         next unless Filler.counted?(rule) && Filler.minimum(rule) > 1
