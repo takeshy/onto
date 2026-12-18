@@ -109,7 +109,7 @@ Onto を使う流れは、いつも次の **4ステップ** です。
 
 ### インストール
 
-Ruby 3.2 以上が必要です。アプリケーションの `Gemfile` に追加して `bundle install` します。
+Ruby 3.3 以上が必要です。アプリケーションの `Gemfile` に追加して `bundle install` します。
 
 ```ruby
 gem "onto", git: "https://github.com/takeshy/onto.git", branch: "main"

@@ -17,7 +17,7 @@ Gem::Specification.new do |spec|
     "bug_tracker_uri" => "#{spec.homepage}/issues",
     "documentation_uri" => "https://takeshy.github.io/onto/"
   }
-  spec.required_ruby_version = ">= 3.2"
+  spec.required_ruby_version = ">= 3.3"
   spec.files = Dir.chdir(__dir__) { Dir["lib/**/*.rb", "examples/**/*.rb", "guides/*.md", "README.md", "MANUAL.md", "API.md", "LICENSE"].sort }
   spec.require_paths = ["lib"]
   spec.add_dependency "json", ">= 2.6", "< 4"

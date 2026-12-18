@@ -57,9 +57,7 @@ module Onto
       @properties.freeze
       @readers.freeze
       @annotations.freeze
-      # Ruby 3.2 はスキーマを定数に代入した時点で入れ子のモジュールに名前を書き込むため、
-      # 凍結済みだと FrozenError になる。3.3 以降は名前付けで変更されない。
-      @mod.freeze unless RUBY_VERSION < "3.3"
+      @mod.freeze
       freeze
     end
 
