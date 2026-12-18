@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.58 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.59 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -35,6 +35,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.59 から `result.resolve { |conflict| ... }` で三方向マージの競合ごとに `:base`、`:local`、`:remote` を選び、nil なら保留できます。選択後も推論・契約・業務規則と厳格モードの検査を行います。
 
 - 0.58 から `each_instance_of` で推論後の個体群を検査できます。`baseline:` を指定すると以前の対象の所属も保護します。
 
