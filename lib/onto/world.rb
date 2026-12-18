@@ -153,6 +153,11 @@ module Onto
       Repairs.new(self, @records, @different_pairs, **options)
     end
 
+    def repairs_for(contract, add: [], retract: nil, **options)
+      goal = Repairs::Goal.new(@schema, contract, add, retract)
+      Repairs.new(self, @records, @different_pairs, goal, **options)
+    end
+
     def what_if(&edit)
       raise ArgumentError, "what_if に編集ブロックが必要です" unless edit
 

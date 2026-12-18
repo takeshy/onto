@@ -1,0 +1,88 @@
+# frozen_string_literal: true
+
+module Onto
+  class Repairs
+    # 仮説に使える事実は明示された集合に限定する。個体や値は生成しない。
+    class Goal
+      attr_reader :contracts
+
+      def initialize(schema, contract, add, retract)
+        @contracts = Validation.contracts(schema, contract)
+        raise ArgumentError, "修正の目標となる契約が必要です" if @contracts.empty?
+
+        @add = facts(schema, add)
+        @retract = facts(schema, retract) unless retract.nil?
+        unless @add.all? { |edit| %i[type value].include?(edit.kind) }
+          raise ArgumentError, "追加できるのは :type と :value だけです"
+        end
+        freeze
+      end
+
+      def additions(records, edits)
+        (@add - edits).filter_map do |edit|
+          next unless records.key?(edit.id)
+
+          kind = edit.kind == :type ? :add_type : :add_value
+          Addition.new(kind, edit.id, edit.field, edit.value)
+        end
+      end
+
+      def permits?(edit)
+        edit.is_a?(Addition) || !@retract || @retract.include?(edit)
+      end
+
+      def try_changes(world, changes)
+        changes.each do |edit|
+          return false if edit.is_a?(Addition) && !edit.possible?(world)
+
+          edit.apply(world)
+        end
+        true
+      end
+
+      def recheck(world, options)
+        world.repairs_for(@contracts, add: @add, retract: @retract, **options)
+      end
+
+      private
+
+      def facts(schema, items)
+        raise ArgumentError, "候補とする事実は配列で指定してください" unless items.is_a?(Array)
+
+        items.map { |item| Edit.parse(schema, item) }.uniq.freeze
+      end
+    end
+
+    Addition = Data.define(:kind, :id, :field, :value) do
+      def possible?(world)
+        record = world[id]
+        return !record.asserted_types.include?(field) if kind == :add_type
+        return false if record.closed?(field)
+
+        current = record.props[field]
+        current.nil? || (current.is_a?(Array) && !current.include?(value))
+      end
+
+      def apply(world)
+        record = world[id]
+        return record.assert_type!(field) if kind == :add_type
+
+        current = record.props[field]
+        return record.set!(field, value) if current.nil?
+
+        # 通常の一括代入で外れる、既存の各値の出典だけを戻す。
+        previous = record.fact_sources
+        record.set!(field, current + [value])
+        previous.each do |(kind, prop, item), sources|
+          record.cite!(kind, prop, item, sources) if kind == :value && prop == field
+        end
+      end
+
+      def explain
+        return ":#{id} に :#{field} への所属を追加" if kind == :add_type
+
+        ":#{id} の :#{field} に #{value.inspect} を追加"
+      end
+    end
+  end
+end

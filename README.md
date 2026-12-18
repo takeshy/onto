@@ -74,7 +74,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.55.0.gem
+gem install ./pkg/onto-0.60.0.gem
 ```
 
 ## 商品・顧客・注文の定義を再利用する
@@ -835,6 +835,66 @@ p result.violations.map(&:rule) # => [:entails, :responds_to]
 
 `ensure_contract:` は契約を一つ、または配列で受け取ります。修正の探索では `validate:` の違反数は順位に使い、契約違反のある案は候補から除外します。保護条件と契約は再確認に引き継ぎます。適用時にはプロファイルと契約の両方を満たす必要があります。
 
+### メソッド提供元、値、個体群を検査する
+
+0.56 から `responds_to` の `provided_by:` で、Ruby が実際に選ぶ実装の提供元を指定できます。親の実装を継承しただけなら提供元は親です。上書きで提供元が変わると、競合がなくても検査に失敗します。戻り値は検査しません。
+
+0.57 から `entails_value`、`refutes_value`、`unknown_value` で値や関係を検査できます。判定は `snapshot.classify_value` と共通です。逆関係や推移関係、プロパティ連鎖などで推論した値も対象です。未登録の主語は `:missing` で、未確定という期待にも違反します。
+
+0.58 から `each_instance_of` で、推論後に指定した型を持つ全個体に同じ検査を適用できます。ブロック内では先頭の個体 ID を省きます。
+
+```ruby
+require_relative "examples/shop"
+
+shop = ShopDemo.world
+before = shop.reason
+reward = Onto.contract(shop.schema) do
+  each_instance_of :Reward, baseline: before do
+    entails :Order
+    responds_to :points, provided_by: :Reward
+  end
+  entails_value :order, :buyer, :aya
+  unknown_value :order, :items, :milk
+end
+result = shop.transaction(ensure_contract: reward) { |d| d[:aya].retract_type!(:Member) }
+p result.committed?                        # => false
+p result.violations.map(&:property)        # => [:Reward, :points]
+```
+
+- `baseline:` なしでは検査時点の対象だけを調べ、対象が 0 件ならグループの違反も 0 件です。
+- 同じスキーマの Snapshot を `baseline:` に渡すと、以前の対象がその型を維持していることも検査します。以前の対象にも新規の対象にもブロック内の検査を適用します。
+- これらの検査は `Onto.spec` でも使えます。グループの定義ブロックは定義時に一度実行し、シナリオの検査数は個体ごとに展開した件数です。
+
+### 契約を満たす修正候補を探す
+
+0.60 から `world.repairs_for` は、論理的な矛盾がなくても契約を満たせないときに修正案を探します。次の例では、会員情報が入力されていない状態から、会員であると確認できた場合の変更を試します。
+
+```ruby
+require_relative "examples/shop"
+
+shop = ShopDemo.world
+shop[:aya].retract_type!(:Member)
+reward = Onto.contract(shop.schema) { responds_to :order, :points, provided_by: :Reward }
+report = shop.repairs_for(reward, add: [[:type, :aya, :Member]], retract: [],
+                          baseline: shop.reason)
+p report.violations.map(&:rule)                # => [:responds_to]
+candidate = report.candidates.fetch(0)
+puts candidate.explain
+p candidate.added_methods[:order]              # => [:points]
+p shop.reason[:order].respond_to?(:points)     # => false
+
+# 会員であることを確認した後に実行する
+result = report.apply_to(shop, candidate)
+p result.snapshot[:order].points if result.committed?  # => 10
+```
+
+- `add:` は既定で空です。登録済みの主語に対する `[:type, :aya, :Member]` と `[:value, :order, :items, :coffee]` の形式で、追加してよい事実を列挙します。新しい個体は作りません。仮説の正しさは適用前に確認してください。
+- `retract:` を省略すると、通常の `repairs` と同様に保護されていない明示事実を撤回候補にします。`protect_facts:` と同じ形式で範囲を絞れます。`retract: []` は撤回を禁止します。
+- 単一値の置換には旧値の撤回、閉じた一覧への追加には閉鎖の解除が必要です。これらの撤回も編集数に含めます。開いた配列へは既存の値とその出典を残して追加します。
+- `max_changes: 1`、`max_trials: 100`、`limit: 10` が既定です。小さい組から試し、成功した案の上位集合は省きます。候補が空でも修正不能とは限りません。探索範囲と `truncated?` を確認してください。
+- `report.violations` は元の契約違反です。不整合で推論できなければ `conflicts` を返し、修正後に契約を検査します。`resolved?` は元の入力が整合し目標を満たしているかを示します。`candidate.violations` は従来どおり業務プロファイルの違反です。再確認・適用には `recheck` と `apply_to` を使います。
+- [契約、マージ、修正を組み合わせた例](examples/guarantees.rb) は `ruby -Ilib examples/guarantees.rb` で実行できます。
+
 ### 矛盾がある World の入力差分を調べる
 
 0.48 から `before.fact_diff(after)` は同じスキーマの二つの World が持つ明示事実を比較します。推論も Ruby 個体の投影も行わないため、どちらか一方、または両方に矛盾がある場合も使えます。
@@ -963,6 +1023,30 @@ end
 - 統合できた入力は再推論します。`preview` は推論と投影の結果です。local が不整合なら `preview.before` と `preview.diff` は nil です。統合後の矛盾は `:logical`、投影失敗は `:projection`、契約・業務規則の違反は `:validation`、厳格モードのメソッド競合は `:method` として返します。
 - 全検査に成功したときだけ `changes` に local から統合結果への入力差分が入ります。`result.apply_to(local)` は `validate:`、`ensure_contract:`、`strict_methods:` を引き継ぎ、比較後に入力が変わっていたら `stale?` で停止します。差分だけを取り出して適用する場合は検査条件を再指定してください。
 
+### 競合する変更を一つずつ選ぶ
+
+0.59 から `resolve` は元の比較結果や World を変更せず、選択を反映した結果を返します。
+
+```ruby
+require_relative "examples/shop"
+
+base = ShopDemo.world
+local, remote = base.dup, base.dup
+local[:coffee].price = 650
+remote[:coffee].price = 700
+remote[:order].pickup = "13:00"
+result = base.merge(local, remote, validate: ShopDemo::Checkout)
+resolved = result.resolve do |conflict|
+  :local if conflict.path == %w[value coffee price]
+end
+p resolved.apply_to(local).committed? if resolved.success? # => true
+p [local[:coffee].price, local[:order].pickup]             # => [650, "13:00"]
+```
+
+- `conflict.selectable?` が真の競合だけがブロックに渡ります。`:base`、`:local`、`:remote` から選び、nil で保留します。戻り値にもう一度 `resolve` を呼び出せます。個体の競合を解消した後で項目の競合が判明することもあります。
+- 値の競合では配列全体、閉鎖、値と閉鎖の出典をまとめて選びます。個体の追加・削除と編集の競合ではレコード全体を選びます。順序の競合では選んだ側の並びを優先し、独立した追加も保持します。
+- 入力を統合できた時点で再推論し、比較時の検査条件を適用します。論理矛盾や契約違反は選択で解除できません。比較後に local が変わった場合は適用を停止します。
+
 ### 変更案を分岐させる
 
 `world.what_if` は現在の World を一度推論して基準を作ります。同じ基準から複数案を試すなら `snapshot.what_if` でその推論を省けます。ブロックには明示した型と値、閉鎖、相異性、同一性、否定表明を引き継いだ編集用の World を渡します。推論した型・値・同一性は再計算します。
@@ -1031,7 +1115,7 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.55 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。0.60 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
 | 形式 | 保存する条件 | 読み込み |
 | --- | --- | --- |

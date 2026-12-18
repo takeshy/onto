@@ -1,9 +1,31 @@
 # frozen_string_literal: true
 
 module Onto
-  # 撤回だけを探索し、実際に再推論できた候補を返す。元の World は変更しない。
+  # 明示事実の撤回と、契約のために許可された追加をコピー上で検査する。
   class Repairs
     Edit = Data.define(:kind, :id, :field, :value) do
+      def self.parse(schema, item)
+        parts = item.is_a?(Edit) ? item.deconstruct : item
+        unless parts.is_a?(Array) && (3..4).cover?(parts.length)
+          raise ArgumentError, "事実には種別、個体 ID、項目、必要に応じて値を指定してください"
+        end
+        kind, id, field, value = parts
+        Onto.name!(id)
+        Onto.name!(field)
+        if %i[value negative].include?(kind)
+          value = ValueMatch.new(schema, field, value).expected
+        else
+          raise ArgumentError, "この事実に値は指定できません" unless value.nil?
+          case kind
+          when :type, :not_a then schema.ancestors_of(field)
+          when :closed then schema.object_property!(field)
+          when :same, :different then id, field = [id, field].sort
+          else raise ArgumentError, "未対応の事実 #{kind.inspect}"
+          end
+        end
+        new(kind, id, field, value)
+      end
+
       def self.explicit(records, differences, identities)
         edits = []
         identities.each { |a, b| edits << Edit.new(:same, a, b, nil) }
@@ -88,13 +110,17 @@ module Onto
       def to_world = snapshot.to_world
     end
 
-    attr_reader :conflicts, :candidates, :trials
+    attr_reader :conflicts, :candidates, :trials, :violations
 
-    def initialize(world, records, differences, max_changes: 1, limit: 10, max_trials: 100, **options)
+    def initialize(world, records, differences, goal = nil, max_changes: 1, limit: 10, max_trials: 100, **options)
       unless [max_changes, limit, max_trials].all? { |n| n.is_a?(Integer) && n.positive? }
         raise ArgumentError, "max_changes、limit、max_trials は正の整数で指定してください"
       end
 
+      @goal = goal
+      if goal
+        options[:ensure_contract] = goal.contracts | Validation.contracts(world.schema, options[:ensure_contract])
+      end
       policy = Policy.new(world, records, **options)
       @profiles = policy.profiles
       @contracts = policy.contracts
@@ -103,11 +129,15 @@ module Onto
       @trials = 0
       @truncated = false
       @candidates = []
+      @violations = [].freeze
       @conflicts = conflicts_in(world)
-      unless @conflicts.empty?
+      unless resolved?
         @input = world.dup
         edits = withdrawals(records, differences, world.asserted_identity_pairs)
-        search(@input, policy.eligible(edits), max_changes, limit, max_trials, policy)
+        additions = goal ? goal.additions(records, edits) : []
+        eligible = policy.eligible(additions + edits)
+        eligible.select! { |edit| goal.permits?(edit) } if goal
+        search(@input, eligible, max_changes, limit, max_trials, policy)
         if policy.ranked?
           ordered = @candidates.each_with_index.sort_by { |candidate, i| [candidate.rank, i] }
           @truncated = true if ordered.size > limit
@@ -119,12 +149,16 @@ module Onto
     end
 
     def truncated? = @truncated
+    def resolved? = conflicts.empty? && violations.empty?
+    def contract_goal? = !@goal.nil?
 
     def recheck(world, candidate)
       check_selection!(world, candidate)
       input_diff = @input.fact_diff(world)
       missing = @source_ids - world.sources.keys
-      current = world.repairs(**@options) if missing.empty?
+      if missing.empty?
+        current = @goal ? @goal.recheck(world, @options) : world.repairs(**@options)
+      end
       Recheck.new(candidate, current, missing, input_diff)
     end
 
@@ -154,7 +188,8 @@ module Onto
     end
 
     def conflicts_in(world)
-      world.reason
+      snapshot = world.reason
+      @violations = Validation.violations(@goal.contracts, snapshot) if @goal
       [].freeze
     rescue InconsistencyError => e
       e.conflicts
@@ -178,7 +213,13 @@ module Onto
           next if @candidates.any? { |candidate| (candidate.edits - changes).empty? }
 
           copy = world.dup
-          changes.each { |edit| edit.apply(copy) }
+          if @goal
+            # 置換や閉鎖解除を伴う場合は、許可された撤回を先に実行する。
+            changes = changes.partition { |edit| edit.is_a?(Edit) }.flatten(1)
+            next unless @goal.try_changes(copy, changes)
+          else
+            changes.each { |edit| edit.apply(copy) }
+          end
           begin
             snapshot = copy.reason
           rescue InconsistencyError, ProjectionError

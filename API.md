@@ -1,14 +1,15 @@
 # Onto の公開 API
 
-0.59 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.60 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
 | 合成 | `Onto.fragment`、`Onto.define(prefix:, fragments:)`、`import`、`schema.fragments` |
 | 差分推論 | `world.reason(previous: snapshot)`、`snapshot.incremental?`、`snapshot.recomputed_ids` |
 | 修正候補 | `world.repairs`、結果の `conflicts`、`candidates`、`truncated?`、`trials` |
+| 契約を満たす修正 | `world.repairs_for(contract, add: [], retract: nil)`、`violations`、`resolved?`、`candidates`、`recheck`、`apply_to` |
 | 修正時の保護 | `protect_types:`、`protect_methods:`、`protect_facts:`、`protect_sources:`、候補の `opened_properties`、`added_types`、`added_methods` |
-| 推論結果の契約 | `Onto.contract(schema)`、`entails`、`refutes`、`unknown`、`responds_to`、`contract.validate(snapshot)`、`ensure_contract:` |
+| 推論結果の契約 | `Onto.contract(schema)`、`entails`、`refutes`、`unknown`、`responds_to(id, method, provided_by: nil)`、`entails_value`、`refutes_value`、`unknown_value`、`each_instance_of(type, baseline: nil)`、`contract.validate(snapshot)`、`ensure_contract:` |
 | 修正案の適用 | `report.apply_to(world, candidate, validate: nil, strict_methods: false)`、`world.same_facts?(other)`、`Onto::StaleWorldError` |
 | 修正案の再確認 | `report.recheck(world, candidate)`、`Onto::Repairs::Recheck` の `status`、`matched?`、`previous`、`report`、`candidate`、`input_diff`、`diff`、`missing_sources`、`explain`、`apply_to` |
 | 修正の優先順位 | `protect_sources:`、`prefer_retracting:`、`source_weights:`、`baseline:`、`validate:`、候補の `rank`、`sources`、`affected_ids`、`lost_types`、`lost_methods`、`violations` |
@@ -21,7 +22,7 @@
 | 入力差分 | `world.fact_diff(other)`、`Onto::FactDiff` の `changed_ids`、`[]`、`source_changes`、`registration_order`、`empty?`、`explain`、未設定を示す `Onto::FactDiff::UNSET` |
 | 入力差分の適用・取り消し | `changes.apply_to(world, validate: nil, strict_methods: false)`、`changes.reverse`、`world.transaction(changes: changes)` |
 | 入力差分の保存・復元 | `changes.save(path, compact: false)`、`schema.load_fact_diff(path, base: nil)`、JSON 形式 `onto/fact-diff/1` と軽量版 `onto/fact-diff/2` |
-| 三方向マージ | `base.merge(local, remote, validate: nil, ensure_contract: nil, strict_methods: false)`、`success?`、`conflicts`、`preview`、`violations`、`method_conflicts`、`changes`、`explain`、`apply_to(local)` |
+| 三方向マージ | `base.merge(local, remote, validate: nil, ensure_contract: nil, strict_methods: false)`、`success?`、`conflicts`、`conflict.selectable?`、`resolve`、`preview`、`violations`、`method_conflicts`、`changes`、`explain`、`apply_to(local)` |
 | スキーマ | `Onto.define` とその定義ブロック内の DSL、概念の Module、`lookup`、`children_of`、`super_properties_of`、`property_chains`、`to_turtle` |
 | 編集 | `schema.new_world`、`world.individual`、`world[id]`、プロパティの読み書き、`record.retract_value!`、型と相異性の明示・撤回、`assert_same!`、`retract_same!`、`assert_not!`、`retract_not!`、閉鎖・解除 |
 | 検証付き編集 | `world.transaction`、`Onto::TransactionResult` の `committed?`、`stale?`、`input_diff`、`snapshot`、`violations`、`error`、`conflicts`、`method_conflicts` |
@@ -35,6 +36,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.60 から `world.repairs_for(contract)` は契約を満たす修正案を探索します。`add:` は追加を許可する型と値、`retract:` は撤回を許可する明示事実です。従来の `world.repairs` は引き続き不整合に対する撤回だけを探索します。
 
 - 0.59 から `result.resolve { |conflict| ... }` で三方向マージの競合ごとに `:base`、`:local`、`:remote` を選び、nil なら保留できます。選択後も推論・契約・業務規則と厳格モードの検査を行います。
 
