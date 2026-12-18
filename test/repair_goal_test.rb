@@ -112,7 +112,8 @@ class RepairGoalTest < CafeTest
 
   def test_recheck_preserves_options_and_apply_checks_profiles_and_contracts
     @w[:aya].retract_type!(:Member)
-    report = @w.repairs_for(@reward, add: [@member], retract: [], validate: ShopDemo::Checkout)
+    report = @w.repairs_for(@reward, add: [@member], retract: [], validate: ShopDemo::Checkout,
+                            require_valid: false)
     @member.clear
     choice = report.candidates.first
     assert_equal [:required_if], choice.violations.map(&:rule)

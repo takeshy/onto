@@ -13,11 +13,11 @@ class ValidRepairsTest < Minitest::Test
 
   def test_valid_superset_is_not_pruned_by_invalid_subset
     @shop[:aya].retract_type!(:Member)
-    soft = @shop.repairs_for(@reward, **@options)
+    soft = @shop.repairs_for(@reward, **@options, require_valid: false)
     assert_equal [:required_if], soft.candidates.first.violations.map(&:rule)
     refute soft.apply_to(@shop, soft.candidates.first).committed?
 
-    report = @shop.repairs_for(@reward, **@options, require_valid: true)
+    report = @shop.repairs_for(@reward, **@options)
     assert_equal 1, report.candidates.size
     assert_equal %i[responds_to required_if], report.violations.map(&:rule)
     candidate = report.candidates.first
@@ -32,8 +32,8 @@ class ValidRepairsTest < Minitest::Test
   end
 
   def test_profile_alone_can_trigger_search_and_resolution
-    assert @shop.repairs_for(@reward, **@options).resolved?
-    report = @shop.repairs_for(@reward, **@options, require_valid: true)
+    assert @shop.repairs_for(@reward, **@options, require_valid: false).resolved?
+    report = @shop.repairs_for(@reward, **@options)
     refute report.resolved?
     assert_equal [:required_if], report.violations.map(&:rule)
     choice = report.candidates.fetch(0)
@@ -45,7 +45,7 @@ class ValidRepairsTest < Minitest::Test
   def test_inconsistencies_protection_and_argument_guards
     @shop.assert_not_type!(:order, :Order)
     options = { validate: ShopDemo::Checkout, protect_types: { order: [:Order] },
-                protect_facts: [[:value, :order, :takeout, true]], require_valid: true }
+                protect_facts: [[:value, :order, :takeout, true]] }
     assert_empty @shop.repairs(**options).candidates
     report = @shop.repairs_for(@reward, **@options.merge(options).except(:retract))
     assert_equal [%i[not_a add_value]], report.candidates.map { |c| c.edits.map(&:kind) }

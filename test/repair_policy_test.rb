@@ -47,7 +47,10 @@ class RepairPolicyTest < CafeTest
     w.source(:db, name: "DB")
     w[:order].set!(:pickup, "12:00", source: :db)
     w.assert_not!(:order, :pickup, "12:00")
-    good, bad = w.repairs(validate: ShopDemo::Checkout, prefer_retracting: [:db]).candidates
+    options = { validate: ShopDemo::Checkout, prefer_retracting: [:db] }
+    strict = w.repairs(**options)
+    assert_equal [:negative], strict.candidates.map { |candidate| candidate.edits.first.kind }
+    good, bad = w.repairs(**options, require_valid: false).candidates
     assert_empty good.violations
     assert_equal [:pickup], bad.violations.map(&:property)
     assert_equal :negative, good.edits.first.kind

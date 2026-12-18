@@ -74,9 +74,11 @@ class RepairRecheckTest < CafeTest
   end
 
   def test_rechecks_original_profiles_and_accepts_extra_constraints
+    soft = @shop.repairs(protect_sources: @protected, validate: @profiles, require_valid: false)
     @profiles.clear
     @shop[:order].pickup = nil
-    check = @report.recheck(@shop, @choice)
+    assert_equal :not_found, @report.recheck(@shop, @choice).status
+    check = soft.recheck(@shop, soft.candidates.fetch(0))
     assert check.matched?
     assert_equal [:pickup], check.candidate.violations.map(&:property)
     assert_includes check.explain, check.candidate.violations.first.message

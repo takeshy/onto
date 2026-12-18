@@ -74,7 +74,7 @@ class ApplyRepairTest < CafeTest
 
   def test_cannot_bypass_search_validation_or_substitute_another_choice
     @shop[:order].pickup = nil
-    report = @shop.repairs(validate: ShopDemo::Checkout)
+    report = @shop.repairs(validate: ShopDemo::Checkout, require_valid: false)
     choice = report.candidates.first
     result = report.apply_to(@shop, choice, validate: [])
     refute result.committed?

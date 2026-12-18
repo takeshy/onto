@@ -71,15 +71,15 @@ gem "onto", git: "https://github.com/takeshy/onto.git", branch: "main"
 gem "onto", path: "../onto"
 ```
 
-ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
+手元のソースから gem をビルドしてインストールするには、リポジトリのルートで次のコマンドを実行します。
 
 ```sh
-gem install ./pkg/onto-0.65.0.gem
+bundle exec rake install
 ```
 
 ## 商品・顧客・注文の定義を再利用する
 
-0.40 から `Onto.fragment` に定義を分けられます。たとえば商品だけを扱うカタログと、商品を参照する受注システムで商品定義を共用できます。
+`Onto.fragment` に定義を分けられます。たとえば商品だけを扱うカタログと、商品を参照する受注システムで商品定義を共用できます。
 
 ```ruby
 require "onto"
@@ -393,7 +393,7 @@ end
 checkout.validate(ShopDemo.world.reason).violations.map(&:property) # => [:pickup]
 ```
 
-0.36 から、上記の規則を Ruby と SHACL で使えます。上下限は境界を含み、値の件数は明示した値の重複を除いて数えます。異なる ID は別の入力値として数えます。OWL の個数制約で必要な相異性の証明は行いません。`required_if` は条件に指定した値が明示値のどれかに一致するとき、対象の入力を要求します。`false` も値として扱います。
+上記の規則を Ruby と SHACL で使えます。上下限は境界を含み、値の件数は明示した値の重複を除いて数えます。異なる ID は別の入力値として数えます。OWL の個数制約で必要な相異性の証明は行いません。`required_if` は条件に指定した値が明示値のどれかに一致するとき、対象の入力を要求します。`false` も値として扱います。
 
 正規表現は文字列か Regexp を指定できます。外部検証と共用するときは両処理系で意味が一致する構文を使ってください。SHACL 出力では先頭の `\A` と末尾の `\z` を `^` と `$` に変換し、フラグは `i` に対応します。複数行の境界や Ruby 独自の構文は互換性を保証しません。
 
@@ -416,7 +416,7 @@ menu.to_shacl(snapshot: before)  # before で対象になった個体に適用�
 
 ### 所属・非所属・未確定を区別する
 
-0.23 から `snapshot.classify(id, concept)` は次のいずれかを返します。第 1 引数には個体の ID または個体を渡せます。
+`snapshot.classify(id, concept)` は次のいずれかを返します。第 1 引数には個体の ID または個体を渡せます。
 
 | 判定 | 意味 | `instance_of?` | `disjoint_from?` |
 | --- | --- | --- | --- |
@@ -468,7 +468,7 @@ puts before[:order].review_notice                    # 変更前の結果はそ�
 
 ### 不整合の原因をたどる
 
-0.24 から `Onto::InconsistencyError#conflicts` で、不動点で検出した矛盾を個別に調べられます。[不整合の例](examples/conflicts.rb) では、乳製品不使用と明示したラテの材料を牛乳に変更します。材料の一覧が未閉鎖でも、牛乳が一つあれば反例になります。
+`Onto::InconsistencyError#conflicts` で、不動点で検出した矛盾を個別に調べられます。[不整合の例](examples/conflicts.rb) では、乳製品不使用と明示したラテの材料を牛乳に変更します。材料の一覧が未閉鎖でも、牛乳が一つあれば反例になります。
 
 ```ruby
 require_relative "examples/review"
@@ -505,7 +505,7 @@ world.reason.classify(:latte, :DairyFree)  # => :refuted
 | `:identity` | 同一性と、明示または個数制約から得た相異性 |
 | `:closure` | 閉鎖した一覧、推論された参照、各候補との相異性 |
 
-`error.message` は従来どおりの説明です。`conflict.message` はそのうちの一件で、`conflict.to_h` には根拠も含まれます。根拠は不変で、World を編集しても変化しません。検出件数は修正箇所の数とは限りません。すべての証明経路の列挙や、矛盾を起こす最小の公理集合の計算は行いません。
+`error.message` は検出した矛盾をまとめて説明します。`conflict.message` はそのうちの一件で、`conflict.to_h` には根拠も含まれます。根拠は不変で、World を編集しても変化しません。検出件数は修正箇所の数とは限りません。すべての証明経路の列挙や、矛盾を起こす最小の公理集合の計算は行いません。
 
 ### 型とメソッドの根拠をたどる
 
@@ -547,11 +547,11 @@ trial.diff[:latte].changed_classifications[:DairyFree] # => [:entailed, :unknown
 trial.diff[:latte].removed_methods                     # => [:allergy_badge]
 ```
 
-0.31 から `changed_classifications` は両側に存在する個体と概念について、三値の変化を返します。たとえば材料が乳製品だと判明すると、ラテに付く型が変わらなくても `DairyFree` が `:unknown` から `:refuted` へ変わります。`newly_refuted_types` にその概念が入り、ラテも `changed_ids` に含まれます。逆の変化は `no_longer_refuted_types` で確認できます。
+`changed_classifications` は両側に存在する個体と概念について、三値の変化を返します。たとえば材料が乳製品だと判明すると、ラテに付く型が変わらなくても `DairyFree` が `:unknown` から `:refuted` へ変わります。`newly_refuted_types` にその概念が入り、ラテも `changed_ids` に含まれます。逆の変化は `no_longer_refuted_types` で確認できます。
 
-0.33 から `assert_not_type!` の明示は下位概念と同一個体の別名にも伝わります。親への非所属は自動的には導きません。所属と衝突すれば推論の不動点で不整合になります。`record.negative_types`、差分の `added_negative_types` と `removed_negative_types`、保存データには明示分だけが残ります。Turtle の事実には `owl:complementOf` への所属として出力し、同じ形式を読み込めます。
+`assert_not_type!` の明示は下位概念と同一個体の別名にも伝わります。親への非所属は自動的には導きません。所属と衝突すれば推論の不動点で不整合になります。`record.negative_types`、差分の `added_negative_types` と `removed_negative_types`、保存データには明示分だけが残ります。Turtle の事実には `owl:complementOf` への所属として出力し、同じ形式を読み込めます。
 
-0.35 から出典 ID は一つの Symbol または配列で渡せます。`record.assert_type!(:PlantBased, source: :supplier)`、`assert_not_type!`、`assert_not!`、`close_property!` に同じ事実の出典を追加できます。`set!` は値の一覧とその出典をまとめて置換します。通常の代入はそのプロパティ値の出典を外し、値が変わると閉鎖の出典も外します。出典 ID の重複登録と未登録 ID の指定はエラーです。
+出典 ID は一つの Symbol または配列で渡せます。`record.assert_type!(:PlantBased, source: :supplier)`、`assert_not_type!`、`assert_not!`、`close_property!` に同じ事実の出典を追加できます。`set!` は値の一覧とその出典をまとめて置換します。通常の代入はそのプロパティ値の出典を外し、値が変わると閉鎖の出典も外します。出典 ID の重複登録と未登録 ID の指定はエラーです。
 
 `Evidence#sources` は採用した証明に現れる出典 ID を重複なく返します。出典の登録情報の変化は `diff.changed_sources`、各事実の出典の変化は `diff[id].changed_fact_sources` で確認できます。同一性・相異性の宣言とスキーマの公理への出典付与は対象外です。出典は JSON で保存し、Turtle には含めません。
 
@@ -575,11 +575,11 @@ impact.diff[:latte].changed_method_sources # => {allergy_badge: [[:farm, :menu],
 impact.snapshot[:latte].allergy_badge
 ```
 
-0.41 から、所属・非所属の判定が同じまま採用された証明が変わった型も `diff[id].changed_evidence` と `diff.changed_ids` に含みます。出典 ID の変化は型ごとの `changed_type_sources`、引き続き使えるメソッドごとの `changed_method_sources` で確認できます。判定自体の変化は従来どおり `changed_classifications` で確認します。
+所属・非所属の判定が同じまま採用された証明が変わった型も `diff[id].changed_evidence` と `diff.changed_ids` に含みます。出典 ID の変化は型ごとの `changed_type_sources`、引き続き使えるメソッドごとの `changed_method_sources` で確認できます。判定自体の変化は `changed_classifications` で確認します。
 
-0.42 の `proofs(id, type, limit: 8, max_trials: 64)` は所属・非所属の証明を返す Enumerable です。未確定なら空です。最初の証明から明示した前提を順に外し、同じ結論が得られる経路を幅優先で探します。`trials` は再推論の回数です。`truncated?` は証明数や試行数で探索を打ち切ったことを表します。`complete?` が真でも、同一の前提集合からの別の導出や OWL 全体の証明を網羅する保証はありません。一つの事実に付いた複数の出典は一つの証明にまとまります。
+`proofs(id, type, limit: 8, max_trials: 64)` は所属・非所属の証明を返す Enumerable です。未確定なら空です。最初の証明から明示した前提を順に外し、同じ結論が得られる経路を幅優先で探します。`trials` は再推論の回数です。`truncated?` は証明数や試行数で探索を打ち切ったことを表します。`complete?` が真でも、同一の前提集合からの別の導出や OWL 全体の証明を網羅する保証はありません。一つの事実に付いた複数の出典は一つの証明にまとまります。
 
-0.43 の出典撤回では次の操作を使えます。
+出典撤回では次の操作を使えます。
 
 - `s.facts_from(:farm)` は出典付きの明示事実を `kind`、`id`、`field`、`value` で返します。`s.depends_on(:farm)` は撤回前後で差のある個体 ID を、根拠だけの変化も含めて返します。
 - `s.without_source(:farm)` は元の状態を保つ Preview です。`w.retract_source!(:farm)` は出典の登録と引用を削除します。他の出典が残る事実は維持し、最後の出典が外れた事実は撤回します。出典なしで登録後に引用を付けた事実にも同じ規則が適用されます。
@@ -602,11 +602,11 @@ schema.explain_unsatisfiable(:Impossible)
 # => ":Impossible に必要な :Dairy と :Plant は排他的です。"
 ```
 
-0.32 から個体を作らずに、排他的な祖先や積集合、個数の上下限、機能性、全称制約と存在制約の衝突などを調べられます。所属不能な概念の個体が必須なら参照元にも伝わります。該当する型の個体が存在しない限り、空の概念だけで World が不整合になることはありません。検出するのは必要条件から証明できる一部のケースです。`nil` は矛盾が見つからなかったことを表します。
+個体を作らずに、排他的な祖先や積集合、個数の上下限、機能性、全称制約と存在制約の衝突などを調べられます。所属不能な概念の個体が必須なら参照元にも伝わります。該当する型の個体が存在しない限り、空の概念だけで World が不整合になることはありません。検出するのは必要条件から証明できる一部のケースです。`nil` は矛盾が見つからなかったことを表します。
 
 ### 業務ルールをテストする
 
-0.34 から `Onto.spec` で期待する三値の判定やメソッドを検査できます。[カフェのテスト例](examples/cafe_spec.rb) は `ruby -Ilib examples/cafe_spec.rb` で実行できます。
+`Onto.spec` で期待する三値の判定やメソッドを検査できます。[カフェのテスト例](examples/cafe_spec.rb) は `ruby -Ilib examples/cafe_spec.rb` で実行できます。
 
 ```ruby
 require_relative "examples/cafe"
@@ -646,7 +646,7 @@ puts diff.explain
 
 ### 同名メソッドの競合を仮編集で確認する
 
-0.29 から、編集中の World を変更せずに、事実を変えた場合の推論結果を `what_if` で比較できます。[割引の例](examples/offers.rb) では会員割引とクーポンがそれぞれ `offer` を定義しています。注文にクーポンを足すと、両方の型に所属したまま、呼ばれるメソッドの提供元が変わります。
+編集中の World を変更せずに、事実を変えた場合の推論結果を `what_if` で比較できます。[割引の例](examples/offers.rb) では会員割引とクーポンがそれぞれ `offer` を定義しています。注文にクーポンを足すと、両方の型に所属したまま、呼ばれるメソッドの提供元が変わります。
 
 ```ruby
 require_relative "examples/offers"
@@ -666,8 +666,8 @@ puts trial.after.method_evidence(:order, :offer).to_mermaid
 
 `method_providers(id, name)` はその公開メソッドを提供する概念を Ruby の探索順で返します。先頭が選ばれた概念で、該当する公開メソッドがなければ空配列です。`method_conflicts(id)` は独立した実装が競合するメソッドに絞り、子が上書きした親の実装と、同じプロパティの自動生成リーダー同士を除きます。引数を省略した `method_conflicts` は競合のある個体だけを ID 別に返します。
 
-- 独立した概念では従来どおり概念名順、複数の親では Ruby の `include` 順に従います。例でクーポンが先に選ばれるのは `CouponOffer` が `MemberOffer` より名前順で先だからです。割引の業務上の優先順位を指定したい場合は両方の概念を継承する子に `offer` を定義し、該当する注文をその子に分類してください。
-- 競合があっても通常の推論は成功します。競合を例外として扱う場合は `world.reason(strict_methods: true)` または `snapshot.check_method_conflicts!` を使います。`Onto::MethodConflictError#conflicts` で全件を調べられます。OWL の不整合は従来どおり `Onto::InconsistencyError` です。
+- 独立した概念では概念名順、複数の親では Ruby の `include` 順に従います。例でクーポンが先に選ばれるのは `CouponOffer` が `MemberOffer` より名前順で先だからです。割引の業務上の優先順位を指定したい場合は両方の概念を継承する子に `offer` を定義し、該当する注文をその子に分類してください。
+- 競合があっても通常の推論は成功します。競合を例外として扱う場合は `world.reason(strict_methods: true)` または `snapshot.check_method_conflicts!` を使います。`Onto::MethodConflictError#conflicts` で全件を調べられます。OWL の不整合は `Onto::InconsistencyError` です。
 - `changed_method_conflicts` はメソッドごとに競合する概念の変更前後の組を返します。競合のなかった側は `nil` です。選ばれた提供元が変わらず、競合だけが解消した場合も差分に残ります。
 
 ### 不整合を解消する撤回案を調べる
@@ -685,9 +685,9 @@ candidate.snapshot[:order].points # => 10
 corrected = candidate.to_world
 ```
 
-0.38 から、所属・非所属、値・値の否定、閉鎖、同一性・相異性の明示を撤回する組を、小さい組から試します。矛盾の根拠にある事実を優先し、コピー上で再推論と投影に成功した案だけを残します。元の World は変更しません。入力値の除去では同じ値をすべて除きます。候補の検査でも概念の `extended` フックが動く点に注意してください。
+所属・非所属、値・値の否定、閉鎖、同一性・相異性の明示を撤回する組を、小さい組から試します。矛盾の根拠にある事実を優先し、コピー上で再推論と投影に成功した案だけを残します。元の World は変更しません。入力値の除去では同じ値をすべて除きます。候補の検査でも概念の `extended` フックが動く点に注意してください。
 
-0.51 から修正案・出典の撤回・証明探索は `record.retract_value!(:ingredients, :milk)` と同じ規則に従います。存在する材料を撤回すると一覧を開き、残った材料の出典を保持します。最後の牛乳を撤回しただけでは乳製品不使用を証明できません。閉じた一覧に `record.ingredients = []` と代入した場合は、完全な一覧を置き換えたものとして閉鎖を維持します。`candidate.opened_properties` で閉鎖を解除する個体と項目の組を確認できます。
+修正案・出典の撤回・証明探索は `record.retract_value!(:ingredients, :milk)` と同じ規則に従います。存在する材料を撤回すると一覧を開き、残った材料の出典を保持します。最後の牛乳を撤回しただけでは乳製品不使用を証明できません。閉じた一覧に `record.ingredients = []` と代入した場合は、完全な一覧を置き換えたものとして閉鎖を維持します。`candidate.opened_properties` で閉鎖を解除する個体と項目の組を確認できます。
 
 `conflicts` は元の不整合、`trials` は検討した組の数です。すでに成功した案を含む組では推論を省きます。`max_changes` は一案の撤回数、`limit` は候補数、`max_trials` は検討数の上限で、既定値は例のとおりです。候補数・検討数で打ち切ると `truncated?` が真になります。空の候補一覧だけでは、修正不能とは判定できません。
 
@@ -706,9 +706,9 @@ result.violations.map(&:property) # => [:pickup]
 w[:order].pickup                  # => "12:00"
 ```
 
-0.44 の `transaction` ではブロック引数のコピーだけを編集します。推論、投影、任意のメソッド競合検査とプロファイル検証に成功すると、明示した事実を元の World に反映し、`result.snapshot` に推論結果が入ります。成功後は Record を `w[id]` で取り直します。`validate:` には同じスキーマのプロファイルを一つまたは配列で渡します。
+`transaction` ではブロック引数のコピーだけを編集します。推論、投影、任意のメソッド競合検査とプロファイル検証に成功すると、明示した事実を元の World に反映し、`result.snapshot` に推論結果が入ります。成功後は Record を `w[id]` で取り直します。`validate:` には同じスキーマのプロファイルを一つまたは配列で渡します。
 
-失敗時の `snapshot` は nil です。業務上の違反は `violations`、推論や投影のエラーは `error`、矛盾と競合の詳細は `conflicts` と `method_conflicts` で取得できます。編集ブロックの例外は呼び出し元へ伝えます。0.46 から、確定直前に元の World の明示事実が開始時から変わっていれば、変更を上書きせず `result.stale?` が真になります。ブロックが元の World に直接行った変更や外部への書き込みは取り消せません。スレッド間の排他制御は呼び出し側で行ってください。
+失敗時の `snapshot` は nil です。業務上の違反は `violations`、推論や投影のエラーは `error`、矛盾と競合の詳細は `conflicts` と `method_conflicts` で取得できます。編集ブロックの例外は呼び出し元へ伝えます。確定直前に元の World の明示事実が開始時から変わっていれば、変更を上書きせず `result.stale?` が真になります。ブロックが元の World に直接行った変更や外部への書き込みは取り消せません。スレッド間の排他制御は呼び出し側で行ってください。
 
 ### 出典の信頼度と業務への影響で修正候補を並べる
 
@@ -724,15 +724,15 @@ report.candidates.first.sources      # => [:staff]
 report.candidates.first.lost_methods # => {}
 ```
 
-0.45 の `protect_sources:` は指定した出典の事実を撤回対象から除きます。共同出典と、値の変更に伴って失われる閉鎖の出典も保護します。`source_weights: { registry: 10, staff: 1 }` のように非負整数の重みを指定でき、未指定は 0 です。
+`protect_sources:` は指定した出典の事実を撤回対象から除きます。共同出典と、値の変更に伴って失われる閉鎖の出典も保護します。`source_weights: { registry: 10, staff: 1 }` のように非負整数の重みを指定でき、未指定は 0 です。
 
-順位付けを指定した場合、試行範囲内の成功案を、業務違反数、編集数、出典ごとの重みの合計、`prefer_retracting:` に該当する出典数（多い順）、失うメソッド数、失う型数、影響する個体数の順に比較し、最後に `limit` を適用します。同点なら探索順です。`candidate.rank` はこの比較に使う配列です。既定では業務違反のある案も `violations` 付きで残ります。試行上限までに見つかった案の順位です。
+順位付けを指定した場合、試行範囲内の成功案を、業務違反数、編集数、出典ごとの重みの合計、`prefer_retracting:` に該当する出典数（多い順）、失うメソッド数、失う型数、影響する個体数の順に比較し、最後に `limit` を適用します。同点なら探索順です。`candidate.rank` はこの比較に使う配列です。`require_valid: false` を指定すると、業務違反のある案も `violations` 付きで比較できます。試行上限までに見つかった案の順位です。
 
 `baseline:` には同じスキーマの正常時の Snapshot を渡します。`affected_ids`、`lost_types`、`lost_methods`、`added_types`、`added_methods` はその時点からの差です。省略時の `affected_ids` は直接編集する ID のみで、型とメソッドの増減は nil です。
 
 ### 選んだ修正案を元の World に適用する
 
-0.46 から、上の例で選んだ候補を `report.apply_to` で適用できます。[監査の実行例](examples/audit.rb) では、会員登録を保護し、誤って入力した非会員の宣言を撤回してポイントを復元します。
+上の例で選んだ候補を `report.apply_to` で適用できます。[監査の実行例](examples/audit.rb) では、会員登録を保護し、誤って入力した非会員の宣言を撤回してポイントを復元します。
 
 ```ruby
 choice = report.candidates.first
@@ -753,7 +753,7 @@ retry_result.committed?          # => false
 
 ### 編集が入った後に同じ修正案を再確認する
 
-0.47 から `report.recheck(world, candidate)` で、以前選んだ修正案が最新のデータでも使えるかを調べられます。[監査の例](examples/audit.rb) では、会員情報の修正案を検討中にコーヒーの価格が変わります。
+`report.recheck(world, candidate)` で、以前選んだ修正案が最新のデータでも使えるかを調べられます。[監査の例](examples/audit.rb) では、会員情報の修正案を検討中にコーヒーの価格が変わります。
 
 ```ruby
 require_relative "examples/shop"
@@ -783,13 +783,13 @@ if check.matched? && check.candidate.violations.empty?
 end
 ```
 
-再確認は元の探索条件で `world.repairs` を再実行します。出典の保護・優先順位・重み、基準の Snapshot、検証プロファイル、撤回数・候補数・試行数の上限を引き継ぎます。順位や撤回の列挙順が変わっても、撤回対象の事実がすべて一致する案を探します。再確認だけでは World を編集しません。
+再確認は元の探索条件で `world.repairs` または `world.repairs_for` を再実行します。保護条件、出典の優先順位と重み、基準の Snapshot、契約、検証プロファイル、`require_valid:`、探索範囲と上限を引き継ぎます。順位や列挙順が変わっても、追加・撤回する事実がすべて一致する案を探します。再確認だけでは World を編集しません。
 
 | `check.status` | 意味 |
 | --- | --- |
-| `:matched` | 同じ撤回操作の組が見つかった。新しい業務違反があれば `check.candidate.violations` に入る |
-| `:resolved` | 最新の World に不整合がない |
-| `:not_found` | 指定の撤回数と保護条件の範囲で探索を終え、同じ案がなかった |
+| `:matched` | 同じ編集の組が見つかった。`require_valid: false` のときは `check.candidate.violations` で業務違反も確認できる |
+| `:resolved` | 最新の World が探索条件を満たしている |
+| `:not_found` | 指定した範囲で探索を終え、同じ案がなかった |
 | `:truncated` | 候補数または試行数の上限に達し、同じ案を確認できなかった |
 | `:missing_sources` | 探索条件で指定した出典が未登録。対象は `check.missing_sources` に入り、再探索は行わない |
 
@@ -799,7 +799,7 @@ end
 
 ### 修正後も必要な型・メソッド・事実を指定する
 
-注文の型を撤回すると、注文に対する受取時刻の検査も対象外になります。0.52 からは `protect_types:` でそのような案を除外できます。型とメソッドは再推論後に検査するため、別の根拠から得られるものも保護できます。
+注文の型を撤回すると、注文に対する受取時刻の検査も対象外になります。`protect_types:` でそのような案を除外できます。型とメソッドは再推論後に検査するため、別の根拠から得られるものも保護できます。
 
 ```ruby
 require_relative "examples/shop"
@@ -816,7 +816,7 @@ p report.candidates.map { |c| c.edits.first.kind } # => [:not_a]
 
 ### 推論結果を契約として検査する
 
-0.53 から `Onto.spec` と共通の判定で `entails`、`refutes`、`unknown`、`responds_to` を指定できます。未登録の個体は `unknown` の期待にも違反します。メソッドは呼び出さず、応答できるかを検査します。
+`Onto.spec` と共通の判定で `entails`、`refutes`、`unknown`、`responds_to` を指定できます。未登録の個体は `unknown` の期待にも違反します。メソッドは呼び出さず、応答できるかを検査します。
 
 ```ruby
 require_relative "examples/shop"
@@ -833,15 +833,15 @@ p result.committed? # => false
 p result.violations.map(&:rule) # => [:entails, :responds_to]
 ```
 
-`ensure_contract:` は契約を一つ、または配列で受け取ります。既定の修正探索では `validate:` の違反数は順位に使い、契約違反のある案は候補から除外します。保護条件と契約は再確認に引き継ぎます。適用時にはプロファイルと契約の両方を満たす必要があります。
+`ensure_contract:` は契約を一つ、または配列で受け取ります。修正探索では契約違反のある案を除外し、既定では `validate:` で指定した業務検証にも通った案だけを返します。保護条件と契約は再確認に引き継ぎます。適用時にはプロファイルと契約の両方を満たす必要があります。
 
 ### メソッド提供元、値、個体群を検査する
 
-0.56 から `responds_to` の `provided_by:` で、Ruby が実際に選ぶ実装の提供元を指定できます。親の実装を継承しただけなら提供元は親です。上書きで提供元が変わると、競合がなくても検査に失敗します。戻り値は検査しません。
+`responds_to` の `provided_by:` で、Ruby が実際に選ぶ実装の提供元を指定できます。親の実装を継承しただけなら提供元は親です。上書きで提供元が変わると、競合がなくても検査に失敗します。戻り値は検査しません。
 
-0.57 から `entails_value`、`refutes_value`、`unknown_value` で値や関係を検査できます。判定は `snapshot.classify_value` と共通です。逆関係や推移関係、プロパティ連鎖などで推論した値も対象です。未登録の主語は `:missing` で、未確定という期待にも違反します。
+`entails_value`、`refutes_value`、`unknown_value` で値や関係を検査できます。判定は `snapshot.classify_value` と共通です。逆関係や推移関係、プロパティ連鎖などで推論した値も対象です。未登録の主語は `:missing` で、未確定という期待にも違反します。
 
-0.58 から `each_instance_of` で、推論後に指定した型を持つ全個体に同じ検査を適用できます。ブロック内では先頭の個体 ID を省きます。
+`each_instance_of` で、推論後に指定した型を持つ全個体に同じ検査を適用できます。ブロック内では先頭の個体 ID を省きます。
 
 ```ruby
 require_relative "examples/shop"
@@ -867,7 +867,7 @@ p result.violations.map(&:property)        # => [:Reward, :points]
 
 ### 契約を満たす修正候補を探す
 
-0.60 から `world.repairs_for` は、論理的な矛盾がなくても契約を満たせないときに修正案を探します。次の例では、会員情報が入力されていない状態から、会員であると確認できた場合の変更を試します。
+`world.repairs_for` は、論理的な矛盾がなくても契約を満たせないときに修正案を探します。次の例では、会員情報が入力されていない状態から、会員であると確認できた場合の変更を試します。
 
 ```ruby
 require_relative "examples/shop"
@@ -892,12 +892,12 @@ p result.snapshot[:order].points if result.committed?  # => 10
 - `retract:` を省略すると、通常の `repairs` と同様に保護されていない明示事実を撤回候補にします。`protect_facts:` と同じ形式で範囲を絞れます。`retract: []` は撤回を禁止します。
 - 単一値の置換には旧値の撤回、閉じた一覧への追加には閉鎖の解除が必要です。これらの撤回も編集数に含めます。開いた配列へは既存の値とその出典を残して追加します。
 - `max_changes: 1`、`max_trials: 100`、`limit: 10` が既定です。小さい組から試し、成功した案の上位集合は省きます。候補が空でも修正不能とは限りません。探索範囲と `truncated?` を確認してください。
-- `report.violations` は元の契約違反です。不整合で推論できなければ `conflicts` を返し、修正後に契約を検査します。`resolved?` は元の入力が整合し目標を満たしているかを示します。`candidate.violations` は従来どおり業務プロファイルの違反です。再確認・適用には `recheck` と `apply_to` を使います。
+- `report.violations` で元の入力の契約違反と業務違反を確認できます。不整合で推論できなければ `conflicts` を返し、修正後に契約を検査します。`resolved?` は元の入力が整合し目標を満たしているかを示します。`candidate.violations` は業務プロファイルの違反です。再確認・適用には `recheck` と `apply_to` を使います。
 - [契約、マージ、修正を組み合わせた例](examples/guarantees.rb) は `ruby -Ilib examples/guarantees.rb` で実行できます。
 
 ### 業務検証まで満たす修正と確認元の記録
 
-会員情報と受取時刻の両方が欠けた注文を考えます。会員情報だけでポイントは回復しますが、持ち帰り注文に必要な受取時刻はまだありません。0.61 から `require_valid: true` で、契約と業務検証を両方満たすまで、許可した編集の組み合わせを探索できます。
+会員情報と受取時刻の両方が欠けた注文を考えます。会員情報だけでポイントは回復しますが、持ち帰り注文に必要な受取時刻はまだありません。既定の探索では、会員情報を補う案に業務違反が残っていれば、受取時刻も一緒に補う案を試します。
 
 ```ruby
 require_relative "examples/shop"
@@ -909,7 +909,7 @@ shop[:aya].retract_type!(:Member)
 reward = Onto.contract(shop.schema) { responds_to :order, :points, provided_by: :Reward }
 member = [:type, :aya, :Member]
 pickup = [:value, :order, :pickup, "12:30"]
-options = { add: [member, pickup], retract: [], validate: ShopDemo::Checkout, require_valid: true }
+options = { add: [member, pickup], retract: [], validate: ShopDemo::Checkout }
 
 puts shop.repairs_for(reward, **options, max_changes: 1).explain_failure
 report = shop.repairs_for(reward, **options, max_changes: 2)
@@ -922,14 +922,14 @@ result = report.apply_to(shop, candidate, confirmed_by: confirmed)
 p result.snapshot.method_evidence(:order, :points).sources if result.committed? # => [:members]
 ```
 
-- `world.repairs` と `world.repairs_for` の既定は `require_valid: false` です。業務違反を順位付けに使い、契約が成立すれば違反が残る案も候補になります。適用時にはどちらのモードでも検証を通す必要があります。
-- `require_valid: true` では元の入力の契約・保護条件・業務違反も `report.violations` に含め、業務違反だけでも探索します。条件付き検査の前提も維持したい場合は `protect_facts:` で保護するか、例のように撤回を制限してください。
-- 0.63 から `confirmed_by:` に登録済みの出典 ID、共同出典の配列、または追加する全事実をキーとする Hash を指定できます。キーは `candidate.edits.grep(Onto::Repairs::Addition).map(&:fact)` で確認できます。撤回事実には付けません。再確認後の `check.apply_to` でも使えます。
-- 出典は探索前に World へ登録してください。入力変更後は `recheck` が必要です。未登録の出典、確認対象の過不足、撤回のみの案への指定は `ArgumentError` となり、変更は反映されません。省略すれば従来どおり追加事実は出典なしです。確認そのものは利用側が行います。
+- `world.repairs` と `world.repairs_for` の既定は `require_valid: true` です。業務違反だけでも探索し、契約、保護条件、指定した検証プロファイルをすべて満たす案だけを返します。条件付き検査の前提も維持するには `protect_facts:` で保護するか、例のように撤回を制限してください。
+- 業務違反が残る案も比較したい場合は `require_valid: false` を指定します。業務違反は順位付けに使い、探索の開始条件や成功条件には含めません。適用時には必ず業務検証を行います。
+- `confirmed_by:` に登録済みの出典 ID、共同出典の配列、または追加する全事実をキーとする Hash を指定できます。キーは `candidate.edits.grep(Onto::Repairs::Addition).map(&:fact)` で確認できます。撤回事実には付けません。再確認後の `check.apply_to` でも使えます。
+- 出典は探索前に World へ登録してください。入力変更後は `recheck` が必要です。未登録の出典、確認対象の過不足、撤回のみの案への指定は `ArgumentError` となり、変更は反映されません。省略すれば追加事実は出典なしです。確認そのものは利用側が行います。
 
 ### 探索を終えた理由と試行回数
 
-0.62 から `report.explain_failure` は候補がないときに、元の違反や不整合、使用できないメソッドを定義した概念の未成立理由、除外・失敗の具体例を返します。すでに解決済みの場合と候補がある場合は nil です。`report.diagnostics` には次の情報があります。
+`report.explain_failure` は候補がないときに、元の違反や不整合、使用できないメソッドを定義した概念の未成立理由、除外・失敗の具体例を返します。すでに解決済みの場合と候補がある場合は nil です。`report.diagnostics` には次の情報があります。
 
 | 項目 | 意味 |
 | --- | --- |
@@ -938,13 +938,13 @@ p result.snapshot.method_evidence(:order, :points).sources if result.committed? 
 | `rejected`、`examples` | 失敗・省略した組の理由別件数と、理由ごとの最初の具体例 |
 | `inference_counts` | 試行中に正常に返った Snapshot の全件推論と差分推論の回数。初回の推論や投影失敗は含みません |
 
-0.65 から、違反した項目や証明、対象個体と参照関係を使って試行順を決めます。単独で成功した編集は以後の組から除きます。入力が整合し、変更の影響を分離できる場合は差分推論を再利用します。上限を設けた場合には以前と見つかる案や同順位の順序が変わることがあります。探索完了は指定した編集・件数の範囲に限ります。
+違反した項目や証明、対象個体と参照関係を使って試行順を決めます。単独で成功した編集は以後の組から除きます。入力が整合し、変更の影響を分離できる場合は差分推論を再利用します。試行上限に達したときは、探索順によって見つかる案が変わることがあります。探索完了は指定した編集・件数の範囲に限ります。
 
 [一連の実行例](examples/recovery.rb) は `ruby -Ilib examples/recovery.rb`、無関係な候補を先に並べた比較は `ruby -Ilib benchmark/repairs.rb` で試せます。
 
 ### 矛盾がある World の入力差分を調べる
 
-0.48 から `before.fact_diff(after)` は同じスキーマの二つの World が持つ明示事実を比較します。推論も Ruby 個体の投影も行わないため、どちらか一方、または両方に矛盾がある場合も使えます。
+`before.fact_diff(after)` は同じスキーマの二つの World が持つ明示事実を比較します。推論も Ruby 個体の投影も行わないため、どちらか一方、または両方に矛盾がある場合も使えます。
 
 ```ruby
 require_relative "examples/shop"
@@ -977,7 +977,7 @@ puts check.explain
 
 ### 入力差分を適用し、取り消す
 
-0.49 から `changes.apply_to(world)` で変更を確定し、`changes.reverse.apply_to(world)` で取り消せます。[監査の例](examples/audit.rb) では、会員情報の修正後にコーヒーの価格だけを変更し、元の価格に戻します。
+`changes.apply_to(world)` で変更を確定し、`changes.reverse.apply_to(world)` で取り消せます。[監査の例](examples/audit.rb) では、会員情報の修正後にコーヒーの価格だけを変更し、元の価格に戻します。
 
 ```ruby
 require_relative "examples/cafe"
@@ -1007,7 +1007,7 @@ updated.snapshot[:oat_latte].respond_to?(:allergy_badge)  # => false
 
 ### 入力差分を JSON に保存して後から適用する
 
-0.50 から `changes.save(path)` で変更案を保存し、`schema.load_fact_diff(path)` で不変の `Onto::FactDiff` を復元できます。たとえば次のように、価格変更を保存した後に読み直して適用し、元の価格に戻せます。
+`changes.save(path)` で変更案を保存し、`schema.load_fact_diff(path)` で不変の `Onto::FactDiff` を復元できます。たとえば次のように、価格変更を保存した後に読み直して適用し、元の価格に戻せます。
 
 ```ruby
 require "tmpdir"
@@ -1036,16 +1036,16 @@ end
 ```
 
 - 既定の JSON 形式は `onto/fact-diff/1` です。`before` と `after` にそれぞれの時点の全個体の明示事実と出典を収録します。変更のない個体も両方に含むため、ファイルのサイズと共有する情報の範囲に注意してください。
-- 各時点に必要な `onto/world/1`〜`onto/world/5` の形式を個別に選びます。読み込み時に両方の `prefix`、`version`、各項目を検査します。World 単体のファイルには従来どおり `schema.load_world(path)` を使います。
+- 各時点に必要な `onto/world/1`〜`onto/world/5` の形式を個別に選びます。読み込み時に両方の `prefix`、`version`、各項目を検査します。World 単体のファイルには `schema.load_world(path)` を使います。
 - 読み込みだけでは推論も編集も行いません。不整合を解消する変更案も保存できます。推論結果、Ruby のメソッド、検証プロファイルは保存しません。後で適用する際も同じスキーマを用意し、必要な `validate:`、`ensure_contract:`、`strict_methods:` を指定してください。互換性のない定義変更時にはスキーマの `version` を更新してください。
 
 ### 変更した項目だけを保存する
 
-0.54 から `changes.save(path, compact: true)` は変更した項目の旧値・新値と変更前後の照合値を `onto/fact-diff/2` に保存します。`schema.load_fact_diff(path, base: local)` には変更前と同じ明示事実を持つ World が必要です。未変更の項目も含めて SHA-256 で照合し、不一致なら `ArgumentError` になります。照合値は署名ではありません。配列は項目ごと保存し、読み込み後の差分は通常どおり前後の全事実を保持します。
+`changes.save(path, compact: true)` は変更した項目の旧値・新値と変更前後の照合値を `onto/fact-diff/2` に保存します。`schema.load_fact_diff(path, base: local)` には変更前と同じ明示事実を持つ World が必要です。未変更の項目も含めて SHA-256 で照合し、不一致なら `ArgumentError` になります。照合値は署名ではありません。配列は項目ごと保存し、読み込み後の差分は通常どおり前後の全事実を保持します。
 
 ### 分岐した二つの編集を統合する
 
-0.55 から共通の基準 `base` と同じスキーマの `local`、`remote` を三方向で比較できます。比較時にはどの World も変更しません。[注文の修正から軽量差分の適用までの実行例](examples/revision.rb) は `ruby -Ilib examples/revision.rb` で試せます。
+共通の基準 `base` と同じスキーマの `local`、`remote` を三方向で比較できます。比較時にはどの World も変更しません。[注文の修正から軽量差分の適用までの実行例](examples/revision.rb) は `ruby -Ilib examples/revision.rb` で試せます。
 
 ```ruby
 require_relative "examples/shop"
@@ -1072,7 +1072,7 @@ end
 
 ### 競合する変更を一つずつ選ぶ
 
-0.59 から `resolve` は元の比較結果や World を変更せず、選択を反映した結果を返します。
+`resolve` は元の比較結果や World を変更せず、選択を反映した結果を返します。
 
 ```ruby
 require_relative "examples/shop"
@@ -1135,7 +1135,7 @@ after.recomputed_ids                         # => [:milk, :latte]
 after.diff(w.reason).empty?                  # => true
 ```
 
-0.39 から同じスキーマの Snapshot を `previous:` で指定できます。編集前後の個体参照、否定した参照、相異性を双方向にたどり、変更とつながる個体群の型を計算し直します。未変更の個体群では証明を再利用します。事実の比較、関係の再構築、Ruby 個体の投影には全体に比例する処理が残ります。
+同じスキーマの Snapshot を `previous:` で指定できます。編集前後の個体参照、否定した参照、相異性を双方向にたどり、変更とつながる個体群の型を計算し直します。未変更の個体群では証明を再利用します。事実の比較、関係の再構築、Ruby 個体の投影には全体に比例する処理が残ります。
 
 キー、個体を指定した `has_value`、制約を含む複合式、独自の公理、同一性、出典登録の変更、全件に及ぶ変更などは全件推論に戻ります。この場合 `incremental?` は偽で `recomputed_ids` に全 ID が入ります。既定の `world.reason` は常に全件推論です。
 
@@ -1162,15 +1162,15 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.65 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。以下の形式はすべて読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
-| 形式 | 保存する条件 | 読み込み |
-| --- | --- | --- |
-| `onto/world/1` | 同一性と否定の宣言がない | 従来どおり |
-| `onto/world/2` | 同一性の宣言があり、否定の宣言がない | 0.14 以降 |
-| `onto/world/3` | プロパティ値の否定がある。`negative` に個体 ID・プロパティ名・値の組を、`same` に明示した同一性を保存 | 0.28 以降 |
-| `onto/world/4` | 明示した非所属がある。`negative_types` に個体 ID と概念名の組を保存 | 0.33 以降 |
-| `onto/world/5` | 出典の登録がある。`sources` に登録情報、`citations` に明示した事実との対応を保存 | 0.35 以降 |
+| 形式 | 保存する条件 |
+| --- | --- |
+| `onto/world/1` | 同一性と否定の宣言がない |
+| `onto/world/2` | 同一性の宣言があり、否定の宣言がない |
+| `onto/world/3` | プロパティ値の否定がある。`negative` に個体 ID・プロパティ名・値の組を、`same` に明示した同一性を保存 |
+| `onto/world/4` | 明示した非所属がある。`negative_types` に個体 ID と概念名の組を保存 |
+| `onto/world/5` | 出典の登録がある。`sources` に登録情報、`citations` に明示した事実との対応を保存 |
 
 保存先の親ディレクトリは事前に作成してください。書き込みは同じディレクトリの一時ファイルを経由し、既存ファイルを置き換えます。複数の書き手の排他制御や履歴管理はありません。読み込みでは保存形式とスキーマの `prefix`、`version` が一致するか確認し、各値をスキーマに従って検査します。JSON にはスキーマの定義を保存しないため、互換性のない変更時は `version` を更新してください。
 
@@ -1210,7 +1210,7 @@ end
 
 ### 新旧スキーマで同じ契約を検査する
 
-0.64 から変更前の契約を `ensure_contract:` に一つ、または配列で渡せます。例えば、下位語を含める定義を外すと、ラテでコーヒー商品のラベルを表示できなくなります。
+変更前の契約を `ensure_contract:` に一つ、または配列で渡せます。例えば、下位語を含める定義を外すと、ラテでコーヒー商品のラベルを表示できなくなります。
 
 ```ruby
 require_relative "examples/upgrade"
@@ -1276,7 +1276,7 @@ rows.map { |row| [row[:drink].to_s, row[:price].object] }
 
 ## 主材料から商品の由来をたどる
 
-0.12 ではオブジェクトプロパティに階層、対称性、連鎖を指定できます。[原料の例](examples/origins.rb)では、主材料を材料の一種として扱い、材料の原料から商品の由来を推論します。
+オブジェクトプロパティに階層、対称性、連鎖を指定できます。[原料の例](examples/origins.rb)では、主材料を材料の一種として扱い、材料の原料から商品の由来を推論します。
 
 ```ruby
 property_chain [:ingredients, :made_from], implies: :derived_from
@@ -1360,7 +1360,7 @@ Turtle では逆関係を `owl:inverseOf`、推移関係を `owl:TransitivePrope
 
 ### 朝番に入らないことを明示する
 
-0.28 から特定の値を否定できます。[シフトの例](examples/shifts.rb) では、朝番を担当する人にだけ `Opener` の `duty` メソッドが付きます。彩の朝番は明示的に否定します。圭は朝番に入れないと登録されているので、担当と勤務不可の排他性から朝番の担当を否定できます。
+特定の値を否定できます。[シフトの例](examples/shifts.rb) では、朝番を担当する人にだけ `Opener` の `duty` メソッドが付きます。彩の朝番は明示的に否定します。圭は朝番に入れないと登録されているので、担当と勤務不可の排他性から朝番の担当を否定できます。
 
 ```ruby
 require_relative "examples/shifts"
@@ -1399,7 +1399,7 @@ before[:aya].respond_to?(:duty)                    # => false
 
 ## 推論と編集
 
-0.2 以降は、個体の識別と型照会に使う `id`、`asserted_types`、`inferred_types`、`all_types`、`is_a?`、`kind_of?`、`respond_to?` を予約しています。概念やその中で読み込む Module にこれらのメソッドがあると、`Onto.define` は `ArgumentError` を送出します。移行時は、たとえば商品番号を返す `id` を `product_id` に改名してください。
+個体の識別と型照会に使う `id`、`asserted_types`、`inferred_types`、`all_types`、`is_a?`、`kind_of?`、`respond_to?` を予約しています。概念やその中で読み込む Module にこれらのメソッドがあると、`Onto.define` は `ArgumentError` を送出します。商品番号を返すメソッドには、たとえば `product_id` を使えます。
 
 - `Onto.define` は概念を Ruby の Module として定義し、定義完了時にスキーマを凍結します。概念名は Ruby の定数名にできる Symbol、個体 ID は `:latte` のような Symbol を使います。
 - `sub_class_of :Drink` は親の型とメソッドを継承します。`disjoint_with` は対称で、双方の子孫に適用されます。前方参照も可能です。
@@ -1414,7 +1414,7 @@ before[:aya].respond_to?(:duty)                    # => false
 
 ### 同じ商品に複数の条件を課す
 
-0.25 から `intersection_of`（積集合）で、同じ個体がすべての条件を満たすことを指定できます。[特典の例](examples/picks.rb) では「コーヒーか紅茶で、かつ無糖」を一つの式にまとめています。
+`intersection_of`（積集合）で、同じ個体がすべての条件を満たすことを指定できます。[特典の例](examples/picks.rb) では「コーヒーか紅茶で、かつ無糖」を一つの式にまとめています。
 
 ```ruby
 concept :Pick do
@@ -1457,7 +1457,7 @@ before[:order].respond_to?(:offer)         # => true
 - `equivalent_to` に親や他の条件を併記した場合、推論による所属には定義全体の成立が必要です。`sub_class_of intersection_of(:A, :B)` は、所属済みの個体に A と B を要求する片方向の制約です。
 - `intersection_of(:A, :B)` はどちらか一方への非所属が分かると反証できます。逆に `complement_of(intersection_of(:A, :B))` だけからは、どちらの条件が成立しないかは決まりません。A への所属も分かれば B への非所属を導けます。
 - `some_values_from`、`all_values_from`、`min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` にも合成した式を指定できます。例えば `min_cardinality(:items, 2, is_a: intersection_of(:Coffee, :Plain))` には両条件を満たし、互いに別個体と証明できる商品が 2 個以上必要です。
-- 匿名の式は `all_types` に追加されません。0.37 から積集合・和集合・補集合の引数にプロパティ制約を直接書けます。
+- 匿名の式は `all_types` に追加されません。積集合・和集合・補集合の引数にプロパティ制約を直接書けます。
 
 ### クラス式にプロパティの条件を直接書く
 
@@ -1475,7 +1475,7 @@ end
 
 ### 「店内または持ち帰り」と「店内ではない」を組み合わせる
 
-0.17 から、名前付きの概念を `union_of`（和集合）と `complement_of`（補集合）で組み合わせられます。[注文方法の例](examples/service.rb) では、店内注文と持ち帰り注文はどちらも `Order` に属します。
+名前付きの概念を `union_of`（和集合）と `complement_of`（補集合）で組み合わせられます。[注文方法の例](examples/service.rb) では、店内注文と持ち帰り注文はどちらも `Order` に属します。
 
 ```ruby
 concept :CafeOrder do
@@ -1514,11 +1514,11 @@ p after[:coffee].pack                       # "持ち帰り用に包装"
 - `complement_of(:A)` には、排他関係や全称制約などによる非所属の証拠が必要です。`is_a?` が偽でも、未確定なら補集合に分類しません。補集合への所属を明示すれば、A の下位概念への所属も除外されます。
 - `sub_class_of union_of(:A, :B)` は所属済みの個体の候補を制約します。A に属するだけではその概念に分類しません。`equivalent_to` で親や別の条件を併記した場合は、定義全体が必要です。逆にその概念への非所属から和集合への非所属を導くには、他の条件がすべて成立している必要があります。
 
-Turtle には [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に沿って `owl:unionOf` と `owl:complementOf` を出力します。0.25 からは引数に積集合・和集合・補集合も指定できます。候補ごとに仮定を置いてあらゆる帰結を探索する推論には対応していません。和集合の候補は Ruby の親モジュールや `children_of` の子には追加されません。
+Turtle には [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に沿って `owl:unionOf` と `owl:complementOf` を出力します。引数に積集合・和集合・補集合も指定できます。候補ごとに仮定を置いてあらゆる帰結を探索する推論には対応していません。和集合の候補は Ruby の親モジュールや `children_of` の子には追加されません。
 
 ### 片方向の制約と値の推論
 
-0.11 から `sub_class_of` に `some_values_from`、`all_values_from`、`has_value`、`min_cardinality` を指定できます。[ラテの例](examples/latte.rb) では、ラテに必要な材料と、看板ラテで使う特定のショットを分けて定義しています。
+`sub_class_of` に `some_values_from`、`all_values_from`、`has_value`、`min_cardinality` を指定できます。[ラテの例](examples/latte.rb) では、ラテに必要な材料と、看板ラテで使う特定のショットを分けて定義しています。
 
 ```ruby
 concept :Latte do
@@ -1554,7 +1554,7 @@ p snapshot[:other].is_a?(LatteDemo::Menu::Latte)   # false
 
 ### 全称制約で参照先の型を推論する
 
-0.10 から `all_values_from` に `is_a:` を指定できます。[図書リストの例](examples/library.rb) では、`BookList` を「項目がすべて書籍であるコレクション」と定義します。
+`all_values_from` に `is_a:` を指定できます。[図書リストの例](examples/library.rb) では、`BookList` を「項目がすべて書籍であるコレクション」と定義します。
 
 ```ruby
 require_relative "examples/library"
@@ -1650,7 +1650,7 @@ Turtle では存在制約を `owl:someValuesFrom` で表します。既知の型
 
 ### 参照先に和集合・補集合を指定する
 
-0.18 から `some_values_from` と `all_values_from` の `is_a:` に `union_of` または `complement_of` を指定できます。[飲み比べセットの例](examples/tasting.rb) では次の条件を使います。
+`some_values_from` と `all_values_from` の `is_a:` に `union_of` または `complement_of` を指定できます。[飲み比べセットの例](examples/tasting.rb) では次の条件を使います。
 
 ```ruby
 concept :TastingBox do
@@ -1697,7 +1697,7 @@ p after[:sample].steep                       # "茶葉を蒸らす"
 
 ### 注文から商品を経由して豆の産地を調べる
 
-0.20 から、オブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に、さらに `some_values_from` を書けます。[注文と豆の例](examples/roasts.rb) では、途中の商品に専用の概念を定義せず、注文に二つのメソッドを追加します。
+オブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に、さらに `some_values_from` を書けます。[注文と豆の例](examples/roasts.rb) では、途中の商品に専用の概念を定義せず、注文に二つのメソッドを追加します。
 
 ```ruby
 concept :LocalOrder do
@@ -1736,7 +1736,7 @@ puts before[:order].local_menu                         # 変更前の結果は�
 
 ### 商品ごとにすべての材料を調べる
 
-0.21 から、オブジェクトプロパティの `is_a:` に `some_values_from` と `all_values_from` を組み合わせて複数段書けます。[注文と材料の例](examples/pantry.rb) では「植物性の商品が少なくとも一つある」と「全商品で乳製品を使わない」を別々に判定します。
+オブジェクトプロパティの `is_a:` に `some_values_from` と `all_values_from` を組み合わせて複数段書けます。[注文と材料の例](examples/pantry.rb) では「植物性の商品が少なくとも一つある」と「全商品で乳製品を使わない」を別々に判定します。
 
 ```ruby
 concept :PlantOption do
@@ -1778,11 +1778,11 @@ puts before[:order].dairy_free_menu              # 変更前の結果はその�
 - 注文に `PlantOption` を明示し、商品をお茶とラテの 2 件で閉じたとします。牛乳を含むラテを候補から外せれば、お茶の各材料を `Plant` と推論します。どちらが該当するか絞れなくても、両方で使う材料は `Plant` です。片方だけの材料の型は保留します。
 - 既知の型や参照元が同じか、より強い全称条件を保証する場合は、その根拠が使えます。例えば「材料はすべて植物性」なら、`Plant` と `Dairy` の排他性から「材料に乳製品を含まない」と分かります。既知の材料だけが植物性で、列挙が未閉鎖なら、この結論は得られません。
 
-式の末端には概念名、`intersection_of`、`union_of`、`complement_of` を指定できます。`all_values_from` の `not_a:` は概念名専用です。0.22 からは末端に個数制約も指定できます。
+式の末端には概念名、`intersection_of`、`union_of`、`complement_of` を指定できます。`all_values_from` の `not_a:` は概念名専用です。末端に個数制約も指定できます。
 
 ### 価格の範囲や商品名の長さで分類する
 
-0.16 から、整数の大小と文字列の長さを概念の条件に使えます。[価格の例](examples/prices.rb) では、商品の価格に 500 円未満のものが一つでもあれば `Cheap` に分類します。
+整数の大小と文字列の長さを概念の条件に使えます。[価格の例](examples/prices.rb) では、商品の価格に 500 円未満のものが一つでもあれば `Cheap` に分類します。
 
 ```ruby
 concept :Cheap do
@@ -1856,7 +1856,7 @@ end
 
 ### 上限と厳密個数
 
-0.13 から `max_cardinality(:items, 2)` と `exact_cardinality(:items, 2)` を `equivalent_to` と `sub_class_of` に指定できます。対象はオブジェクトプロパティで、個数は 0 以上の整数です。
+`max_cardinality(:items, 2)` と `exact_cardinality(:items, 2)` を `equivalent_to` と `sub_class_of` に指定できます。対象はオブジェクトプロパティで、個数は 0 以上の整数です。
 
 [注文の例](examples/orders.rb)では、商品が 2 個以下の注文を `SmallOrder`、ちょうど 2 個の注文を `PairOrder` と定義します。ラテとケーキの ID を二つ登録した段階では、個数は確定しません。
 
@@ -1886,7 +1886,7 @@ puts after.explain_method(:order, :offer)
 
 ### セットの中で飲み物だけを数える
 
-0.15 から個数制約に `is_a:` を指定できます。[セットメニューの例](examples/sets.rb) では、デザートの数にかかわらず飲み物がちょうど 2 杯なら割引を適用します。
+個数制約に `is_a:` を指定できます。[セットメニューの例](examples/sets.rb) では、デザートの数にかかわらず飲み物がちょうど 2 杯なら割引を適用します。
 
 ```ruby
 concept :DrinkPair do
@@ -1933,11 +1933,11 @@ before[:set].coupon                                # => "ドリンク2杯割引"
 - 飲み物の上限が 1 杯なら、既知の 2 杯の ID は同一個体を指します。既知の飲み物と別個体だと分かる他の値は、飲み物から除外されます。
 - 上限が 2 杯で別々の 2 杯が確定済みなら、別の飲み物 ID もそのどちらかを指します。片方と別個体なら他方と同一です。両方がラテなら、どちらか特定できなくてもラテに分類できます。
 
-個数制約の対象はオブジェクトプロパティです。リテラルは対象外です。Turtle では [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従って `owl:onClass` と `owl:minQualifiedCardinality`、`owl:maxQualifiedCardinality`、`owl:qualifiedCardinality` を組み合わせます。型を省略した場合は従来どおり全体を数えます。
+個数制約の対象はオブジェクトプロパティです。リテラルは対象外です。Turtle では [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従って `owl:onClass` と `owl:minQualifiedCardinality`、`owl:maxQualifiedCardinality`、`owl:qualifiedCardinality` を組み合わせます。型を省略した場合は全体を数えます。
 
 ### コーヒーと紅茶を合わせて 2 杯なら割引する
 
-0.19 から `min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` に `union_of` と `complement_of` を指定できます。[割引の例](examples/flights.rb) では、コーヒーと紅茶の両方に属するブレンド 1 杯も、合わせて 1 杯と数えます。
+`min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` に `union_of` と `complement_of` を指定できます。[割引の例](examples/flights.rb) では、コーヒーと紅茶の両方に属するブレンド 1 杯も、合わせて 1 杯と数えます。
 
 ```ruby
 concept :BrewPair do
@@ -1980,7 +1980,7 @@ Turtle には `owl:onClass` の対象として `owl:unionOf` や `owl:complement
 
 ### 注文の中に飲み物がちょうど 2 杯のセットがあるか調べる
 
-0.22 から、`some_values_from` と `all_values_from` の `is_a:` に `min_cardinality`、`max_cardinality`、`exact_cardinality` を指定できます。[セット注文の例](examples/bundles.rb) では、各セットの中で `Drink` に属する個体だけを数えます。
+`some_values_from` と `all_values_from` の `is_a:` に `min_cardinality`、`max_cardinality`、`exact_cardinality` を指定できます。[セット注文の例](examples/bundles.rb) では、各セットの中で `Drink` に属する個体だけを数えます。
 
 ```ruby
 concept :GroupOrder do
@@ -2029,7 +2029,7 @@ puts before[:order].pair_offer                     # 変更前の結果はその
 
 ### 条件を満たす飲み物を数える
 
-0.26 から `min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` に、存在制約、全称制約、個数制約を指定できます。[トレイの例](examples/trays.rb) では、内側の条件を飲み物ごとに判定し、外側で該当する飲み物を数えます。1 杯にコーヒーが 2 ショット入っていても、コーヒー入りの飲み物は 1 杯です。
+`min_cardinality`、`max_cardinality`、`exact_cardinality` の `is_a:` に、存在制約、全称制約、個数制約を指定できます。[トレイの例](examples/trays.rb) では、内側の条件を飲み物ごとに判定し、外側で該当する飲み物を数えます。1 杯にコーヒーが 2 ショット入っていても、コーヒー入りの飲み物は 1 杯です。
 
 ```ruby
 concept :CoffeePair do
@@ -2107,7 +2107,7 @@ before.diff(after).removed_identity_pairs # => Set[[:online, :store]]
 
 ### 店舗と会員番号で同じ会員を見つける
 
-0.27 から、同じ参照先を持つ個体を `inverse_functional: true` で、特定の概念に属してキーを共有する個体を `has_key` で同一と推論できます。[会員照合の例](examples/members.rb) では、まず店舗の登録先から二つの店舗 ID が同じ店舗だと分かります。その店舗で会員番号が一致するため、アプリと店頭の ID も同じ会員だと分かります。
+同じ参照先を持つ個体を `inverse_functional: true` で、特定の概念に属してキーを共有する個体を `has_key` で同一と推論できます。[会員照合の例](examples/members.rb) では、まず店舗の登録先から二つの店舗 ID が同じ店舗だと分かります。その店舗で会員番号が一致するため、アプリと店頭の ID も同じ会員だと分かります。
 
 ```ruby
 require_relative "examples/members"
@@ -2141,7 +2141,7 @@ before[:store].gold_badge                # => "ゴールド会員"
 
 ### 同一人物の ID を明示して撤回する
 
-0.14 から `world.assert_same!(a, b)` で、二つの ID が同じ個体を指すと宣言できます。[会員の例](examples/accounts.rb)ではオンライン、アプリ、店頭の 3 ID が同一人物を指します。オンライン ID にだけ会員の型を登録すると、店頭で発行したレシートにもポイントが付きます。
+`world.assert_same!(a, b)` で、二つの ID が同じ個体を指すと宣言できます。[会員の例](examples/accounts.rb)ではオンライン、アプリ、店頭の 3 ID が同一人物を指します。オンライン ID にだけ会員の型を登録すると、店頭で発行したレシートにもポイントが付きます。
 
 ```ruby
 require_relative "examples/accounts"
@@ -2256,21 +2256,13 @@ bundle exec rake benchmark
 
 初回の分類後は、型が増えた個体とその型に依存する参照元を再検査します。最小個数と厳密個数の判定では、比較する個体の参照先も依存関係に含めます。依存先を宣言していない拡張公理がある場合は全件を再検査します。この索引は `reason` の呼び出しごとに必要になった時点で作ります。
 
-0.30 ではスキーマの確定時に [定義の索引](lib/onto/definition_index.rb) を作ります。リテラルまたは語彙に対する `has_value` が唯一の制約である概念について、明示値・推論値・否定表明から判定候補を選びます。下位語、同一個体から受け取った値、排他なプロパティから導いた否定も対象です。親への所属は従来どおり検査します。個体参照や全称のデータ範囲があるプロパティは、値がなくても反証できるため、この絞り込みを適用しません。
+スキーマの確定時に [定義の索引](lib/onto/definition_index.rb) を作ります。リテラルまたは語彙に対する `has_value` が唯一の制約である概念について、明示値・推論値・否定表明から判定候補を選びます。下位語、同一個体から受け取った値、排他なプロパティから導いた否定も対象です。親への所属は検査します。個体参照や全称のデータ範囲があるプロパティは、値がなくても反証できるため、この絞り込みを適用しません。
 
 排他性の検査は、型と祖先に関係するペアを宣言順で調べます。投影では同じ型構成の `extend` 順を一つの Snapshot 内で共有し、各個体に対して `extended` フックを実行します。
 
 `ruby -Ilib benchmark/reason.rb 3000 5 100` で個体数、計測回数（正の奇数）、コード定義数または排他ペア数を指定できます。スキーマと World の構築後に `world.reason` を 1 回実行してから、推論と投影の時間と割り当てオブジェクト数の中央値を測ります。
 
-| 3,000 個体、5 回、100 定義またはペア | 0.29.0 の時間 | 0.30.0 の時間 | 0.29.0 の割り当て数 | 0.30.0 の割り当て数 |
-| --- | ---: | ---: | ---: | ---: |
-| 連鎖の起点を最後に登録 | 73.81 ms | 71.28 ms | 222,111 | 192,104 |
-| 連鎖の起点を最初に登録 | 71.69 ms | 65.15 ms | 201,127 | 171,120 |
-| 語彙を使うカタログ | 70.69 ms | 54.06 ms | 219,187 | 189,163 |
-| 商品コードによる分類 | 1,228.03 ms | 62.27 ms | 3,174,000 | 182,894 |
-| 排他ペアの多い分類 | 69.49 ms | 36.88 ms | 157,447 | 123,583 |
-
-Ruby 3.4.1（Windows ARM64）で同じ [計測スクリプト](benchmark/reason.rb) を使った一例です。実行時間は環境や定義によって変動します。
+計測結果は実行環境や定義によって変わります。[計測スクリプト](benchmark/reason.rb) では、個体の登録順、語彙、商品コード、排他関係などの条件を変えて比較できます。
 
 推論は [Reasoner](lib/onto/reasoner.rb)、定義全体の条件は [ConceptMeta](lib/onto/concept.rb) が扱います。公理を追加するときは [AllValuesFromNot](lib/onto/axioms/all_values_from_not.rb) を参考に、判定・成立時の根拠（`evidence`）・未成立の説明・Turtle 式・Mermaid の線を同じクラスにまとめます。型の追加によって成立済みの判定が覆らないようにし、矛盾の検査は不動点に到達してから行います。
 

@@ -12,7 +12,7 @@ end
 
 membership = [:type, :aya, :Member]
 pickup = [:value, :order, :pickup, "12:30"]
-options = { add: [membership, pickup], retract: [], validate: ShopDemo::Checkout, require_valid: true }
+options = { add: [membership, pickup], retract: [], validate: ShopDemo::Checkout }
 
 # 一つの編集では契約と受取時刻の検査を同時に満たせない。
 limited = shop.repairs_for(contract, **options, max_changes: 1)

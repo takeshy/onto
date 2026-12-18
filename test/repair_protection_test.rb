@@ -8,7 +8,9 @@ class RepairProtectionTest < CafeTest
     shop = ShopDemo.world
     shop.assert_not_type!(:order, :Order)
     assert_empty shop.repairs(validate: ShopDemo::Checkout).candidates.first.violations
-    report = shop.repairs(validate: ShopDemo::Checkout, protect_types: { order: [:Order] })
+    options = { validate: ShopDemo::Checkout, protect_types: { order: [:Order] } }
+    assert_empty shop.repairs(**options).candidates
+    report = shop.repairs(**options, require_valid: false)
     assert_equal [:not_a], report.candidates.map { |c| c.edits.first.kind }
     result = report.apply_to(shop, report.candidates.first)
     assert_equal [:pickup], result.violations.map(&:property)

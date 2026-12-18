@@ -113,7 +113,7 @@ module Onto
     attr_reader :conflicts, :candidates, :trials, :violations, :diagnostics
 
     def initialize(world, records, differences, goal = nil, max_changes: 1, limit: 10, max_trials: 100,
-                   require_valid: false, **options)
+                   require_valid: true, **options)
       unless [max_changes, limit, max_trials].all? { |n| n.is_a?(Integer) && n.positive? }
         raise ArgumentError, "max_changes、limit、max_trials は正の整数で指定してください"
       end
