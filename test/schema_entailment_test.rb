@@ -3,6 +3,41 @@
 require_relative "test_helper"
 
 class SchemaEntailmentTest < Minitest::Test
+  def test_union_common_parent_and_separate_bounds_are_order_independent
+    s = Onto.define(prefix: "urn:choices:") do
+      concept(:Choice) { equivalent_to union_of(:Coffee, :Tea) }
+      concept(:Drink) { property :items }
+      concept(:Coffee) { sub_class_of :Drink }
+      concept(:Tea) { sub_class_of :Drink }
+      concept(:Two) do
+        sub_class_of min_cardinality(:items, 2)
+        sub_class_of max_cardinality(:items, 2)
+      end
+      concept(:Pair) { equivalent_to exact_cardinality(:items, 2) }
+      concept(:TwoDrinks) do
+        sub_class_of :Two
+        sub_class_of all_values_from(:items, is_a: :Drink)
+      end
+      concept(:DrinkPair) { equivalent_to exact_cardinality(:items, 2, is_a: :Drink) }
+      concept(:Mixed) do
+        sub_class_of min_cardinality(:items, 1, is_a: :Coffee)
+        sub_class_of min_cardinality(:items, 1, is_a: :Tea)
+        sub_class_of max_cardinality(:items, 2, is_a: :Coffee)
+      end
+    end
+    [[:Choice, :Drink], [:Two, :Pair], [:TwoDrinks, :DrinkPair]].each do |child, parent|
+      assert_equal :entailed, s.subsumption(child, parent)
+      w = s.new_world
+      w.individual(:example, type: child)
+      assert_equal :entailed, w.reason.classify(:example, parent)
+    end
+    assert_equal :unknown, s.subsumption(:Choice, :Tea)
+    assert_equal :unknown, s.subsumption(:Two, :DrinkPair)
+    assert_equal :unknown, s.subsumption(:Mixed, :Pair)
+    assert_equal :unknown, s.subsumption(:Mixed, :DrinkPair)
+    assert_includes s.explain_subsumption(:Choice, :Drink), ":Coffee"
+  end
+
   Menu = Onto.define(prefix: "urn:orders:") do
     concept(:Order) { property :items, multiple: true }
     concept(:DiscountOrder) do

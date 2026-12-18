@@ -146,6 +146,7 @@ module Onto
               expand(child, name, rule) unless @omit == [name, :restriction, i]
             end
           end
+          expand_choices(child)
           definitions.each do |meta|
             next if ancestors_of(child).include?(meta.name)
             next unless meta.conditions.all? { |part| implies?(child, part) }
@@ -163,6 +164,25 @@ module Onto
       return unless ancestors_of(child).add?(parent)
 
       @steps.fetch(child) << [parent, reason.freeze].freeze
+    end
+
+    # 和集合のどの枝に属していても証明できる型だけを採用する。
+    def expand_choices(child)
+      requirements(child).grep(Axioms::UnionOf).each do |choice|
+        possible = choice.names.reject { |part| Filler.disjoint?(self, child, part) }
+        next if possible.empty?
+
+        common = if possible.all?(Symbol)
+                   possible.map { |part| ancestors_of(part) }.reduce(:&).to_a
+                 else
+                   @names.select { |type| possible.all? { |part| Filler.covers?(self, type, part) } }
+                 end
+        common.each do |parent|
+          next if ancestors_of(child).include?(parent)
+
+          add(child, parent, "#{Filler.describe(choice.schema_key)}の残る候補はすべて :#{parent} に属します。")
+        end
+      end
     end
 
     def expand(child, name, rule)
@@ -198,6 +218,8 @@ module Onto
         return data_implies?(rules, target)
       when Axioms::DataCardinality
         return target.covered_by?(DataBounds.for_rules(@schema.property!(target.prop), rules))
+      when Axioms::Cardinality, Axioms::SomeValuesFrom
+        return count_implies?(rules, target)
       when Axioms::ComplementOf
         return true if Filler.disjoint?(self, child, target.name)
       else
@@ -206,6 +228,30 @@ module Onto
       rules.any? { |rule| Filler.covers?(self, target, rule) }
     end
     protected :implies?
+
+    # 下限は部分集合から、上限は上位集合から独立に証明する。
+    def count_implies?(rules, target)
+      lower, upper = Filler.minimum(target), Filler.maximum(target)
+      enough = lower.zero? || rules.any? do |rule|
+        next false unless Filler.counted?(rule) && Filler.minimum(rule) >= lower
+
+        supers = super_properties_of(rule.prop)
+        next false unless supers.include?(target.prop)
+        next true if Filler.covers?(self, Filler.scope(target), Filler.scope(rule))
+
+        rules.any? do |all|
+          all.is_a?(Axioms::Universal) && supers.include?(all.prop) && all.implies?(self, Filler.scope(target))
+        end
+      end
+      return false unless enough
+      return true unless upper
+      return true if upper >= 1 && super_properties_of(target.prop).any? { |p| @schema.property!(p).functional }
+
+      rules.any? do |rule|
+        Filler.counted?(rule) && Filler.maximum(rule) && Filler.maximum(rule) <= upper &&
+          Filler.includes_scope?(self, rule, target)
+      end
+    end
 
     def data_implies?(rules, target)
       limits = DataBounds.for_rules(@schema.property!(target.prop), rules)
