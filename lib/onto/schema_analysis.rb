@@ -5,13 +5,14 @@ module Onto
   class SchemaAnalysis
     Filler = Axioms::Filler
 
-    def initialize(schema)
+    def initialize(schema, taxonomy)
       @schema = schema
+      @taxonomy = taxonomy
       @reasons = {}
       dependents = Hash.new { |h, k| h[k] = [] }
       schema.concepts.each_key do |name|
-        ancestors = schema.ancestors_of(name)
-        rules = ancestors.flat_map { |type| schema.concepts.fetch(type).requirements }
+        ancestors = taxonomy.ancestors_of(name)
+        rules = taxonomy.requirements(name).to_a
         reason = contradiction(name, ancestors, rules)
         @reasons[name] = reason.freeze if reason
         rules.each do |rule|
@@ -61,7 +62,7 @@ module Onto
         return ":#{functional} の機能性と#{Filler.describe(rule.schema_key)}が矛盾します。" if functional
       end
       constraints.combination(2) do |a, b|
-        next unless Filler.disjoint?(@schema, a, b)
+        next unless Filler.disjoint?(@taxonomy, a, b)
 
         return "#{Filler.describe(a.schema_key)}と#{Filler.describe(b.schema_key)}は両立しません。"
       end

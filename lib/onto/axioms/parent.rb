@@ -4,6 +4,8 @@ module Onto
   module Axioms
     # 定義式の一項として親への所属を扱う。sub_class_of 単独では逆向きに分類しない。
     class Parent
+      attr_reader :name
+
       def initialize(name)
         @name = name
         freeze

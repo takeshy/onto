@@ -10,11 +10,15 @@ module Onto
             .gsub("<", "#60;").gsub(">", "#62;").gsub("\n", "<br/>")
       end
 
-      def taxonomy(schema)
+      def taxonomy(schema, inferred: false)
+        taxonomy = schema.taxonomy if inferred
         lines = ["graph TD"]
         schema.concepts.each_value do |meta|
           lines << %Q(  c_#{meta.name}["#{meta.name}"])
           meta.parents.each { |parent| lines << "  c_#{parent} --> c_#{meta.name}" }
+          taxonomy&.inferred_parents_of(meta.name)&.each do |parent|
+            lines << "  c_#{parent} -. inferred .-> c_#{meta.name}"
+          end
         end
         lines.uniq.join("\n")
       end

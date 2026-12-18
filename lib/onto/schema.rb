@@ -258,8 +258,13 @@ module Onto
       @descendants.fetch(name, [].freeze)
     end
 
-    def taxonomy_to_mermaid
-      Exporters::Mermaid.taxonomy(self)
+    def taxonomy = Taxonomy.new(self)
+    def subsumption(child, parent) = taxonomy.subsumption(child, parent)
+    def explain_subsumption(child, parent) = taxonomy.explain_subsumption(child, parent)
+    def inferred_parents_of(child) = taxonomy.inferred_parents_of(child)
+
+    def taxonomy_to_mermaid(inferred: false)
+      Exporters::Mermaid.taxonomy(self, inferred: inferred)
     end
 
     def concepts_disjoint?(a, b)
@@ -295,9 +300,9 @@ module Onto
       indices.each { |i| yield @ordered_pairs.fetch(i) }
     end
 
-    def unsatisfiable_concepts = SchemaAnalysis.new(self).names
+    def unsatisfiable_concepts = taxonomy.unsatisfiable_concepts
 
-    def explain_unsatisfiable(name) = SchemaAnalysis.new(self).explain(name)
+    def explain_unsatisfiable(name) = taxonomy.explain_unsatisfiable(name)
 
     def new_world
       World.new(self)
