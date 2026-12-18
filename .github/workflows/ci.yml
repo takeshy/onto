@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -35,6 +36,11 @@ jobs:
       - name: Compare inferred types and consistency with HermiT
         if: matrix.os == 'ubuntu-latest' && matrix.ruby == '3.4'
         run: bundle exec rake hermit
+      - name: Compare generated schemas and individual classifications with HermiT
+        if: matrix.os == 'ubuntu-latest' && matrix.ruby == '3.4'
+        env:
+          SEED: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '1729' }}
+        run: bundle exec rake hermit_fuzz
       - name: Report reasoning benchmark
         if: matrix.os == 'ubuntu-latest' && matrix.ruby == '3.4'
         run: bundle exec rake benchmark

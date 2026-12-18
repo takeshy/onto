@@ -24,4 +24,9 @@ task :hermit do
   ruby "-Ilib", "script/check_hermit.rb"
 end
 
+desc "Generate nested OWL expressions and compare schema and individual entailments with HermiT"
+task :hermit_fuzz do
+  ruby "-Ilib", "script/fuzz_hermit.rb"
+end
+
 task default: :test

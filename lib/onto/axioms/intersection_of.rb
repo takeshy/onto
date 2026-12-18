@@ -33,6 +33,20 @@ module Onto
         proof = incompatibility(ctx.schema)
         return Evidence.new(:not_intersection, id, :not_a, @keys, [proof]) if proof
 
+        # 同じ積集合で要求する辺が、同時に要求する全称条件に反する場合。
+        @names.grep(HasValue).each do |edge|
+          next unless edge.reference && (known = ctx.registered_alias(edge.reference))
+
+          @names.grep(Universal).each do |all|
+            next unless all.scope.is_a?(Symbol) && ctx.schema.super_properties_of(edge.prop).include?(all.prop)
+            next unless (excluded = Filler.exclusion(ctx, known, all.scope))
+
+            facts = [excluded]
+            facts << ctx.identity_evidence(edge.reference, known) if edge.reference != known
+            return Evidence.new(:not_intersection, id, :not_a, @keys, facts)
+          end
+        end
+
         ctx.expression_evidence(id, [:complement_of, schema_key])
       end
 

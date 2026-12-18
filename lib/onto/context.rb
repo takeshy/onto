@@ -157,7 +157,7 @@ module Onto
           return Evidence.cardinality(:upper_bound, id, prop, 0, qualifier, [proof])
         end
       end
-      if qualifier.is_a?(Axioms::IntersectionOf) && (proof = qualifier.incompatibility(@schema))
+      if qualifier && (proof = @schema.taxonomy.empty_scope_proof(qualifier))
         return Evidence.cardinality(:upper_bound, id, prop, 0, qualifier, [proof])
       end
 

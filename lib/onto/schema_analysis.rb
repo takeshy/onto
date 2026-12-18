@@ -126,6 +126,13 @@ module Onto
 
         empty = @schema.empty_property_proof(rule.prop)
         return "#{empty.label}#{Filler.describe(rule.schema_key)}と矛盾します。" if empty
+        next unless rule.is_a?(Axioms::HasValue) && rule.reference
+
+        zero = rules.find do |bound|
+          Filler.counted?(bound) && Filler.maximum(bound) == 0 && !Filler.scope(bound) &&
+            @schema.super_properties_of(rule.prop).include?(bound.prop)
+        end
+        return "#{Filler.describe(rule.schema_key)}と#{Filler.describe(zero.schema_key)}は両立しません。" if zero
       end
 
       constraints = rules.select { |rule| Filler.restriction?(rule) || rule.is_a?(Axioms::ClassExpression) }
@@ -137,6 +144,9 @@ module Onto
 
       constraints.each do |rule|
         if Filler.counted?(rule) && Filler.minimum(rule).positive? && (scope = Filler.scope(rule))
+          if scope.is_a?(Axioms::IntersectionOf) && (conflict = @taxonomy.empty_scope_proof(scope))
+            return "#{conflict.label}#{Filler.describe(rule.schema_key)}を満たす値は存在できません。"
+          end
           @schema.super_properties_of(rule.prop).each do |name|
             range = @schema.property!(name).range
             next unless range && Filler.disjoint?(@taxonomy, range, scope)

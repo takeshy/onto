@@ -16,9 +16,10 @@ module Onto
       @steps = @names.to_h { |name| [name, []] }
       @disjoint = @names.to_h { |name| [name, {}] }
       loop do
+        previous_empty = @analysis ? @analysis.names : []
         saturate
         @analysis = SchemaAnalysis.new(schema, self)
-        break unless derive_disjointness
+        break unless derive_disjointness || @analysis.names != previous_empty
       end
       [@known, @rules, @steps, @disjoint].each { |map| map.each_value(&:freeze).freeze }
       @inferred_disjoint = {}
@@ -81,6 +82,23 @@ module Onto
 
     def unsatisfiable_concepts = @analysis.names
     def explain_unsatisfiable(name) = @analysis.explain(name)
+
+    # 空の型を必須とする積集合も空。個数の判定と補集合の包含で根拠を共有する。
+    def empty_scope_proof(scope)
+      if scope.is_a?(Axioms::IntersectionOf)
+        conflict = scope.incompatibility(self)
+        return conflict if conflict
+        terms = scope.names
+      else
+        terms = [scope]
+      end
+      terms.each do |term|
+        next unless term.is_a?(Symbol) && (reason = @analysis&.explain(term))
+
+        return Evidence.new(:reason, term, :empty, reason)
+      end
+      nil
+    end
 
     def subsumption(child, parent)
       @schema.ancestors_of(child)
@@ -193,9 +211,27 @@ module Onto
 
     def saturate
       definitions = @schema.concepts.values.reject { |meta| meta.axioms.empty? }.sort_by(&:name)
+      # 空の概念が単独の補集合と同値なら、その内側はすべての個体を覆う。
+      # 親や他の同値条件がある場合、どの条件が成立しないかは決められない。
+      covers = definitions.filter_map do |meta|
+        next unless @analysis&.explain(meta.name) && meta.conditions.one?
+
+        expr = meta.axioms.first
+        [meta.name, expr.name] if expr.is_a?(Axioms::ComplementOf)
+      end
       loop do
         count = @known.values.sum(&:size)
         @names.each do |child|
+          covers.each do |owner, scope|
+            names = scope.is_a?(Axioms::UnionOf) ? scope.names : [scope]
+            next unless names.all?(Symbol)
+
+            possible = names.reject { |type| concepts_disjoint?(child, type) || @analysis.explain(type) }
+            next unless possible.one?
+
+            text = ":#{owner} が空なので、#{Filler.describe(Filler.key(scope))}のうち :#{child} の候補は :#{possible.first} だけです。"
+            add(child, possible.first, text)
+          end
           ancestors_of(child).to_a.each do |name|
             meta = @schema.concepts.fetch(name)
             meta.parents.each_with_index do |p, i|
@@ -281,6 +317,9 @@ module Onto
     end
 
     def expand(child, name, rule)
+      if rule.is_a?(Axioms::ComplementOf) && rule.name.is_a?(Axioms::ComplementOf)
+        expand(child, name, rule.name.name)
+      end
       case rule
       when Symbol then add(child, rule, ":#{name} の必要条件に :#{rule} が含まれます。")
       when Axioms::IntersectionOf then rule.names.each { |part| expand(child, name, part) }
@@ -318,6 +357,11 @@ module Onto
       when Axioms::Universal
         return true if target.schema_evidence(self)
       when Axioms::ComplementOf
+        operand = target.name
+        return true if empty_scope_proof(operand)
+        if Filler.counted?(operand) && Filler.minimum(operand).positive?
+          return true if empty_scope_proof(Filler.scope(operand))
+        end
         return true if Filler.disjoint?(self, child, target.name)
       else
         return false unless Filler.condition?(target)
@@ -343,6 +387,7 @@ module Onto
       return false unless enough || ObjectBounds.disjoint_minima(self, rules, target.prop, lower, Filler.scope(target))
       return true unless upper
       return true if @schema.empty_property_proof(target.prop)
+      return true if empty_scope_proof(Filler.scope(target))
       return true if upper >= 1 && super_properties_of(target.prop).any? { |p| ObjectBounds.functional(@schema, p) }
 
       rules.any? do |rule|

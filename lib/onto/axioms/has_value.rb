@@ -127,6 +127,22 @@ module Onto
       end
 
       private def direct_refutation(ctx, id, property, value)
+        # 全称制約の中の has_value が同じ辺の反証を再び要求することがある。
+        # その経路だけを未確定として打ち切る。凍結した Snapshot に探索状態を置かない。
+        active = Thread.current[:onto_refuting_edges] ||= {}
+        key = [ctx.object_id, id, property, value]
+        return if active.key?(key)
+
+        active[key] = true
+        begin
+          refute_edge(ctx, id, property, value)
+        ensure
+          active.delete(key)
+          Thread.current[:onto_refuting_edges] = nil if active.empty?
+        end
+      end
+
+      private def refute_edge(ctx, id, property, value)
         limit = ctx.required_upper_bound(id, property, 0)
         return Evidence.new(:impossible_value, id, property, value, [limit]) if limit
 

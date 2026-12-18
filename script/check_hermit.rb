@@ -663,13 +663,15 @@ module HermitComparison
     end
   end
 
-  def classify_schema(schema)
+  def classify_schema(schema, probes: true)
     taxonomy = schema.taxonomy
     rows = taxonomy.unsatisfiable_concepts.map { |type| "#{type} empty" }
     schema.concepts.keys.permutation(2) do |a, b|
       rows << "#{a} sub #{b}" if taxonomy.subsumption(a, b) == :entailed
       rows << "#{a} disjoint #{b}" if a < b && taxonomy.disjointness(a, b) == :entailed
     end
+    return rows.sort unless probes
+
     # 同じ型を一つだけ持つ個体を独立した World に置き、スキーマの帰結と照合する。
     schema.concepts.each_key do |child|
       world = schema.new_world
@@ -694,6 +696,12 @@ module HermitComparison
       end
     end
     rows.sort
+  end
+
+  def run_hermit(dir)
+    mvn = Gem.win_platform? ? "mvn.cmd" : "mvn"
+    pom = File.expand_path("../test/hermit/pom.xml", __dir__)
+    system({ "ONTO_HERMIT_DIR" => dir }, mvn, "-B", "-ntp", "-q", "-f", pom, "compile", "exec:java", exception: true)
   end
 
   def run(seed, count)
@@ -1086,9 +1094,7 @@ module HermitComparison
         end
         File.binwrite("#{file}.values", queries.join("\n")) unless queries.empty?
       end
-      mvn = Gem.win_platform? ? "mvn.cmd" : "mvn"
-      pom = File.expand_path("../test/hermit/pom.xml", __dir__)
-      system({ "ONTO_HERMIT_DIR" => dir }, mvn, "-B", "-ntp", "-q", "-f", pom, "compile", "exec:java", exception: true)
+      run_hermit(dir)
 
       conflicts = 0
       checked_values = 0

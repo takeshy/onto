@@ -270,6 +270,7 @@ module Onto
                  when :empty_property then "上位プロパティの排他性"
                  when :property_range then ":#{premises.first.subject} の値域 :#{premises.first.object} との排他性"
                  when :incompatible_classes then "積集合の条件の排他性"
+                 when :reason then ":#{premises.first.subject} が空であること"
                  when :nested_all, :same_all, :nested_count, :same_count, :filled_total, :filled_union, :remaining_maximum,
                       :property_maximum
                    Axioms::Filler.describe(premises.first.object)
