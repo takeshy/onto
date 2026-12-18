@@ -57,6 +57,69 @@ Onto は **「これで材料は全部です（確定）」と明示するまで
 
 `explain` や `explain_not` を呼ぶだけで、「材料リストがまだ確定していないから」「牛乳が乳製品だから」といった **判定の根拠を文章や図（Mermaid）で出力** できます。問い合わせ対応やデバッグが劇的に楽になります。
 
+たとえば [最小の動くサンプル](#最小の動くサンプル) で、材料を閉鎖したラテについて `explain` を呼ぶと、次の文章が返ります。
+
+```ruby
+puts snapshot.explain(:latte, :DairyFree)
+```
+
+```text
+:latte は :DairyFree と推論されました。
+  :latte は :Drink と明示されています。
+  :latte の :ingredients の全要素が :Dairy と排他的です。
+    :latte の :ingredients は閉鎖済みです。
+    :latte の :ingredients に :oats が含まれます。
+      :Plant と :Dairy は排他的です。
+        :oats は :Plant と明示されています。
+```
+
+材料を牛乳に変えると、`explain_not` は当てはまらない理由と反例を返します。
+
+```ruby
+puts snapshot.explain_not(:latte, :DairyFree)
+```
+
+```text
+:latte は :DairyFree に属しません。
+  :latte で :DairyFree の全称制約との矛盾が見つかりました。
+    反例: :milk は :Dairy に属します。
+      :latte の :ingredients に :milk が含まれます。
+      :milk は :Dairy と明示されています。
+```
+
+同じ根拠は `to_mermaid` で図にもできます。`puts snapshot.to_mermaid(:latte, :DairyFree)` が出力する Mermaid をそのまま描画すると、次のようになります。
+
+**DairyFree と推論された場合**（太い矢印が推論結果）
+
+```mermaid
+graph LR
+  i_latte["latte"]
+  c_DairyFree(["DairyFree"])
+  i_latte -->|"親の型"| c_Drink["Drink"]
+  i_latte -->|":ingredients"| i_oats["oats"]
+  i_latte ==>|"inferred"| c_DairyFree
+```
+
+**DairyFree に属さない場合**（点線が非所属、その先が根拠の連鎖）
+
+```mermaid
+graph LR
+  i_latte["latte"]
+  c_DairyFree(["DairyFree"])
+  i_latte -->|":ingredients"| i_milk["milk"]
+  i_latte -.->|"非所属"| c_DairyFree
+  c_DairyFree -.->|"根拠"| e0
+  e0[":latte で :DairyFree の全称制約との矛盾が見つかりました。"]
+  e1["反例: :milk は :Dairy に属します。"]
+  e0 --> e1
+  e2[":latte の :ingredients に :milk が含まれます。"]
+  e1 --> e2
+  e3[":milk は :Dairy と明示されています。"]
+  e1 --> e3
+```
+
+出力された Mermaid は、GitHub の Markdown や [Mermaid Live Editor](https://mermaid.live/) に貼るとそのまま図になります。
+
 #### 便利になること ④：データの矛盾を自動で見つけ、直し方の候補まで出してくれる
 
 「乳製品不使用」と明示した飲み物に「牛乳」を入れると、判定時に **矛盾（エラー）として即座に検出** します。さらに `repairs` を使えば、「どの入力を取り消せば矛盾が解消するか」の候補まで提案してくれます。
@@ -101,10 +164,11 @@ Onto は万能のデータベース代わりではなく、**ルール判定・�
 
 Onto を使う流れは、いつも次の **4ステップ** です。
 
-```text
-[1. ルールを書く]  ──▶  [2. データを入れる]  ──▶  [3. 判定する]  ──▶  [4. 結果を使う]
-  Onto.define             schema.new_world         world.reason        メソッド呼び出し
-                          world.individual                             検索・理由確認
+```mermaid
+flowchart LR
+  s1["1. ルールを書く<br/>Onto.define"] --> s2["2. データを入れる<br/>schema.new_world<br/>world.individual"]
+  s2 --> s3["3. 判定する<br/>world.reason"]
+  s3 --> s4["4. 結果を使う<br/>メソッド呼び出し<br/>検索・理由確認"]
 ```
 
 ### インストール
