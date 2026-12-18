@@ -9,6 +9,7 @@
 | [有効期間](README.md#有効期間付きの事実と指定日時の推論) | `world.timeline`、`timeline.assert_type(id, type, valid_from:, valid_until:, source:)`、`assert_not_type`、`assert_not`、`set(id, prop, value, closed: false, ...)`、`remove(fact)` |
 | 履歴の参照と出典 | `timeline.base_world`、`facts`、`active_facts(at:)`、`source(id, name:, url:)`、`sources`、`without_source(id)`、`retract_source!(id)` |
 | 指定日時の推論と検査 | `timeline.world_at(at:)`、`reason(at:, previous: nil, strict_methods: false)`、`diff(from:, to:).events`、`validate(contract, during:, validate: nil, strict_methods: false).first_failure` |
+| 区間検索 | `timeline.intervals(id, type:, status: :entailed, during:)`、`timeline.intervals(id, responds_to:, provided_by: nil, during:)` |
 | 履歴の入出力 | `timeline.save(path)`、`schema.load_timeline(path)`、`timeline.to_turtle`（履歴）、`timeline.to_turtle(at:)`（指定日時）、`timeline.facts_to_turtle(at:)`、`world.facts_to_turtle`（明示事実と閉鎖） |
 | 修正候補 | `world.repairs(validate: nil, require_valid: true)`、結果の `conflicts`、`candidates`、`truncated?`、`trials` |
 | 契約を満たす修正 | `world.repairs_for(contract, add: [], retract: nil, require_valid: true)`、`violations`、`resolved?`、`candidates`、`recheck`、`apply_to` |
@@ -20,6 +21,9 @@
 | 修正の優先順位 | `protect_sources:`、`prefer_retracting:`、`source_weights:`、`baseline:`、`validate:`、候補の `rank`、`sources`、`affected_ids`、`lost_types`、`lost_methods`、`violations` |
 | 入力検証の規則 | `required`、`required_if`、`min_value`、`max_value`、`min_length`、`max_length`、`pattern`、`min_count`、`max_count`、`closed`、`registered`、`current_terms`、`allowed_terms` |
 | 定義の検査 | `schema.unsatisfiable_concepts`、`explain_unsatisfiable`、`Onto.spec`、`Onto::SpecFailure` |
+| 包含と同値性 | `schema.taxonomy`、`schema.subsumption(child, parent)`、`inferred_parents_of(name)`、`equivalent_concepts(name)`、`explain_subsumption`、`explain_equivalence` |
+| 冗長性と推論公理 | `schema.redundant_axioms`（`concept`、`kind`、`target`、`explain`）、`schema.inferred_axioms_to_turtle`、`schema.taxonomy_to_mermaid(inferred: true)` |
+| リテラルの個数 | `property :price, type: :integer, functional: true`、`data_min_cardinality(prop, n)`、`data_max_cardinality(prop, n)`、`data_exact_cardinality(prop, n)` |
 | 非所属の編集 | `assert_not_type!`、`retract_not_type!`、Record の `negative_types` |
 | 出典 | `world.source`、`world.sources`、`snapshot.sources`、Record の `set!` と `fact_sources`、`Evidence#sources` |
 | 証明・出典の監査 | `snapshot.proofs`、`facts_from`、`depends_on`、`essential_sources`、`without_source`、`world.retract_source!` |

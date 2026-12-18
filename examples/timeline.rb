@@ -37,6 +37,8 @@ if $PROGRAM_NAME == __FILE__
   contract = Onto.contract(timeline.schema) { responds_to :order, :points, provided_by: :Reward }
   report = timeline.validate(contract, during: (date - 1)...(date + 1))
   puts "first failure = #{report.first_failure.at}"
+  period = Date.new(2025, 1, 1)...Date.new(2028, 1, 1)
+  puts "points available = #{timeline.intervals(:order, responds_to: :points, during: period).join(', ')}"
 
   Dir.mktmpdir do |dir|
     path = File.join(dir, "timeline.json")

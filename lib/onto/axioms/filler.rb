@@ -53,7 +53,9 @@ module Onto
 
       def describe(key)
         case key
-        in [:has_value, prop, value, *] then "「:#{prop} に #{value.inspect} がある」という条件"
+        in [:has_value, prop, value, *]
+          literal = value.is_a?(String) ? JSON.generate(value) : value.inspect
+          "「:#{prop} に #{literal} がある」という条件"
         in [:data_some_values_from | :data_all_values_from => kind, prop, type, low, high]
           scope = kind == :data_some_values_from ? "いずれか" : "すべて"
           unit = type == :string ? "文字" : ""

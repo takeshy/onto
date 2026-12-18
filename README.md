@@ -9,6 +9,8 @@ Ruby 3.2 以上を使います。ソースを展開したディレクトリで�
 ```sh
 ruby -Ilib examples/cafe.rb
 ruby -Ilib examples/shop.rb
+ruby -Ilib examples/classification.rb
+ruby -Ilib examples/classification.rb --turtle
 ruby -Ilib examples/timeline.rb
 ruby -Ilib examples/combinations.rb
 ruby -Ilib examples/cafe.rb --turtle > cafe.ttl
@@ -605,6 +607,33 @@ schema.explain_unsatisfiable(:Impossible)
 
 個体を作らずに、排他的な祖先や積集合、個数の上下限、機能性、全称制約と存在制約の衝突などを調べられます。所属不能な概念の個体が必須なら参照元にも伝わります。該当する型の個体が存在しない限り、空の概念だけで World が不整合になることはありません。検出するのは必要条件から証明できる一部のケースです。`nil` は矛盾が見つからなかったことを表します。
 
+### 定義から包含・同値・冗長性を調べる
+
+[分類の例](examples/classification.rb) では、価格が整数なので「500 円未満」と「499 円以下」が同値です。「300 円以上、500 円未満」はどちらにも含まれます。個体を登録する前に調べられます。
+
+```ruby
+require_relative "examples/classification"
+
+schema = ClassificationDemo::Menu
+t = schema.taxonomy
+t.subsumption(:LunchOffer, :Cheap)    # => :entailed
+t.subsumption(:Cheap, :LunchOffer)    # => :unknown
+t.equivalent_concepts(:Cheap)         # => [:Budget]
+t.inferred_parents_of(:LunchOffer)    # => [:Budget, :Cheap]
+puts t.explain_subsumption(:LunchOffer, :Cheap)
+puts t.explain_equivalence(:Cheap, :Budget)
+puts t.explain_unsatisfiable(:Impossible)
+t.redundant_axioms.each { |r| p [r.concept, r.kind, r.target] }
+# => [:SetLunch, :sub_class_of, :Product]
+puts schema.taxonomy_to_mermaid(inferred: true)
+puts schema.inferred_axioms_to_turtle
+```
+
+- 各問い合わせはスキーマからも呼べます。繰り返し調べる場合は `schema.taxonomy` を一度取得すると分類結果を再利用できます。`schema.ancestors_of` と Ruby の継承関係は宣言どおりです。`inferred_parents_of` は同値な概念と、ほかの親を経由する上位概念を除いた、新たな直接の親を返します。
+- 親、積集合、プロパティの定義域、数値範囲や個数の包含などから必要条件を展開します。同値定義は親を含む全条件を証明できたときに適用します。`:unknown` は包含を証明できなかったことを表します。OWL 2 全体の決定手続きではありません。
+- 空と証明した概念はすべての概念に含まれます。図と推論公理の Turtle には `owl:Nothing` との同値性を示します。通常の `schema.to_turtle` に推論した公理は加えません。
+- 冗長性の検査では、`sub_class_of` を一つずつ外しても同じ条件を証明できるかを調べます。空と判明した概念や、同値定義の一部でもある親宣言は対象から除きます。各候補は独立に検査しており、複数の同時削除や Ruby のメソッド継承への影響は保証しません。
+
 ### 業務ルールをテストする
 
 `Onto.spec` で期待する三値の判定やメソッドを検査できます。[カフェのテスト例](examples/cafe_spec.rb) は `ruby -Ilib examples/cafe_spec.rb` で実行できます。
@@ -1183,6 +1212,21 @@ restored.reason(at: change - 1)[:order].points # => 10
 ```
 
 検査は範囲の始点と、その範囲内で事実が開始・終了する時点に行います。各失敗には `at` と、違反一覧 `violations` または推論時の例外 `error` が入ります。差分の `events` は比較の始点を除き終点を含むため、両端の推論結果が同じでも途中の変化を調べられます。
+
+### 型やメソッドが有効だった期間を検索する
+
+```ruby
+require_relative "examples/timeline"
+
+timeline = TimelineDemo.build
+period = Date.new(2025, 1, 1)...Date.new(2028, 1, 1)
+timeline.intervals(:order, type: :Reward, during: period)
+timeline.intervals(:order, responds_to: :points, provided_by: :Reward, during: period)
+# どちらも 2026-01-01...2027-01-01 を含む Range の配列
+timeline.intervals(:aya, type: :Member, status: :unknown, during: period)
+```
+
+型の判定は既定の `:entailed`、反証済みの `:refuted`、未確定の `:unknown` を指定できます。同時刻の変更はまとめて推論し、出典や価格だけが変わって条件が成立し続ける区間は結合します。検索範囲の終端が `..` なら終点も検査します。不整合を含む場合は例外を送出します。問題の時点は `timeline.validate` で調べられます。
 
 ### 履歴と指定日時の Turtle
 
@@ -1892,6 +1936,23 @@ p before[:latte].price_badge               # "500円未満"
 
 `multiple: false` は入力の形を指定します。リテラルは `close_property!` の対象外です。入力済みの各値を検査したい場合はプロファイルの `min_value` などを使います。Turtle では [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従い、`owl:onDatatype` と `owl:withRestrictions` で範囲を表現します。
 
+### リテラルの機能性と個数
+
+```ruby
+concept :Product do
+  property :price, type: :integer, functional: true
+  property :label, type: :string
+end
+
+concept(:Priced) { equivalent_to data_exact_cardinality(:price, 1) }
+concept(:SeveralLabels) { equivalent_to data_min_cardinality(:label, 2) }
+concept(:SingleLabel) { equivalent_to data_max_cardinality(:label, 1) }
+```
+
+整数、文字列、真偽値は異なる値を数えます。同じ文字列を 2 回登録しても下限は 1 です。既知の値が一つだけでは上限 1 を証明できません。`functional: true` は値が最大一つであることを公理として宣言するので、価格が 480 円なら `Priced` に属し、同時に 500 円も成立すれば不整合です。`multiple: false` は代入時の配列を拒否する指定です。
+
+型が要求する最小・最大個数、存在制約、全称制約による有限の整数範囲、真偽値の上限 2 も判定に使います。リテラルを `close_property!` で閉じることはできません。個数はプロパティ全体について数えます。[OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従い `owl:FunctionalProperty`、`owl:minCardinality`、`owl:maxCardinality`、`owl:cardinality` を出力します。
+
 ### 最小個数制約
 
 `min_cardinality(:ingredients, 2)` は、材料のうち互いに別個体だと確認できるものが少なくとも二つあれば、未閉鎖でも成立します。既知の型の必要条件が同じかそれ以上の最小個数を保証する場合も成立します。存在制約は最小個数 1 を保証します。対象はオブジェクトプロパティで、個数には 0 以上の整数を指定します。
@@ -1998,7 +2059,7 @@ before[:set].coupon                                # => "ドリンク2杯割引"
 - 飲み物の上限が 1 杯なら、既知の 2 杯の ID は同一個体を指します。既知の飲み物と別個体だと分かる他の値は、飲み物から除外されます。
 - 上限が 2 杯で別々の 2 杯が確定済みなら、別の飲み物 ID もそのどちらかを指します。片方と別個体なら他方と同一です。両方がラテなら、どちらか特定できなくてもラテに分類できます。
 
-個数制約の対象はオブジェクトプロパティです。リテラルは対象外です。Turtle では [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従って `owl:onClass` と `owl:minQualifiedCardinality`、`owl:maxQualifiedCardinality`、`owl:qualifiedCardinality` を組み合わせます。型を省略した場合は全体を数えます。
+型で対象を絞る個数制約はオブジェクトプロパティに使えます。Turtle では [OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従って `owl:onClass` と `owl:minQualifiedCardinality`、`owl:maxQualifiedCardinality`、`owl:qualifiedCardinality` を組み合わせます。型を省略した場合は全体を数えます。
 
 ### コーヒーと紅茶を合わせて 2 杯なら割引する
 
@@ -2306,7 +2367,9 @@ bundle exec rake build
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意、複数の商品に共通する材料、会員資格の期限前後に選ばれた事実などの固定例 103 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コードの例を各 64 件生成します（合計 1,255 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意、複数の商品に共通する材料、会員資格の期限前後に選ばれた事実などの固定例 107 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コードの例を各 64 件生成します（合計 1,259 件）。`COUNT` はそれぞれの生成件数です。
+
+[分類の例](examples/classification.rb) のスキーマについては個体を作らず、全概念の充足不能と異なる名前の全順序対の包含関係を HermiT と照合します。包含は子と親の補集合との積集合が空かどうかで調べます。両方向の包含が成立すれば同値です。
 
 推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、明示した非所属の例、クラス式と制約の組み合わせ、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、シフト、商品コード、会員資格の期限前後の各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。シフトの例では、個体間の各参照を仮定して不整合になるかも調べ、`classify_value` の否定と照合します。型の非所属は `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 

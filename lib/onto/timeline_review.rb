@@ -37,27 +37,48 @@ module Onto
       Change.new(reason(at: first), reason(at: last), events)
     end
 
+    # 同じ時点の変更をまとめ、条件が保たれる限り一つの区間にする。
+    def intervals(id, during:, type: nil, status: :entailed, responds_to: nil, provided_by: nil)
+      if type.nil? == responds_to.nil?
+        raise ArgumentError, "type または responds_to の一方を指定してください"
+      end
+      @base[Onto.name!(id)]
+      unless type.nil?
+        raise ArgumentError, "provided_by にはメソッドが必要です" unless provided_by.nil?
+
+        kind = { entailed: :entails, refuted: :refutes, unknown: :unknown }[status]
+        raise ArgumentError, "所属の判定が不正です" unless kind
+
+        check = Expectations::Check.build(schema, kind, type)
+      else
+        raise ArgumentError, "status は型の検索専用です" unless status == :entailed
+
+        check = Expectations::Check.build(schema, :responds_to, responds_to, provided_by)
+      end
+      check = check.with(id: id)
+      points, last = change_points(during)
+      result = []
+      previous = start = nil
+      points.each do |at|
+        previous = reason(at: at, previous: previous)
+        if check.violation(previous).nil?
+          start ||= at
+        elsif start
+          result << (start...at).freeze
+          start = nil
+        end
+      end
+      result << Range.new(start, last, during.exclude_end?).freeze if start
+      result.freeze
+    end
+
     # 事実が変化する境界だけを検査する。区間内の不整合も失敗として記録する。
     def validate(contract, during:, validate: nil, strict_methods: false)
-      unless during.is_a?(Range) && during.begin && during.end
-        raise ArgumentError, "検査期間には始点と終点がある Range が必要です"
-      end
-      first = normalize(during.begin)
-      last = normalize(during.end, first)
-      if first > last || (first == last && during.exclude_end?)
-        raise ArgumentError, "検査期間が空です"
-      end
+      points, = change_points(during)
       contracts = Validation.contracts(schema, contract)
       checks = contracts + Validation.profiles(schema, validate)
       raise ArgumentError, "検査する契約またはプロファイルが必要です" if checks.empty?
 
-      points = [first]
-      boundaries.each do |event|
-        next if event.at <= first
-        break if event.at > last || (during.exclude_end? && event.at == last)
-
-        points << event.at if points.last != event.at
-      end
       failures = points.filter_map do |at|
         snapshot = reason(at: at, strict_methods: strict_methods)
         violations = Validation.violations(checks, snapshot)
@@ -69,6 +90,26 @@ module Onto
     end
 
     private
+
+    def change_points(during)
+      unless during.is_a?(Range) && during.begin && during.end
+        raise ArgumentError, "期間には始点と終点がある Range が必要です"
+      end
+      first = normalize(during.begin)
+      last = normalize(during.end, first)
+      if first > last || (first == last && during.exclude_end?)
+        raise ArgumentError, "期間が空です"
+      end
+
+      points = [first]
+      boundaries.each do |event|
+        next if event.at <= first
+        break if event.at > last || (during.exclude_end? && event.at == last)
+
+        points << event.at if points.last != event.at
+      end
+      [points, last]
+    end
 
     def boundaries
       events = []
