@@ -2,7 +2,7 @@
 
 module Onto
   class Repairs
-    # 順位や列挙順が変わっても、撤回する明示事実の組が同じ候補だけを照合する。
+    # 順位や列挙順が変わっても、追加・撤回する明示事実の組が同じ候補だけを照合する。
     class Recheck
       attr_reader :previous, :report, :candidate, :status, :diff, :missing_sources, :input_diff
 
@@ -17,10 +17,11 @@ module Onto
 
       def matched? = status == :matched
 
-      def apply_to(world, validate: nil, strict_methods: false, ensure_contract: nil)
+      def apply_to(world, validate: nil, strict_methods: false, ensure_contract: nil, confirmed_by: nil)
         raise ArgumentError, explain unless matched?
 
-        report.apply_to(world, candidate, validate: validate, strict_methods: strict_methods, ensure_contract: ensure_contract)
+        report.apply_to(world, candidate, validate: validate, strict_methods: strict_methods,
+                         ensure_contract: ensure_contract, confirmed_by: confirmed_by)
       end
 
       def explain

@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.62 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.63 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -36,6 +36,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.63 から `report.apply_to` と再確認後の `check.apply_to` は `confirmed_by:` で追加する事実ごとに確認元の出典を記録できます。
 
 - 0.62 から `report.explain_failure` と `report.diagnostics` で、契約の不足、編集の除外理由、試行の失敗理由と停止条件を調べられます。
 

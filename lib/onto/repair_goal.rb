@@ -65,6 +65,10 @@ module Onto
     end
 
     Addition = Data.define(:kind, :id, :field, :value) do
+      def fact
+        kind == :add_type ? [:type, id, field].freeze : [:value, id, field, value].freeze
+      end
+
       def possible?(world)
         record = world[id]
         return !record.asserted_types.include?(field) if kind == :add_type
@@ -93,6 +97,23 @@ module Onto
         return ":#{id} に :#{field} への所属を追加" if kind == :add_type
 
         ":#{id} の :#{field} に #{value.inspect} を追加"
+      end
+    end
+
+    private
+
+    # 最後の編集後に出典を付ける。確認漏れや余分な指定は取引全体を取り消す。
+    def confirm_additions(draft, candidate, sources)
+      additions = candidate.edits.grep(Addition)
+      raise ArgumentError, "確認する追加事実がありません" if additions.empty?
+
+      if sources.is_a?(Hash) && sources.keys.to_set != additions.map(&:fact).to_set
+        raise ArgumentError, "confirmed_by のキーは追加する全事実と一致させてください"
+      end
+      additions.each do |addition|
+        kind, id, field, value = addition.fact
+        ids = sources.is_a?(Hash) ? sources.fetch(addition.fact) : sources
+        draft[id].cite!(kind, field, value, ids)
       end
     end
   end

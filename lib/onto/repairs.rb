@@ -171,7 +171,7 @@ module Onto
       Recheck.new(candidate, current, missing, input_diff)
     end
 
-    def apply_to(world, candidate, validate: nil, strict_methods: false, ensure_contract: nil)
+    def apply_to(world, candidate, validate: nil, strict_methods: false, ensure_contract: nil, confirmed_by: nil)
       check_selection!(world, candidate)
       profiles = @profiles | Validation.profiles(world.schema, validate)
       contracts = @contracts | Validation.contracts(world.schema, ensure_contract)
@@ -182,6 +182,7 @@ module Onto
           return TransactionResult.new(nil, [].freeze, error)
         end
         candidate.edits.each { |edit| edit.apply(draft) }
+        confirm_additions(draft, candidate, confirmed_by) unless confirmed_by.nil?
       end
     end
 
