@@ -147,16 +147,33 @@ module Onto
           taxonomy.consequences[child]&.each do |parent|
             next if types.include?(parent)
 
-            reason = taxonomy.explain_subsumption(child, parent).freeze
-            facts = [evidence(id, child), Evidence.new(:reason, child, :sub_class_of, reason)]
+            facts = subsumption_facts(child, parent, evidence(id, child))
             @proofs[id][parent] = Evidence.new(:subsumption, id, :type, parent, facts)
             inherit_proof(id, parent)
             types.merge(@schema.ancestors_of(parent))
             changed = true
           end
         end
+        # 上位概念への非所属は、推論で判明した下位概念にも及ぶ。
+        @exclusions[id]&.keys&.each do |parent|
+          taxonomy.subclasses[parent]&.each do |child|
+            next if disjoint_from?(id, child)
+
+            facts = subsumption_facts(child, parent, @exclusions[id].fetch(parent))
+            @exclusions[id][child] = Evidence.new(:excluded_subclass, id, :not_a, child, facts)
+            changed = true
+          end
+        end
       end
       changed
+    end
+
+    def subsumption_facts(child, parent, premise)
+      facts = [premise]
+      @schema.taxonomy.explain_subsumption(child, parent).each_line(chomp: true) do |line|
+        facts << Evidence.new(:reason, child, :sub_class_of, line.freeze)
+      end
+      facts
     end
 
     def propagate_expressions(expressions)

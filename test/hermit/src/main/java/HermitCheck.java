@@ -37,6 +37,11 @@ public final class HermitCheck {
                     if (!reasoner.isSatisfiable(child)) rows.add(name + " empty");
                     for (var parent : classes) {
                         if (parent.isBuiltIn() || parent.equals(child)) continue;
+                        String other = parent.getIRI().getShortForm();
+                        if (name.compareTo(other) < 0 && !reasoner.isSatisfiable(
+                                factory.getOWLObjectIntersectionOf(child, parent))) {
+                            rows.add(name + " disjoint " + other);
+                        }
                         if (!reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(
                                 child, factory.getOWLObjectComplementOf(parent)))) {
                             rows.add(name + " sub " + parent.getIRI().getShortForm());

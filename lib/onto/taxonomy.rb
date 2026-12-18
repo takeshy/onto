@@ -37,10 +37,15 @@ module Onto
         @consequences[child] = extra.sort.freeze unless extra.empty?
       end
       @consequences.freeze
+      @subclasses = {}
+      @consequences.each do |child, parents|
+        parents.each { |parent| (@subclasses[parent] ||= []) << child }
+      end
+      @subclasses.each_value(&:freeze).freeze
       freeze
     end
 
-    attr_reader :consequences, :inferred_disjoint
+    attr_reader :consequences, :subclasses, :inferred_disjoint
 
     def ancestors_of(name) = @known.fetch(name)
     def requirements(name) = @rules.fetch(name)
@@ -172,7 +177,10 @@ module Onto
       viable.combination(2) do |a, b|
         next if @schema.disjoint_pairs.include?([a, b]) || @disjoint.fetch(a).key?(b)
         next if ancestors_of(a).include?(b) || ancestors_of(b).include?(a)
-        next if requirements(a).empty? && requirements(b).empty? && @schema.disjoint_pairs.empty?
+        if requirements(a).empty? && requirements(b).empty?
+          next if ancestors_of(a).one? && ancestors_of(b).one?
+          next unless concepts_disjoint?(a, b)
+        end
 
         reason = @analysis.joint_conflict(a, b)
         next unless reason
@@ -205,6 +213,7 @@ module Onto
 
             parts = meta.parents + meta.axioms
             text = parts.map { |part| Filler.describe(Filler.key(part)) }.join("、")
+            meta.axioms.each { |rule| record_scope_step(child, rule) }
             add(child, meta.name, ":#{child} は :#{meta.name} の同値定義（#{text}）を満たします。")
           end
         end
@@ -216,6 +225,26 @@ module Onto
       return unless ancestors_of(child).add?(parent)
 
       @steps.fetch(child) << [parent, reason.freeze].freeze
+    end
+
+    # 参照先が匿名でも、下限を広い型へ引き継いだ根拠を説明する。
+    def record_scope_step(child, target)
+      return unless Filler.counted?(target) && Filler.minimum(target).positive?
+
+      general = Filler.scope(target)
+      return unless general.is_a?(Symbol)
+
+      source = requirements(child).find do |rule|
+        Filler.counted?(rule) && Filler.minimum(rule) >= Filler.minimum(target) &&
+          Filler.scope(rule).is_a?(Symbol) && Filler.includes_scope?(self, target, rule)
+      end
+      return unless source
+
+      specific = Filler.scope(source)
+      return if specific == general
+
+      text = ":#{source.prop} の参照先について、:#{specific} は :#{general} に含まれます。"
+      @steps.fetch(child) << [nil, text.freeze].freeze
     end
 
     # 和集合のどの枝に属していても証明できる型だけを採用する。

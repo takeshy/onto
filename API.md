@@ -22,6 +22,8 @@
 | 入力検証の規則 | `required`、`required_if`、`min_value`、`max_value`、`min_length`、`max_length`、`pattern`、`min_count`、`max_count`、`closed`、`registered`、`current_terms`、`allowed_terms` |
 | 定義の検査 | `schema.unsatisfiable_concepts`、`explain_unsatisfiable`、`Onto.spec`、`Onto::SpecFailure` |
 | 包含と同値性 | `schema.taxonomy`、`schema.subsumption(child, parent)`、`inferred_parents_of(name)`、`equivalent_concepts(name)`、`explain_subsumption`、`explain_equivalence` |
+| 排他性 | `schema.disjointness(a, b)`、`schema.inferred_disjoint_with(name)`、`schema.explain_disjointness(a, b)` |
+| [論理的な差分](README.md#定義変更で証明できる関係がどう変わるか) | `before.semantic_diff(after)`、`before.diff(after).semantic_diff`、結果の `added_subsumptions`、`removed_subsumptions`、`added_equivalences`、`removed_equivalences`、`added_disjointness`、`removed_disjointness`、`newly_unsatisfiable`、`no_longer_unsatisfiable`、`added_concepts`、`removed_concepts`、`empty?`、`explain` |
 | 冗長性と推論公理 | `schema.redundant_axioms`（`concept`、`kind`、`target`、`explain`）、`schema.inferred_axioms_to_turtle`、`schema.taxonomy_to_mermaid(inferred: true)` |
 | リテラルの個数 | `property :price, type: :integer, functional: true`、`data_min_cardinality(prop, n)`、`data_max_cardinality(prop, n)`、`data_exact_cardinality(prop, n)` |
 | 非所属の編集 | `assert_not_type!`、`retract_not_type!`、Record の `negative_types` |

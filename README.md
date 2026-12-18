@@ -11,6 +11,7 @@ ruby -Ilib examples/cafe.rb
 ruby -Ilib examples/shop.rb
 ruby -Ilib examples/classification.rb
 ruby -Ilib examples/classification.rb --turtle
+ruby -Ilib examples/semantic_diff.rb
 ruby -Ilib examples/timeline.rb
 ruby -Ilib examples/combinations.rb
 ruby -Ilib examples/cafe.rb --turtle > cafe.ttl
@@ -629,10 +630,52 @@ puts schema.taxonomy_to_mermaid(inferred: true)
 puts schema.inferred_axioms_to_turtle
 ```
 
-- 各問い合わせはスキーマからも呼べます。繰り返し調べる場合は `schema.taxonomy` を一度取得すると分類結果を再利用できます。`schema.ancestors_of` と Ruby の継承関係は宣言どおりです。`inferred_parents_of` は同値な概念と、ほかの親を経由する上位概念を除いた、新たな直接の親を返します。
+- 各問い合わせはスキーマからも呼べます。`schema.taxonomy` はスキーマごとに同じ分類結果を返します。`schema.ancestors_of` と Ruby の継承関係は宣言どおりです。`inferred_parents_of` は同値な概念と、ほかの親を経由する上位概念を除いた、新たな直接の親を返します。
 - 親、積集合、プロパティの定義域、数値範囲や個数の包含などから必要条件を展開します。同値定義は親を含む全条件を証明できたときに適用します。`:unknown` は包含を証明できなかったことを表します。OWL 2 全体の決定手続きではありません。
 - 空と証明した概念はすべての概念に含まれます。図と推論公理の Turtle には `owl:Nothing` との同値性を示します。通常の `schema.to_turtle` に推論した公理は加えません。
 - 冗長性の検査では、`sub_class_of` を一つずつ外しても同じ条件を証明できるかを調べます。空と判明した概念や、同値定義の一部でもある親宣言は対象から除きます。各候補は独立に検査しており、複数の同時削除や Ruby のメソッド継承への影響は保証しません。
+
+### 定義から得た包含・排他性を個体に適用する
+
+スキーマを確定するときに包含・排他関係を計算し、以後の推論で共有します。和集合では残るすべての候補に共通する上位概念を導きます。別々の制約から同じ範囲に対する下限 2 と上限 2 が証明できれば、厳密個数 2 も成立します。異なる存在条件が別々の個体で満たされる可能性があるため、下限は単純に足しません。
+
+例えば `LunchOffer` が `Cheap` に含まれるとき、ランチ商品が必ずある注文には、具体的な商品 ID が未入力でも割引が付きます。
+
+```ruby
+require "onto"
+
+orders = Onto.define(prefix: "urn:orders:") do
+  concept(:Cheap) do
+    property :price, type: :integer
+    equivalent_to data_some_values_from(:price, lt: 500)
+  end
+  concept(:LunchOffer) { equivalent_to data_some_values_from(:price, gte: 300, lt: 500) }
+  concept(:Member)
+  concept(:LunchOrder) do
+    property :items, multiple: true
+    property :buyer, functional: true
+    sub_class_of some_values_from(:items, is_a: :LunchOffer)
+    sub_class_of some_values_from(:buyer, is_a: :Member)
+  end
+  concept(:DiscountOrder) do
+    equivalent_to some_values_from(:items, is_a: :Cheap)
+    def discount = 50
+  end
+end
+
+world = orders.new_world
+world.individual(:aya)
+world.individual(:order, type: :LunchOrder).buyer = :aya
+result = world.reason
+result[:order].discount                  # => 50
+result[:order].items                     # => nil
+result.classify(:aya, :Member)           # => :entailed
+puts result.explain_method(:order, :discount)
+```
+
+`buyer` は最大 1 人で会員が必ず存在するため、既知の購入者 `aya` は会員です。未閉鎖でもこの推論は成立します。購入者の上限が不明なら、登録が 1 人だけでも別の会員が購入者である可能性が残ります。最大 1 人の購入者に排他的な 2 種類の型を要求すれば、購入者 ID がなくても不整合です。
+
+個体の事実から直接得た証明を優先し、スキーマから新しい型や非所属を得た場合はその根拠も説明と図に含めます。元の親宣言や明示事実には追加しません。 例えば `DiscountOrder` への非所属が分かれば `LunchOrder` にも属せません。`LunchOrder` への非所属だけでは `DiscountOrder` への非所属は導きません。
 
 ### 業務ルールをテストする
 
@@ -1316,6 +1359,31 @@ end
 | `:metadata` | タイトル、ラベル、語彙コード、非推奨・後継語、関連語や他の語彙との対応 |
 
 `storage_compatible?` は `:storage` の変更が一つもないときに `true` を返します。未使用の語を削除した場合も保守的に `false` になります。逆に保存形式に影響がなくても、新しい公理によって型やメソッドが変わったり、矛盾が生じたりすることがあります。メソッド本体の変更、動的な振る舞い、スキーマ外で定義する検証プロファイルは比較対象外です。
+
+### 定義変更で証明できる関係がどう変わるか
+
+[価格の比較例](examples/semantic_diff.rb) では、商品ごとの価格を最大 1 個にし、予算の境界を 450 円から 500 円に変更します。変更前は 480 円と 550 円の両方が登録された商品があり得ます。変更後は `Cheap` と `Expensive` が排他的になります。
+
+```ruby
+require_relative "examples/semantic_diff"
+
+before = SemanticDemo.menu(single_price: false, threshold: 450)
+after  = SemanticDemo.menu(single_price: true, threshold: 500)
+after.inferred_disjoint_with(:Cheap)            # => [:Expensive]
+after.disjointness(:Cheap, :Expensive)          # => :entailed
+puts after.explain_disjointness(:Cheap, :Expensive)
+
+delta = before.semantic_diff(after)
+delta.added_subsumptions   # => [[:Cheap, :Budget]]
+delta.added_equivalences   # => [[:Budget, :Cheap]]
+delta.added_disjointness   # => [[:Budget, :Expensive], [:Cheap, :Expensive]]
+delta.newly_unsatisfiable  # => [:TwoPrices]
+puts delta.explain
+```
+
+- `disjointness` は宣言と推論の両方を含み、証明できないときは `:unknown` を返します。`inferred_disjoint_with` と `inferred_axioms_to_turtle` では直接宣言した排他ペアと空概念による自明な排他性を省きます。推論したペアは Turtle では `owl:disjointWith`、図では `taxonomy_to_mermaid(inferred: true)` の点線で確認できます。
+- `semantic_diff` は同じ名前空間のスキーマを比較します。`before.diff(after).semantic_diff` でも取得できます。包含は子・親の順、同値と排他は名前順のペアです。両方向の包含は同値としても報告します。証明できなくなった関係は `removed_subsumptions`、`removed_equivalences`、`removed_disjointness` で調べます。証明の消失だけでは反例の存在は分かりません。
+- 関係の比較には両側に存在し、どちらでも空と判定されなかった概念を使います。名前の追加・削除は `added_concepts` と `removed_concepts`、共通の概念での所属不能の変化は `newly_unsatisfiable` と `no_longer_unsatisfiable` に分けます。名前の変更、Ruby メソッド本体の差や個体データの影響は推測しません。
 
 ### 新旧スキーマで同じ契約を検査する
 
@@ -2367,9 +2435,9 @@ bundle exec rake build
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意、複数の商品に共通する材料、会員資格の期限前後に選ばれた事実などの固定例 107 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コードの例を各 64 件生成します（合計 1,259 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意、複数の商品に共通する材料、会員資格の期限前後に選ばれた事実などの固定例 107 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コードの例と、定義を変えた小さなスキーマを各 64 件生成します（合計 1,323 件）。`COUNT` はそれぞれの生成件数です。
 
-[分類の例](examples/classification.rb) のスキーマについては個体を作らず、全概念の充足不能と異なる名前の全順序対の包含関係を HermiT と照合します。包含は子と親の補集合との積集合が空かどうかで調べます。両方向の包含が成立すれば同値です。
+[分類の例](examples/classification.rb) と生成したスキーマでは、所属不能、全概念間の包含、排他性を HermiT と照合します。包含は子と親の補集合との積集合、排他性は 2 概念の積集合が空かどうかで判定します。両方向の包含が成立すれば同値です。生成時には定義順、価格の範囲、個数、機能性、排他宣言を変えます。さらに各概念を明示した個体を独立した World に作り、型の三値判定や不整合がスキーマの判定と一致することを確認します。
 
 推論前の `world.to_turtle` を HermiT に読み込ませ、不整合の有無と、整合している場合は名前付きの型、個体間の参照、異なる ID 間の同一性を比較します。各型への所属は、個体がその型の補集合に属することが不可能かどうかで検査します。カフェの乱数例と逆向き推論の回帰例、明示した非所属の例、クラス式と制約の組み合わせ、注文方法、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、シフト、商品コード、会員資格の期限前後の各例では全概念について、2 杯割引の例では Coffee、Tea、Drink、Sweet について、所属が不可能かどうかも別に検査します。シフトの例では、個体間の各参照を仮定して不整合になるかも調べ、`classify_value` の否定と照合します。型の非所属は `classify` の `:refuted` と照合し、非所属と未確定を区別します。同一性も個体の組ごとに、二つの ID が別個体であることが不可能かどうかで検査します。差があれば最初の入力を Turtle で表示して失敗します。これらの例での一致は OWL 2 全体の完全性を保証するものではありません。
 

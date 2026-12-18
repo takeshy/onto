@@ -59,6 +59,22 @@ class SchemaEntailmentTest < Minitest::Test
     end
   end
 
+  def test_explicit_negative_propagates_down_inferred_subclasses_only
+    w = Menu.new_world
+    w.source(:policy, name: "Policy")
+    w.individual(:a).assert_not_type!(:DiscountOrder, source: :policy)
+    w.individual(:b).assert_not_type!(:LunchOrder)
+    snap = w.reason
+    assert_equal :refuted, snap.classify(:a, :LunchOrder)
+    assert_equal :unknown, snap.classify(:b, :DiscountOrder)
+    assert_equal [:policy], snap.evidence(:a, :LunchOrder).sources
+    assert_includes snap.explain_not(:a, :LunchOrder), ":LunchOffer は :Cheap"
+    w[:a].retract_not_type!(:DiscountOrder)
+    after = w.reason(previous: snap)
+    assert_equal :unknown, after.classify(:a, :LunchOrder)
+    assert_includes snap.diff(after)[:a].no_longer_refuted_types, :LunchOrder
+  end
+
   def test_subsumption_without_a_named_item_propagates_with_sources_and_can_be_retracted
     w = Menu.new_world
     w.source(:menu, name: "Menu")
@@ -73,6 +89,7 @@ class SchemaEntailmentTest < Minitest::Test
     assert_equal :entailed, before.classify(:voucher, :Voucher)
     assert_equal [:menu], before.method_evidence(:order, :discount).sources
     assert_includes before.explain(:order, :DiscountOrder), ":LunchOrder"
+    assert_includes before.explain_method(:order, :discount), ":LunchOffer は :Cheap に含まれます"
     assert_includes before.to_mermaid(:order, :DiscountOrder), ":LunchOrder"
     refute_includes before.facts_to_turtle, ":order a :DiscountOrder"
     w[:order].retract_type!(:LunchOrder)

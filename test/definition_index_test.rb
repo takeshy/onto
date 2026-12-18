@@ -85,7 +85,13 @@ class DefinitionIndexTest < Minitest::Test
     world.individual(:item, type: :Limited).close_property!(:link)
     snapshot = world.reason
     %i[High Linked Combination].each { |type| assert_equal :refuted, snapshot.classify(:item, type) }
-    assert_equal :unknown, snapshot.classify(:item, :Blue)
+    # Blue と Combination の同値定義は同じ。空の閉鎖と矛盾する必要条件は両方に効く。
+    assert_equal :entailed, schema.subsumption(:Blue, :Combination)
+    assert_equal :refuted, snapshot.classify(:item, :Blue)
+    assert_includes snapshot.explain_not(:item, :Blue), ":Combination"
+    assert_equal :unknown, snapshot.classify(:item, :Red)
+    world[:item].open_property!(:link)
+    assert_equal :unknown, world.reason.classify(:item, :Blue)
   end
 
   def test_narrower_terms_in_multiple_buckets_and_multiple_negative_edges

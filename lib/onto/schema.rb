@@ -327,6 +327,8 @@ module Onto
       SchemaDiff.new(self, other)
     end
 
+    def semantic_diff(other) = SemanticDiff.new(self, other)
+
     def load_world(path)
       Storage.load_world(self, path)
     end

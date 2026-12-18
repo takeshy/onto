@@ -35,6 +35,8 @@ module Onto
 
     attr_reader :before, :after, :changes, :storage_changes
 
+    def semantic_diff = before.semantic_diff(after)
+
     def initialize(before, after)
       unless before.is_a?(SchemaMethods) && after.is_a?(SchemaMethods)
         raise ArgumentError, "比較には Onto.define で定義したスキーマが必要です"

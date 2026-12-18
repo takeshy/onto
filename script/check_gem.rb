@@ -74,6 +74,7 @@ Dir.mktmpdir("onto-gem-") do |dir|
     ["timeline", nil, "points available = 2026-01-01...2027-01-01"],
     ["classification", nil, "SetLunch -> Product"],
     ["classification", "--turtle", ":Budget owl:equivalentClass :Cheap"],
+    ["semantic_diff", nil, ":Cheap owl:disjointWith :Expensive"],
     ["revision", nil, "merged order = 650, 13:00, 10"],
     ["guarantees", nil, "restored points = 10"],
     ["recovery", nil, "points before and after = 10 -> 15"],

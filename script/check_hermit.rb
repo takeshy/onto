@@ -476,11 +476,76 @@ module HermitComparison
     ["INCONSISTENT"]
   end
 
+  # 語彙を小さく保ち、定義順・境界値・機能性・排他性を別の乱数列で変える。
+  def generate_schema(random, index)
+    single = random.rand(2).zero?
+    disjoint = random.rand(2).zero?
+    number = random.rand(2..5)
+    price = random.rand(300..700)
+    boundary = price + random.rand(-2..2)
+    definitions = case index % 3
+                  when 0
+                    {
+                      Product: proc { property :price, type: :integer, domain: :Product, functional: single },
+                      Cheap: proc { equivalent_to data_some_values_from(:price, lt: price) },
+                      Budget: proc { equivalent_to data_some_values_from(:price, lte: price - 1) },
+                      High: proc { equivalent_to data_some_values_from(:price, gte: boundary) },
+                      Both: proc { sub_class_of :Cheap; sub_class_of :High }
+                    }
+                  when 1
+                    {
+                      Drink: proc { property :item, functional: single },
+                      Tea: proc { sub_class_of :Drink; disjoint_with :Coffee if disjoint },
+                      Coffee: proc { sub_class_of :Drink },
+                      Choice: proc { equivalent_to union_of(:Coffee, :Tea) },
+                      TeaOrder: proc { equivalent_to some_values_from(:item, is_a: :Tea) },
+                      CoffeeOrder: proc { equivalent_to some_values_from(:item, is_a: :Coffee) },
+                      Mix: proc { sub_class_of :TeaOrder; sub_class_of :CoffeeOrder }
+                    }
+                  else
+                    {
+                      Basket: proc { property :items },
+                      Enough: proc { equivalent_to min_cardinality(:items, number) },
+                      Limited: proc { equivalent_to max_cardinality(:items, number) },
+                      Exact: proc { equivalent_to exact_cardinality(:items, number) },
+                      Bounds: proc { equivalent_to intersection_of(:Enough, :Limited) },
+                      Extra: proc { sub_class_of min_cardinality(:items, number + 1) }
+                    }
+                  end
+    Onto.define(prefix: "https://example.org/generated#") do
+      definitions.keys.shuffle(random: random).each { |name| concept(name, &definitions.fetch(name)) }
+    end
+  end
+
   def classify_schema(schema)
     taxonomy = schema.taxonomy
     rows = taxonomy.unsatisfiable_concepts.map { |type| "#{type} empty" }
     schema.concepts.keys.permutation(2) do |a, b|
       rows << "#{a} sub #{b}" if taxonomy.subsumption(a, b) == :entailed
+      rows << "#{a} disjoint #{b}" if a < b && taxonomy.disjointness(a, b) == :entailed
+    end
+    # 同じ型を一つだけ持つ個体を独立した World に置き、スキーマの帰結と照合する。
+    schema.concepts.each_key do |child|
+      world = schema.new_world
+      world.individual(:probe, type: child)
+      begin
+        snapshot = world.reason
+      rescue Onto::InconsistencyError
+        rows << "probe #{child} unexpected conflict" unless taxonomy.explain_unsatisfiable(child)
+        next
+      end
+      rows << "probe #{child} expected conflict" if taxonomy.explain_unsatisfiable(child)
+      schema.concepts.each_key do |parent|
+        expected = if taxonomy.subsumption(child, parent) == :entailed
+                     :entailed
+                   elsif taxonomy.disjointness(child, parent) == :entailed
+                     :refuted
+                   else
+                     :unknown
+                   end
+        actual = snapshot.classify(:probe, parent)
+        rows << "probe #{child} #{parent} #{actual} expected #{expected}" if actual != expected
+      end
     end
     rows.sort
   end
@@ -491,6 +556,8 @@ module HermitComparison
     random = Random.new(seed)
     cases = { "regression" => regression }
     cases["schema-classes"] = ClassificationDemo::Menu.new_world
+    schemas = Random.new(seed)
+    count.times { |i| cases["schema-#{i}"] = generate_schema(schemas, i).new_world }
     { low: [480, ["A", "A"]], high: [550, ["A", "B"]], conflict: [[480, 550], []] }.each do |key, (price, labels)|
       w = cases["literal-#{key}"] = ClassificationDemo::Menu.new_world
       w.individual(:coffee) { |item| item.price = price; item.label = labels }
@@ -838,7 +905,7 @@ module HermitComparison
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
            "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} " \
            "bundles=#{count} review=#{count} picks=#{count} trays=#{count} members=#{count} shifts=#{count} " \
-           "codes=#{count} total=#{cases.size} " \
+           "codes=#{count} schemas=#{count} total=#{cases.size} " \
            "inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")
