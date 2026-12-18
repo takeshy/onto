@@ -43,6 +43,9 @@ module Onto
           lines << %Q(  i_#{id} -.->|"非所属"| c_#{name})
           lines << %Q(  c_#{name} -.->|"根拠"| e0)
           lines.concat(exclusion.mermaid_lines)
+        elsif kind == :subsumption
+          lines << %Q(  c_#{name} -.->|"包含の根拠"| e0)
+          lines.concat(snapshot.evidence(id, name).mermaid_lines)
         elsif %i[union_member union_ancestor double_negation limit_member intersection_member].include?(kind)
           proof = snapshot.evidence(id, name)
           [proof, *proof.premises].each do |fact|

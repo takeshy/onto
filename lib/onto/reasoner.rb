@@ -84,7 +84,7 @@ module Onto
         shared = share_types
         additions = value_rules.empty? && @restrictions.empty? ? [] : required_values(value_rules)
         refresh = merged || counted || !additions.empty? || (expression_added && @schema.definition_index.mixed?)
-        break unless refresh || shared || domain_added || expression_added
+        break unless refresh || shared || domain_added || expression_added || propagate_subsumptions
 
         required.concat(additions)
       end
@@ -119,6 +119,29 @@ module Onto
     end
 
     private
+
+    # 個体ごとの直接の証明を優先し、残った包含の帰結を次の推論へ渡す。
+    def propagate_subsumptions
+      taxonomy = @schema.taxonomy
+      return false if taxonomy.consequences.empty?
+
+      changed = false
+      @types_map.each do |id, types|
+        types.to_a.each do |child|
+          taxonomy.consequences[child]&.each do |parent|
+            next if types.include?(parent)
+
+            reason = taxonomy.explain_subsumption(child, parent).freeze
+            facts = [evidence(id, child), Evidence.new(:reason, child, :sub_class_of, reason)]
+            @proofs[id][parent] = Evidence.new(:subsumption, id, :type, parent, facts)
+            inherit_proof(id, parent)
+            types.merge(@schema.ancestors_of(parent))
+            changed = true
+          end
+        end
+      end
+      changed
+    end
 
     def propagate_expressions(expressions)
       return false if expressions.empty? && @expressions.empty?

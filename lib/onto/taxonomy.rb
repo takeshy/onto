@@ -17,8 +17,18 @@ module Onto
       saturate
       [@known, @rules, @steps].each { |map| map.each_value(&:freeze).freeze }
       @analysis = SchemaAnalysis.new(schema, self)
+      @consequences = {}
+      @names.each do |child|
+        next if explain_unsatisfiable(child)
+
+        extra = ancestors_of(child) - schema.ancestors_of(child)
+        @consequences[child] = extra.sort.freeze unless extra.empty?
+      end
+      @consequences.freeze
       freeze
     end
+
+    attr_reader :consequences
 
     def ancestors_of(name) = @known.fetch(name)
     def requirements(name) = @rules.fetch(name)

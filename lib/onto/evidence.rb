@@ -61,6 +61,7 @@ module Onto
       when :negative_type then ":#{subject} は :#{object} に属さないと明示されています。"
       when :denied_value then ":#{subject} の :#{predicate} に #{object.inspect} は含まれません。"
       when :inferred then ":#{subject} は :#{object} と推論されました。"
+      when :subsumption then ":#{subject} は :#{premises.first.object} から包含関係により :#{object} に属します。"
       when :inherited then ":#{subject} は下位概念を通じて :#{object} に属します。"
       when :domain, :range then ":#{subject} は :#{predicate} の #{kind} により :#{object} に属します。"
       when :unproven then ":#{subject} は :#{object} と推論されていません。"

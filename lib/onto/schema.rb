@@ -246,6 +246,7 @@ module Onto
       @concepts.freeze
       @properties.freeze
       @disjoint_pairs.freeze
+      @taxonomy = Taxonomy.new(self)
       freeze
     end
 
@@ -263,7 +264,7 @@ module Onto
       @descendants.fetch(name, [].freeze)
     end
 
-    def taxonomy = Taxonomy.new(self)
+    attr_reader :taxonomy
     def subsumption(child, parent) = taxonomy.subsumption(child, parent)
     def explain_subsumption(child, parent) = taxonomy.explain_subsumption(child, parent)
     def inferred_parents_of(child) = taxonomy.inferred_parents_of(child)
