@@ -30,6 +30,8 @@ module Onto
       restore(source)
     end
 
+    def timeline = Timeline.new(self)
+
     def sources = @sources.dup.freeze
 
     def source(id, name:, url: nil)
@@ -170,8 +172,15 @@ module Onto
 
     # 不整合で Snapshot を作れない場合も、同じ入力を外部推論器に渡せる。
     def to_turtle
-      facts = Exporters::Turtle.facts(@schema, @records, @different_pairs, @asserted_identity_pairs)
-      [@schema.to_turtle, facts].join("\n\n")
+      [@schema.to_turtle, closure_to_turtle].join("\n\n")
+    end
+
+    def facts_to_turtle
+      Exporters::Turtle.facts_document(@schema, closure_to_turtle)
+    end
+
+    def closure_to_turtle
+      Exporters::Turtle.facts(@schema, @records, @different_pairs, @asserted_identity_pairs)
     end
 
     # 語の置換は明示的に依頼されたときだけ行い、比較用に元の World を残す。

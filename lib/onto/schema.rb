@@ -311,6 +311,10 @@ module Onto
       Storage.load_world(self, path)
     end
 
+    def load_timeline(path)
+      TimelineStorage.load(self, path)
+    end
+
     def load_fact_diff(path, base: nil)
       Storage.load_fact_diff(self, path, base: base)
     end

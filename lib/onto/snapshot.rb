@@ -220,8 +220,7 @@ module Onto
     end
 
     def facts_to_turtle
-      ["@prefix : <#{@schema.prefix}> .", "@prefix owl: <http://www.w3.org/2002/07/owl#> .",
-       "", closure_to_turtle].join("\n")
+      Exporters::Turtle.facts_document(@schema, closure_to_turtle)
     end
 
     def to_turtle

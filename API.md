@@ -6,6 +6,10 @@
 | --- | --- |
 | 合成 | `Onto.fragment`、`Onto.define(prefix:, fragments:)`、`import`、`schema.fragments` |
 | 差分推論 | `world.reason(previous: snapshot)`、`snapshot.incremental?`、`snapshot.recomputed_ids` |
+| [有効期間](README.md#有効期間付きの事実と指定日時の推論) | `world.timeline`、`timeline.assert_type(id, type, valid_from:, valid_until:, source:)`、`assert_not_type`、`assert_not`、`set(id, prop, value, closed: false, ...)`、`remove(fact)` |
+| 履歴の参照と出典 | `timeline.base_world`、`facts`、`active_facts(at:)`、`source(id, name:, url:)`、`sources`、`without_source(id)`、`retract_source!(id)` |
+| 指定日時の推論と検査 | `timeline.world_at(at:)`、`reason(at:, previous: nil, strict_methods: false)`、`diff(from:, to:).events`、`validate(contract, during:, validate: nil, strict_methods: false).first_failure` |
+| 履歴の入出力 | `timeline.save(path)`、`schema.load_timeline(path)`、`timeline.to_turtle`（履歴）、`timeline.to_turtle(at:)`（指定日時）、`timeline.facts_to_turtle(at:)`、`world.facts_to_turtle`（明示事実と閉鎖） |
 | 修正候補 | `world.repairs(validate: nil, require_valid: true)`、結果の `conflicts`、`candidates`、`truncated?`、`trials` |
 | 契約を満たす修正 | `world.repairs_for(contract, add: [], retract: nil, require_valid: true)`、`violations`、`resolved?`、`candidates`、`recheck`、`apply_to` |
 | 修正の診断 | `report.explain_failure`、`report.diagnostics` の `stop_reason`、`eligible_count`、`excluded`、`rejected`、`examples`、`inference_counts` |

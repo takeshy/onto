@@ -21,6 +21,7 @@ require_relative "../examples/trays"
 require_relative "../examples/members"
 require_relative "../examples/shifts"
 require_relative "../examples/combinations"
+require_relative "../examples/timeline"
 
 module HermitComparison
   module_function
@@ -417,6 +418,7 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return ShopDemo::Shop.concepts.keys if name.start_with?("timeline-")
     return CombinationDemo::Menu.concepts.keys if name.start_with?("combination-")
     return CafeDemo::CafeOntology.concepts.keys if name.start_with?("negative-type-")
     return Codes.concepts.keys if name.start_with?("codes-")
@@ -477,6 +479,14 @@ module HermitComparison
 
     random = Random.new(seed)
     cases = { "regression" => regression }
+    # OWL-Time の履歴から Onto が選んだ明示事実に対して、各時点の OWL 帰結を比較する。
+    timeline = TimelineDemo.build
+    date = TimelineDemo::ChangeDate
+    cases["timeline-member"] = timeline.world_at(at: date - 1)
+    cases["timeline-expired"] = timeline.world_at(at: date)
+    timeline.assert_not_type(:aya, :Member, valid_from: date - 1)
+    cases["timeline-conflict"] = timeline.world_at(at: date - 1)
+    cases["timeline-denied"] = timeline.world_at(at: date)
     cases["combination-direct"] = CombinationDemo.world
     %w[open decided conflict].each do |mode|
       w = CombinationDemo::Menu.new_world

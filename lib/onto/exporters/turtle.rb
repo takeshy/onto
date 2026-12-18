@@ -100,6 +100,11 @@ module Onto
         facts(snapshot.schema, snapshot.records, snapshot.different_pairs, snapshot.asserted_identity_pairs)
       end
 
+      def facts_document(schema, body)
+        ["@prefix : <#{schema.prefix}> .", "@prefix owl: <http://www.w3.org/2002/07/owl#> .",
+         "", body].join("\n")
+      end
+
       def facts(schema, records, different_pairs, identities)
         lines = []
         records.each do |id, rec|

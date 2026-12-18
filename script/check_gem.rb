@@ -69,6 +69,8 @@ Dir.mktmpdir("onto-gem-") do |dir|
     ["provenance", nil, "[:menu, :supplier]"],
     ["combinations", nil, "special"],
     ["shop", nil, "valid = true"],
+    ["timeline", nil, "after = 650, unknown, false"],
+    ["timeline", "--turtle", "time:inXSDDate"],
     ["revision", nil, "merged order = 650, 13:00, 10"],
     ["guarantees", nil, "restored points = 10"],
     ["recovery", nil, "points before and after = 10 -> 15"],
