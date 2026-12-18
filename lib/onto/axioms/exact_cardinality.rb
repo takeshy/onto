@@ -19,6 +19,10 @@ module Onto
         @bounds.each { |bound| bound.each_consequence(ctx, id, membership, &block) }
       end
 
+      def saturation(ctx, id, value)
+        @bounds.last.saturation(ctx, id, value)
+      end
+
       def satisfied?(ctx, id)
         @bounds.all? { |bound| bound.satisfied?(ctx, id) }
       end

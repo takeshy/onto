@@ -166,7 +166,7 @@
 - `union_of(:A, :B, ...)` と `complement_of(:A)` を `equivalent_to` と `sub_class_of` の両方で使えます。引数は名前付き概念の Symbol です。和集合には異なる概念が 2 個以上必要です。順序や重複だけの変更はスキーマ差分になりません。候補の変更は `:reasoning` です。
 - 和集合と補集合の判定根拠は `:union_of` と `:complement_of` です。候補の絞り込みによる所属には `:union_member`、共通の祖先には `:union_ancestor`、補集合の否定からの所属には `:double_negation` を使います。`snapshot.disjoint_from?(id, type)` が真なら非所属を証明できています。
 - `data_some_values_from` と `data_all_values_from` を `equivalent_to` と `sub_class_of` の両方で使えます。整数には `gt:`、`gte:`、`lt:`、`lte:`、文字列には `min_length:`、`max_length:` または単独の `length:` を指定します。境界は整数です。空の範囲や型に合わない条件は定義時に `ArgumentError` になります。
-- 範囲条件の根拠は `:data_some_values_from` と `:data_all_values_from` で、`Evidence#object` は境界を表す凍結済みの Hash です。範囲から一意に導いた値の根拠は `:range_value` です。スキーマ比較では整数の `lt: 500` と `lte: 499` を同じ範囲として扱い、範囲の変更は `:reasoning` として報告します。JSON の保存形式に変更はありません。
+- 範囲条件の根拠は `:data_some_values_from` と `:data_all_values_from` で、`Evidence#object` は境界を表す凍結済みの Hash です。有限の値域から否定された値を除き、残りの候補数と必要数が一致したときは各値の `:range_value` から根拠をたどれます。スキーマ比較では整数の `lt: 500` と `lte: 499` を同じ範囲として扱い、範囲の変更は `:reasoning` として報告します。JSON の保存形式に変更はありません。
 - `min_cardinality`、`max_cardinality`、`exact_cardinality` に `is_a: :Drink` のように対象の概念を指定できます。`sub_class_of` と `equivalent_to` の両方で使えます。型の指定を変えたときのスキーマ差分は `:reasoning` です。JSON の保存形式に変更はありません。
 - 個数制約の `Evidence#object` は名前付き概念の指定時に `{ count: 2, is_a: :Drink }` の形で、指定を省略すると整数です。個数から導いた型・同一性・相異性は `evidence`、`identity_evidence`、`difference_evidence` で確認できます。
 - `world.assert_same!(a, b)` と `world.retract_same!(a, b)` で個体の同一性を明示・撤回できます。`world.asserted_identity_pairs` と `snapshot.asserted_identity_pairs` は直接の宣言を返し、`diff` の `added_asserted_identity_pairs` と `removed_asserted_identity_pairs` は宣言の変更を返します。同一性の宣言は JSON の `same` に保存します。Turtle の事実の入出力では `owl:sameAs` を使用します。
@@ -175,6 +175,7 @@
 - オブジェクトプロパティに `sub_property_of`、`symmetric: true`、`property_chain` を指定できます。`relation_evidence` の根拠に `:sub_property`、`:symmetric`、`:property_chain` が加わります。連鎖の `premises` は始点から終点までの順です。これらの規則の変更はスキーマ差分で `:reasoning` に分類します。
 - `sub_class_of` に制約を渡して必要条件を指定できます。既存の `equivalent_to has_value(...)` も、型に所属していれば値を導出します。特に明示型を与えているデータでは、追加の値や型、閉鎖との矛盾、`multiple: false` の複数値エラーを確認してください。
 - `snapshot.value_evidence(id, prop, value)` は正規化済みの値（参照・語彙は Symbol、リテラルはその値）の根拠を返し、値がなければ `nil` を返します。`has_value` で追加した値の根拠は `:required_value` です。
+- 下位プロパティの存在と上位の一意な参照先から導いた辺の根拠は `:required_reference` です。既知の参照先が上限を満たし、候補がそれらと別個体である場合、`negative_evidence` は `:reference_limit` を返します。型を指定した上限は、その候補も指定の型に属するときだけ適用します。
 - `all_values_from(:items, is_a: :Book)` を使用できます。既知の参照先に必要な型を付けた根拠は `:universal_type`、閉鎖された全要素の所属を確認した根拠は `:all_values_from` です。
 - 編集中の参照は Symbol です。スナップショットでは登録済みの参照を同じスナップショットの個体に解決します。再推論後も以前の型・メソッド・値は保持されます。
 - 保存と Turtle 出力は明示した事実を使います。推論の修正で同じ入力に対する型やメソッドが増減することがあります。更新時は代表的な入力で分類と業務上の検証結果を確認してください。

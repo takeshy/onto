@@ -40,7 +40,7 @@ module Onto
       end
 
       # 全称条件で絞っても候補が複数あれば、特定の値を作らない。
-      def required_value(ctx, id, membership)
+      def each_required_value(ctx, id, membership)
         return unless some?
         return if witness(ctx, id)
 
@@ -48,12 +48,12 @@ module Onto
         limits = ctx.data_bounds(id, prop)
         single = limits.upper == 1 && !some.empty?
         all.concat(some) if single
-        value = @range.unique_value(allowed(all).intersect(@range.interval))
-        return if value.nil?
+        candidates = candidates_for(ctx, id, all)
+        return unless candidates.capacity == 1
 
-        facts = [requirement(membership), *premises(ctx, id, all)]
+        facts = [requirement(membership), *premises(ctx, id, all), *candidates.proofs]
         facts.concat(limits.upper_proofs) if single
-        Evidence.new(:range_value, id, @prop, value, facts)
+        candidates.each { |value| yield Evidence.new(:range_value, id, @prop, value, facts) }
       end
 
       def each_violation(ctx, id)
@@ -66,7 +66,6 @@ module Onto
 
       private def violations(ctx, id)
         all, some = restrictions(ctx, id)
-        bounds = allowed(all).intersect(@range.interval)
         if some?
           limits = ctx.data_bounds(id, prop)
           known = values(ctx, id).uniq
@@ -74,13 +73,14 @@ module Onto
             facts = limits.upper_proofs + known.map { |v| ctx.value_evidence(id, prop, v) }
             return [Evidence.new(:data_limit, id, prop, description, facts)]
           end
-          if limits.upper == 1 && !some.empty? && allowed(all + some).intersect(@range.interval).empty?
-            facts = limits.upper_proofs + premises(ctx, id, all + some)
-            return [Evidence.new(:empty_range, id, prop, @range.facets, facts)]
-          end
-          return [] unless bounds.empty?
+          single = limits.upper == 1 && !some.empty?
+          all.concat(some) if single
+          candidates = candidates_for(ctx, id, all)
+          return [] unless candidates.capacity == 0
 
-          return [Evidence.new(:empty_range, id, @prop, @range.facets, premises(ctx, id, all))]
+          facts = premises(ctx, id, all) + candidates.proofs
+          facts.concat(limits.upper_proofs) if single
+          return [Evidence.new(:empty_range, id, @prop, @range.facets, facts)]
         end
 
         errors = values(ctx, id).filter_map do |value|
@@ -89,9 +89,11 @@ module Onto
           Evidence.new(:outside_range, id, @prop, @range.facets, [ctx.value_evidence(id, @prop, value)])
         end
         some.each do |type, rule|
-          next unless bounds.intersect(rule.range.interval).empty?
+          candidates = candidates_for(ctx, id, [[type, rule], *all])
+          next unless candidates.capacity == 0
 
-          errors << Evidence.new(:incompatible_range, id, @prop, @range.facets, premises(ctx, id, [[type, rule], *all]))
+          facts = premises(ctx, id, [[type, rule], *all]) + candidates.proofs
+          errors << Evidence.new(:incompatible_range, id, @prop, @range.facets, facts)
         end
         errors
       end
@@ -159,6 +161,11 @@ module Onto
 
       def allowed(all)
         all.reduce(@range.unrestricted) { |bounds, (_, rule)| bounds.intersect(rule.range.interval) }
+      end
+
+      def candidates_for(ctx, id, all)
+        bounds = allowed(all).intersect(@range.interval)
+        DataBounds::Candidates.new(@range.type, bounds, ctx.data_negatives(id, prop))
       end
 
       def premises(ctx, id, rules)

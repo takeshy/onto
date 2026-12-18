@@ -23,6 +23,7 @@ require_relative "../examples/shifts"
 require_relative "../examples/combinations"
 require_relative "../examples/timeline"
 require_relative "../examples/classification"
+require_relative "../examples/forced_values"
 
 module HermitComparison
   module_function
@@ -53,6 +54,35 @@ module HermitComparison
     end
     world.assert_same!(*ids.sample(2, random: random)) if random.rand(3).zero?
     world
+  end
+
+  def generate_values(random)
+    world = ForcedValuesDemo::Orders.new_world
+    %i[aya bob].shuffle(random: random).each { |id| world.individual(id) }
+    world.assert_different!(:aya, :bob) if random.rand(2).zero?
+    types = %i[Main PaidKnown TwoPrices].select { random.rand(4).positive? }
+    order = world.individual(:order, type: [:Order, *types])
+    order.buyer = %i[aya bob].sample(random: random) if random.rand(4).positive?
+    [false, true].sample(random.rand(2), random: random).each { |v| order.assert_not!(:paid, v) }
+    order.assert_not!(:price, random.rand(499..501)) if random.rand(4).positive?
+    world
+  end
+
+  # 各問い合わせを明示事実とは別ファイルで渡す。値はタブ・改行を含まない固定の候補。
+  def value_queries(name)
+    case name
+    when /^values-/
+      { paid: [false, true], price: (498..502).to_a, buyer: %i[aya bob], main_buyer: %i[aya bob] }
+        .flat_map { |prop, values| values.map { |v| [:order, prop, v] } }
+    when /^codes-/
+      %i[a b c].flat_map do |id|
+        (0..5).map { |v| [id, :code, v] } + [true, false].map { |v| [id, :enabled, v] }
+      end
+    when /^literal-/
+      %w[A B C].map { |v| [:coffee, :label, v] } + [480, 500, 550].map { |v| [:coffee, :price, v] }
+    else
+      []
+    end
   end
 
   def regression
@@ -419,6 +449,7 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return %i[AyaMain BobBuyer Has500 Paid] if name.start_with?("values-")
     return ClassificationDemo::Menu.concepts.keys if name.start_with?("literal-")
     return ShopDemo::Shop.concepts.keys if name.start_with?("timeline-")
     return CombinationDemo::Menu.concepts.keys if name.start_with?("combination-")
@@ -441,11 +472,14 @@ module HermitComparison
     []
   end
 
-  def classify(world, exclusions: [])
+  def classify(world, exclusions: [], queries: [])
     snap = world.reason
     raise "Turtle differs from original facts" unless snap.to_turtle == world.to_turtle
 
     rows = snap.types_map.flat_map { |id, types| types.map { |type| "#{id} #{type}" } }
+    queries.each do |id, prop, value|
+      rows << "value #{id} #{prop} #{value} #{snap.classify_value(id, prop, value)}"
+    end
     unless exclusions.empty?
       snap.records.each_key do |id|
         exclusions.each { |type| rows << "#{id} not #{type}" if snap.classify(id, type) == :refuted }
@@ -555,6 +589,15 @@ module HermitComparison
 
     random = Random.new(seed)
     cases = { "regression" => regression }
+    cases["values-required"] = ForcedValuesDemo.world
+    cases["values-unknown"] = ForcedValuesDemo.world
+    cases["values-unknown"].retract_different!(:aya, :bob)
+    cases["values-unknown"].retract_not!(:order, :paid, false)
+    cases["values-unknown"].retract_not!(:order, :price, 501)
+    cases["values-conflict"] = ForcedValuesDemo.world
+    cases["values-conflict"].assert_not!(:order, :paid, true)
+    values = Random.new(seed)
+    count.times { |i| cases["values-#{i}"] = generate_values(values) }
     cases["schema-classes"] = ClassificationDemo::Menu.new_world
     schemas = Random.new(seed)
     count.times { |i| cases["schema-#{i}"] = generate_schema(schemas, i).new_world }
@@ -880,18 +923,24 @@ module HermitComparison
         File.binwrite(file, world.to_turtle)
         types = exclusion_types(name)
         File.binwrite("#{file}.exclusions", types.join("\n")) unless types.empty?
+        queries = value_queries(name).map do |id, prop, value|
+          [world.schema.prefix, id, prop, world.schema.property!(prop).type, value].join("\t")
+        end
+        File.binwrite("#{file}.values", queries.join("\n")) unless queries.empty?
       end
       mvn = Gem.win_platform? ? "mvn.cmd" : "mvn"
       pom = File.expand_path("../test/hermit/pom.xml", __dir__)
       system({ "ONTO_HERMIT_DIR" => dir }, mvn, "-B", "-ntp", "-q", "-f", pom, "compile", "exec:java", exception: true)
 
       conflicts = 0
+      checked_values = 0
       failures = cases.filter_map do |name, world|
         expected = File.readlines(File.join(dir, "#{name}.ttl.result"), chomp: true, encoding: "UTF-8").sort
+        checked_values += expected.count { |row| row.start_with?("value ") }
         actual = if name.start_with?("schema-")
                    classify_schema(world.schema)
                  else
-                   classify(world, exclusions: exclusion_types(name))
+                   classify(world, exclusions: exclusion_types(name), queries: value_queries(name))
                  end
         conflicts += 1 if expected == ["INCONSISTENT"]
         next if actual == expected
@@ -905,8 +954,8 @@ module HermitComparison
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
            "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} " \
            "bundles=#{count} review=#{count} picks=#{count} trays=#{count} members=#{count} shifts=#{count} " \
-           "codes=#{count} schemas=#{count} total=#{cases.size} " \
-           "inconsistent=#{conflicts} mismatches=#{failures.size}"
+           "codes=#{count} schemas=#{count} values=#{count} total=#{cases.size} " \
+           "value_checks=#{checked_values} inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")
         warn cases.fetch(failures.first.split(':').first).to_turtle

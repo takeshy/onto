@@ -14,7 +14,7 @@ module Onto
 
         @maximum = maximum
         @overflow = MinCardinality.new(@prop, maximum + 1, **options)
-        @full = MinCardinality.new(@prop, maximum, **options) if @qualifier
+        @full = MinCardinality.new(@prop, maximum, **options)
         freeze
       end
 
@@ -26,7 +26,22 @@ module Onto
         proof_for(id, [limit(ctx, id)])
       end
 
-      # 既知の対象のうち、この値とは別個体だと証明できるものだけで上限に達するか。
+      # 参照自体の否定と、参照先の型の否定で同じ証拠を使う。
+      def saturation(ctx, id, value, known = matching_values(ctx, id))
+        return if known.size < @maximum
+
+        differences = {}
+        known.each do |other|
+          proof = ctx.difference_evidence(value, other)
+          differences[other] = proof if proof
+        end
+        return if differences.size < @maximum
+
+        selected = differences.keys
+        full = @full.witness_evidence(ctx, id, selected) { |ids| selected = ids }
+        [full, *differences.values_at(*selected)] if full
+      end
+
       def each_consequence(ctx, id, membership)
         return unless @qualifier
 
@@ -41,12 +56,10 @@ module Onto
           next unless ctx.records.key?(value)
           next if Filler.exclusion(ctx, value, @qualifier)
 
-          distinct = known.select { |other| ctx.different?(value, other) }
-          full = @full.witness_evidence(ctx, id, distinct)
+          full = saturation(ctx, id, value, known)
           next unless full
 
-          reasons = [proof_for(id, [membership]), ctx.value_evidence(id, @prop, value), full]
-          distinct.each { |other| reasons << ctx.difference_evidence(value, other) }
+          reasons = [proof_for(id, [membership]), ctx.value_evidence(id, @prop, value), *full]
           # 和集合の外ならすべての枝の外、補集合の外なら元の型に属する。
           if Filler.restriction?(@qualifier)
             rule = DeniedRestriction.new(@qualifier)

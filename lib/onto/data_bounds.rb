@@ -3,14 +3,42 @@
 module Onto
   # スキーマ検査と個体の推論で同じ上下限を使う。証明には採用した境界の根拠を残す。
   class DataBounds
-    attr_reader :lower, :upper, :lower_proofs, :upper_proofs, :unique_value, :range_proofs
+    # 区間は展開せず、値域内の否定だけを一度ずつ差し引く。
+    class Candidates
+      attr_reader :capacity, :proofs
 
-    def initialize(spec, id, values, rules)
+      def initialize(type, interval, negatives)
+        @domain = if interval&.empty?
+                    []
+                  elsif type == :boolean
+                    [false, true]
+                  elsif type == :integer && interval&.lower && interval.upper
+                    interval.lower..interval.upper
+                  elsif type == :string && interval&.upper == 0
+                    [""]
+                  end
+        excluded = {}
+        if @domain
+          negatives.each { |edge| excluded[edge.object] = edge if @domain.include?(edge.object) }
+          @capacity = @domain.size - excluded.size
+        end
+        @excluded = excluded.freeze
+        @proofs = excluded.values.freeze
+        freeze
+      end
+
+      def each
+        @domain.each { |v| yield v unless @excluded.key?(v) }
+      end
+    end
+
+    attr_reader :lower, :upper, :lower_proofs, :upper_proofs, :range_proofs, :candidates
+
+    def initialize(spec, id, values, rules, negatives = [])
       @lower = values.size
       @lower_proofs = values.values.compact
       @upper_proofs = []
       limit(1, [Evidence.new(:functional, id, spec.name, 1)]) if spec.functional
-      limit(2, [Evidence.new(:boolean_limit, id, spec.name, 2)]) if spec.type == :boolean
       ranges = []
       rules.each do |rule, proof|
         case rule
@@ -25,22 +53,11 @@ module Onto
           end
         end
       end
-      unless ranges.empty?
-        interval = ranges.map(&:first).reduce(&:intersect)
-        @range_proofs = ranges.map(&:last).freeze
-        if interval.lower && interval.lower == interval.upper
-          @unique_value = interval.lower if spec.type == :integer
-          @unique_value = "" if spec.type == :string && interval.lower.zero?
-        end
-        capacity = if interval.empty?
-                     0
-                   elsif spec.type == :integer && interval.lower && interval.upper
-                     interval.upper - interval.lower + 1
-                   elsif spec.type == :string && interval.upper == 0
-                     1
-                   end
-        limit(capacity, @range_proofs) if capacity
-      end
+      @candidates = Candidates.new(spec.type, ranges.map(&:first).reduce(&:intersect), negatives)
+      @range_proofs = ranges.map(&:last)
+      @range_proofs << Evidence.new(:boolean_limit, id, spec.name, 2) if spec.type == :boolean
+      @range_proofs.concat(@candidates.proofs).freeze
+      limit(@candidates.capacity, @range_proofs) if @candidates.capacity
       @lower_proofs.freeze
       @upper_proofs.freeze
       freeze

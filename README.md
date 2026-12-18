@@ -2021,6 +2021,33 @@ concept(:SingleLabel) { equivalent_to data_max_cardinality(:label, 1) }
 
 型が要求する最小・最大個数、存在制約、全称制約による有限の整数範囲、真偽値の上限 2 も判定に使います。リテラルを `close_property!` で閉じることはできません。個数はプロパティ全体について数えます。[OWL 2 の RDF 対応表](https://www.w3.org/TR/owl2-mapping-to-rdf/) に従い `owl:FunctionalProperty`、`owl:minCardinality`、`owl:maxCardinality`、`owl:cardinality` を出力します。
 
+### 候補と必要数から値を確定する
+
+[注文の例](examples/forced_values.rb) は `ruby -Ilib examples/forced_values.rb` で実行できます。
+
+```ruby
+require_relative "examples/forced_values"
+
+w = ForcedValuesDemo.world
+before = w.reason
+before[:order].receipt                          # => "支払い済み"
+before[:order].price                            # => [499, 500]
+before[:order].main_buyer.id                    # => :aya
+before.classify_value(:order, :buyer, :bob)     # => :refuted
+
+w.retract_not!(:order, :paid, false)
+after = w.reason(previous: before)
+after.classify_value(:order, :paid, true)       # => :unknown
+after[:order].respond_to?(:receipt)              # => false
+before[:order].receipt                           # => "支払い済み"
+```
+
+- 支払い状態は真偽値をちょうど一つ持ちます。`false` を否定すると `true` が確定し、`Paid` のメソッドを使えます。両方を否定すると不整合です。値の存在が保証されていなければ、両方の否定と値がない状態は両立します。
+- 価格は 499〜501 の整数で、異なる値が最低二つ必要です。501 を否定すると 499 と 500 が確定します。全称制約はすべての値を絞り込み、存在制約はその条件を満たす値だけを絞り込みます。候補を数えられるのは真偽値、両端が定まる整数区間、空文字列だけを許す文字数条件です。
+- 主購入者 `main_buyer` は必須で、上位の `buyer` は最大一人です。既知の購入者が `:aya` なので、主購入者も `:aya` です。`:bob` が別人だと証明できるため、購入者が `:bob` であることを否定できます。ID の違いだけなら未確定です。
+
+推論した値は `snapshot.value_evidence`、否定の根拠は `snapshot.negative_evidence` で確認できます。推論で補った値や否定は明示事実の Turtle に追加されません。
+
 ### 最小個数制約
 
 `min_cardinality(:ingredients, 2)` は、材料のうち互いに別個体だと確認できるものが少なくとも二つあれば、未閉鎖でも成立します。既知の型の必要条件が同じかそれ以上の最小個数を保証する場合も成立します。存在制約は最小個数 1 を保証します。対象はオブジェクトプロパティで、個数には 0 以上の整数を指定します。
@@ -2435,7 +2462,9 @@ bundle exec rake build
 
 JDK 17 と Maven を使える環境で `bundle exec rake hermit` を実行します。初回は Maven が HermiT 1.4.5.519 などを取得します。通常のテストと gem の利用には Java は不要です。
 
-全称制約の含意、複数の商品に共通する材料、会員資格の期限前後に選ばれた事実などの固定例 107 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コードの例と、定義を変えた小さなスキーマを各 64 件生成します（合計 1,323 件）。`COUNT` はそれぞれの生成件数です。
+全称制約の含意、複数の商品に共通する材料、会員資格の期限前後に選ばれた事実などの固定例 110 件に加え、既定では乱数シード 1729 でカフェ、原料、注文、会員、セットメニュー、価格、注文方法、飲み比べセット、2 杯割引、地元産の豆、注文と材料、セット注文、注文確認、特典、トレイ、会員照合、シフト、商品コード、値が確定する注文の例と、定義を変えた小さなスキーマを各 64 件生成します（合計 1,390 件）。`COUNT` はそれぞれの生成件数です。
+
+注文の支払い状態・価格・購入者、商品コード・有効フラグ、価格・ラベルの候補は、値ごとに `classify_value` の三値を比較します。HermiT では個体がその値を持つという条件と、その補集合をそれぞれ検査します。どちらも可能なら未確定です。問い合わせの候補は検査用の別ファイルで渡すため、Turtle の事実は増えません。
 
 [分類の例](examples/classification.rb) と生成したスキーマでは、所属不能、全概念間の包含、排他性を HermiT と照合します。包含は子と親の補集合との積集合、排他性は 2 概念の積集合が空かどうかで判定します。両方向の包含が成立すれば同値です。生成時には定義順、価格の範囲、個数、機能性、排他宣言を変えます。さらに各概念を明示した個体を独立した World に作り、型の三値判定や不整合がスキーマの判定と一致することを確認します。
 

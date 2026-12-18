@@ -79,7 +79,7 @@ module Onto
     end
 
     # 上限 1 と既知の辺を組み合わせる。上限だけでは参照先を追加しない。
-    def each_single_target(id, prop, except: nil)
+    def each_single_target(id, prop, except: nil, registered_only: true)
       @schema.super_properties_of(prop).each do |name|
         raw = property_value(id, name)
         next if raw.nil?
@@ -89,7 +89,7 @@ module Onto
         next unless limit
 
         Array(raw).uniq.each do |target|
-          value = registered_alias(target)
+          value = registered_only ? registered_alias(target) : target
           next unless value
 
           facts = [limit, value_evidence(id, name, target)]
@@ -215,6 +215,32 @@ module Onto
       @relations.negatives.proof(id, prop, value)
     end
 
+    # 上位の上限を埋める値の全てと、追加候補との相異性を証明する。
+    def reference_limit(id, prop, value)
+      each_single_target(id, prop, registered_only: false) do |other, facts|
+        difference = difference_evidence(other, value)
+        return Evidence.new(:reference_limit, id, prop, value, [*facts, difference]) if difference
+      end
+
+      supers = @schema.super_properties_of(prop)
+      each_size_rule(id) do |rule, source|
+        next unless rule.respond_to?(:maximum) && supers.include?(rule.prop)
+        next if !rule.qualifier && rule.maximum <= 1
+
+        facts = [rule.requirement(source)]
+        if rule.qualifier
+          target = registered_alias(value)
+          next unless target && Axioms::Filler.matches?(self, target, rule.qualifier)
+
+          facts << identity_evidence(value, target) if value != target
+          facts << Axioms::Filler.proof(self, target, rule.qualifier)
+        end
+        full = rule.saturation(self, id, value)
+        return Evidence.new(:reference_limit, id, prop, value, facts + full) if full
+      end
+      nil
+    end
+
     def relation_evidence(id, prop, value)
       @schema.object_property!(prop)
       value_evidence(id, prop, value)
@@ -274,7 +300,11 @@ module Onto
           rules << [rule, rule.requirement(evidence(id, type))]
         end
       end
-      DataBounds.new(@schema.property!(prop), id, values, rules)
+      DataBounds.new(@schema.property!(prop), id, values, rules, data_negatives(id, prop))
+    end
+
+    def data_negatives(id, prop)
+      @relations.negatives.data_edges(id)&.select { |edge| edge.predicate == prop } || []
     end
 
     def denial_evidence(id, rule)

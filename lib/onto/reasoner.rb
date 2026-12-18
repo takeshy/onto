@@ -52,6 +52,7 @@ module Onto
         rules.concat(data)
         some = meta.requirements.grep(Axioms::SomeValuesFrom)
         counts = meta.requirements.grep(Axioms::Cardinality)
+        rules.concat((some + counts).select { |rule| needs_reference?(rule) })
         data_counts = meta.requirements.grep(Axioms::DataCardinality)
         rules.concat(data_counts.select(&:requires_value?))
         with_domain = (data + some + (counts + data_counts).select(&:requires_value?)).select do |rule|
@@ -484,21 +485,42 @@ module Onto
       denied
     end
 
+    def needs_reference?(rule)
+      Axioms::Filler.minimum(rule) == 1 && !@schema.property!(rule.prop).super_properties.empty?
+    end
+
+    # 下位の辺の存在と、上位で一意に定まる対象の両方が必要。
+    def each_required_value(id, rule, membership, &block)
+      return rule.each_required_value(self, id, membership, &block) if rule.respond_to?(:each_required_value)
+      return unless Axioms::Filler.counted?(rule) && needs_reference?(rule)
+
+      prop = rule.prop
+      return unless Array(property_value(id, prop)).empty?
+
+      each_single_target(id, prop, registered_only: false) do |target, facts|
+        yield Evidence.new(:required_reference, id, prop, target, [rule.requirement(membership), *facts])
+        return
+      end
+      each_closed_bound(id, prop, 1, Axioms::Filler.scope(rule)) do |bound, candidates|
+        next unless candidates.one?
+
+        yield Evidence.new(:required_reference, id, prop, candidates.first, [rule.requirement(membership), bound])
+        return
+      end
+    end
+
     def required_values(rules)
       additions = {}
+      collect = lambda do |proof|
+        additions[[proof.subject, proof.predicate, proof.object]] ||= proof
+      end
       @restrictions.each do |id, entries|
-        entries.each_value do |rule, membership|
-          next unless rule.respond_to?(:required_value)
-
-          proof = rule.required_value(self, id, membership)
-          additions[[id, proof.predicate, proof.object]] ||= proof if proof
-        end
+        entries.each_value { |rule, membership| each_required_value(id, rule, membership, &collect) }
       end
       @types_map.each do |id, types|
         types.each do |type|
           rules[type]&.each do |rule|
-            proof = rule.required_value(self, id, evidence(id, type))
-            additions[[id, proof.predicate, proof.object]] ||= proof if proof
+            each_required_value(id, rule, evidence(id, type), &collect)
           end
         end
       end

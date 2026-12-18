@@ -40,11 +40,11 @@ module Onto
       end
 
       # 下位語を含む選択肢が複数ある場合、どれか一つを選ぶことはできない。
-      def required_value(ctx, id, membership)
+      def each_required_value(ctx, id, membership)
         return unless @candidates.size == 1
         return if satisfied?(ctx, id)
 
-        Evidence.new(:required_value, id, @prop, @value, [membership])
+        yield Evidence.new(:required_value, id, @prop, @value, [membership])
       end
 
       def evidence(ctx, id)
@@ -104,6 +104,9 @@ module Onto
 
         limit = ctx.required_upper_bound(id, @prop, 0)
         return Evidence.new(:impossible_value, id, @prop, @value, [limit]) if limit
+
+        full = ctx.reference_limit(id, @prop, @value)
+        return full if full
 
         # 一覧が開いていても、要求する個体が全称制約に反すれば追加できない。
         if (known = ctx.registered_alias(@value))

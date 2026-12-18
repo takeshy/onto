@@ -53,13 +53,6 @@ module Onto
         @interval.include?(@type == :string ? value.length : value)
       end
 
-      def unique_value(bounds)
-        return unless bounds.lower && bounds.lower == bounds.upper
-        return bounds.lower if @type == :integer
-
-        "" if bounds.lower.zero?
-      end
-
       def self.describe(facets)
         facets.map do |key, n|
           case key

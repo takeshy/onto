@@ -91,6 +91,8 @@ module Onto
       when :excluded_candidates then ":#{subject} の :#{predicate} では :#{object} とその下位語がすべて否定されています。"
       when :property_difference then ":#{predicate} の肯定と否定から :#{subject} と :#{object} は別個体です。"
       when :required_value then "has_value により :#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
+      when :required_reference then ":#{subject} の :#{predicate} は必須で、上位の制約から参照先は :#{object} に限られます。"
+      when :reference_limit then "反例: :#{subject} の :#{predicate} は上限に達しており、:#{object} は追加できません。"
       when :range_value then "範囲条件から :#{subject} の :#{predicate} に #{object.inspect} が必要です。"
       when :data_count then ":#{subject} は#{Axioms::Filler.describe(object)}を満たします。"
       when :data_excess then "反例: :#{predicate} の異なる値が上限 #{object} 個を超えます。"

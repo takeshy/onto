@@ -19,7 +19,7 @@ task :benchmark do
   ruby "-Ilib", "benchmark/reason.rb"
 end
 
-desc "Compare types, object properties and consistency with HermiT (requires JDK 17 and Maven)"
+desc "Compare types, property values and consistency with HermiT (requires JDK 17 and Maven)"
 task :hermit do
   ruby "-Ilib", "script/check_hermit.rb"
 end

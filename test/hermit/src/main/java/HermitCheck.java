@@ -6,7 +6,12 @@ import org.semanticweb.HermiT.ReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.io.FileDocumentSource;
 import org.semanticweb.owlapi.formats.TurtleDocumentFormat;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLClassExpression;
+import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLOntologyLoaderConfiguration;
+import org.semanticweb.owlapi.reasoner.OWLReasoner;
+import org.semanticweb.owlapi.vocab.OWL2Datatype;
 
 // One process, one independent ontology and reasoner per test case.
 public final class HermitCheck {
@@ -16,6 +21,39 @@ public final class HermitCheck {
             for (Path file : paths.filter(p -> p.toString().endsWith(".ttl")).sorted().toList()) {
                 check(file);
             }
+        }
+    }
+
+    private static void checkValues(Path file, OWLDataFactory factory, OWLReasoner reasoner,
+                                    Set<String> rows) throws Exception {
+        var queries = file.resolveSibling(file.getFileName() + ".values");
+        if (!Files.exists(queries)) return;
+        for (String line : Files.readAllLines(queries)) {
+            String[] fields = line.split("\t", -1);
+            String prefix = fields[0], subject = fields[1], name = fields[2], type = fields[3], value = fields[4];
+            var singleton = factory.getOWLObjectOneOf(factory.getOWLNamedIndividual(IRI.create(prefix + subject)));
+            var property = IRI.create(prefix + name);
+            OWLClassExpression condition;
+            if (type.equals("object")) {
+                condition = factory.getOWLObjectHasValue(factory.getOWLObjectProperty(property),
+                        factory.getOWLNamedIndividual(IRI.create(prefix + value)));
+            } else {
+                var datatype = switch (type) {
+                    case "integer" -> OWL2Datatype.XSD_INTEGER;
+                    case "boolean" -> OWL2Datatype.XSD_BOOLEAN;
+                    case "string" -> OWL2Datatype.XSD_STRING;
+                    default -> throw new IllegalArgumentException(type);
+                };
+                condition = factory.getOWLDataHasValue(factory.getOWLDataProperty(property),
+                        factory.getOWLLiteral(value, datatype));
+            }
+            // Both hypotheses can be consistent under the open-world assumption.
+            boolean possible = reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(singleton, condition));
+            boolean optional = reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(
+                    singleton, factory.getOWLObjectComplementOf(condition)));
+            if (!possible && !optional) throw new IllegalStateException(line);
+            String state = !possible ? "refuted" : !optional ? "entailed" : "unknown";
+            rows.add("value " + subject + " " + name + " " + value + " " + state);
         }
     }
 
@@ -51,6 +89,7 @@ public final class HermitCheck {
             } else {
                 var properties = ontology.getObjectPropertiesInSignature();
                 var factory = manager.getOWLDataFactory();
+                checkValues(file, factory, reasoner, rows);
                 var individuals = ontology.getIndividualsInSignature();
                 var exclusions = file.resolveSibling(file.getFileName() + ".exclusions");
                 Set<String> checks = Files.exists(exclusions) ? Set.copyOf(Files.readAllLines(exclusions)) : Set.of();

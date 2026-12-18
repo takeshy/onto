@@ -31,14 +31,19 @@ module Onto
       def satisfied?(ctx, id) = !evidence(ctx, id).nil?
       def requirement(membership) = Evidence.new(:data_count, membership.subject, prop, schema_key, [membership])
 
-      def required_value(ctx, id, membership)
-        return unless requires_value? && Array(ctx.property_value(id, prop)).empty?
+      def each_required_value(ctx, id, membership)
+        return unless requires_value?
 
         bounds = ctx.data_bounds(id, prop)
-        return if bounds.unique_value.nil?
+        return unless bounds.candidates.capacity == minimum
+
+        known = Array(ctx.property_value(id, prop)).to_set
+        return if known.size >= minimum
 
         facts = [requirement(membership), *bounds.range_proofs]
-        Evidence.new(:range_value, id, prop, bounds.unique_value, facts)
+        bounds.candidates.each do |value|
+          yield Evidence.new(:range_value, id, prop, value, facts) unless known.include?(value)
+        end
       end
 
       def covered_by?(bounds)
