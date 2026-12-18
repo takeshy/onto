@@ -119,7 +119,7 @@ class CardinalityTest < Minitest::Test
         end
       end
     end
-    [{ type: :boolean, functional: true }, { functional: :yes }].each do |options|
+    [{ type: :boolean, inverse_functional: true }, { functional: :yes }].each do |options|
       assert_raises(ArgumentError) do
         Onto.define(prefix: "urn:bad:") { concept(:Product) { property :flag, **options } }
       end

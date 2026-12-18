@@ -5,7 +5,7 @@ module Onto
   class DefinitionIndex
     attr_reader :definitions, :size_rules, :universal_rules
 
-    def initialize(concepts)
+    def initialize(concepts, properties)
       @size_rules, @universal_rules = {}, {}
       concepts.each do |meta|
         sizes = meta.requirements.select { |rule| Axioms::Filler.counted?(rule) }
@@ -18,10 +18,11 @@ module Onto
       @definitions = concepts.select { |meta| !meta.axioms.empty? || meta.refutable? }.freeze
       @mixed = concepts.any? { |meta| meta.requirements.any? { |rule| Axioms::Filler.mixed?(rule) } }
       # 全称のデータ範囲は値が未登録でも has_value の反例になる。
-      bounded = Set.new
+      bounded = properties.values.select { |spec| spec.literal? && spec.functional }.map(&:name).to_set
       @definitions.each do |meta|
         meta.requirements.each do |rule|
           bounded << rule.prop if rule.is_a?(Axioms::DataValuesFrom) && !rule.some?
+          bounded << rule.prop if rule.is_a?(Axioms::DataCardinality) && rule.maximum
         end
       end
 

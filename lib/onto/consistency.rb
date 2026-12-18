@@ -8,7 +8,17 @@ module Onto
     def check_consistency!(has_closures)
       conflicts = @relations.negatives.conflicts.dup
       check_identities(conflicts)
+      functional = @schema.properties.values.select { |p| p.literal? && p.functional }
       @types_map.each do |id, types|
+        functional.each do |spec|
+          values = Array(property_value(id, spec.name)).uniq
+          next unless values.size > 1
+
+          facts = [Evidence.new(:functional, id, spec.name, 1)]
+          values.each { |value| facts << value_evidence(id, spec.name, value) }
+          message = ":#{id} の :#{spec.name} は functional ですが、異なる値 #{values.inspect} があります。"
+          conflicts << Conflict.build(:functional, id, message, facts)
+        end
         check_closures(id, conflicts) if has_closures
         @expressions[id]&.each_value do |rule, proof|
           check_requirement(id, rule, proof, conflicts)

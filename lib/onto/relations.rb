@@ -48,7 +48,7 @@ module Onto
       graph.each do |prop, edges|
         spec = schema.property!(prop)
         edges.each do |id, targets|
-          @functional_groups << targets.values.freeze if spec.functional && targets.size > 1
+          @functional_groups << targets.values.freeze if spec.object? && spec.functional && targets.size > 1
           unless records.key?(id)
             # 未登録の始点は投影しない。登録済みの終点に対する range は有効。
             if spec.range

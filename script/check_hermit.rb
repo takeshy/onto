@@ -22,6 +22,7 @@ require_relative "../examples/members"
 require_relative "../examples/shifts"
 require_relative "../examples/combinations"
 require_relative "../examples/timeline"
+require_relative "../examples/classification"
 
 module HermitComparison
   module_function
@@ -418,6 +419,7 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return ClassificationDemo::Menu.concepts.keys if name.start_with?("literal-")
     return ShopDemo::Shop.concepts.keys if name.start_with?("timeline-")
     return CombinationDemo::Menu.concepts.keys if name.start_with?("combination-")
     return CafeDemo::CafeOntology.concepts.keys if name.start_with?("negative-type-")
@@ -474,11 +476,25 @@ module HermitComparison
     ["INCONSISTENT"]
   end
 
+  def classify_schema(schema)
+    taxonomy = schema.taxonomy
+    rows = taxonomy.unsatisfiable_concepts.map { |type| "#{type} empty" }
+    schema.concepts.keys.permutation(2) do |a, b|
+      rows << "#{a} sub #{b}" if taxonomy.subsumption(a, b) == :entailed
+    end
+    rows.sort
+  end
+
   def run(seed, count)
     raise ArgumentError, "COUNT must be positive" unless count.positive?
 
     random = Random.new(seed)
     cases = { "regression" => regression }
+    cases["schema-classes"] = ClassificationDemo::Menu.new_world
+    { low: [480, ["A", "A"]], high: [550, ["A", "B"]], conflict: [[480, 550], []] }.each do |key, (price, labels)|
+      w = cases["literal-#{key}"] = ClassificationDemo::Menu.new_world
+      w.individual(:coffee) { |item| item.price = price; item.label = labels }
+    end
     # OWL-Time の履歴から Onto が選んだ明示事実に対して、各時点の OWL 帰結を比較する。
     timeline = TimelineDemo.build
     date = TimelineDemo::ChangeDate
@@ -805,7 +821,11 @@ module HermitComparison
       conflicts = 0
       failures = cases.filter_map do |name, world|
         expected = File.readlines(File.join(dir, "#{name}.ttl.result"), chomp: true, encoding: "UTF-8").sort
-        actual = classify(world, exclusions: exclusion_types(name))
+        actual = if name.start_with?("schema-")
+                   classify_schema(world.schema)
+                 else
+                   classify(world, exclusions: exclusion_types(name))
+                 end
         conflicts += 1 if expected == ["INCONSISTENT"]
         next if actual == expected
 

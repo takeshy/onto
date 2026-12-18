@@ -98,7 +98,7 @@ module Onto
       when Symbol then add(child, rule, ":#{name} の必要条件に :#{rule} が含まれます。")
       when Axioms::IntersectionOf then rule.names.each { |part| expand(child, name, part) }
       when Axioms::ClassExpression, Axioms::HasValue, Axioms::DataValuesFrom, Axioms::Universal,
-           Axioms::SomeValuesFrom, Axioms::Cardinality
+           Axioms::SomeValuesFrom, Axioms::Cardinality, Axioms::DataCardinality
         return unless requirements(child).add?(rule)
 
         text = ":#{name} の必要条件は#{Filler.describe(rule.schema_key)}です。"
@@ -124,6 +124,8 @@ module Onto
       when Axioms::UnionOf then return true if target.names.any? { |part| implies?(child, part) }
       when Axioms::DataValuesFrom
         return data_implies?(rules, target)
+      when Axioms::DataCardinality
+        return target.covered_by?(DataBounds.for_rules(@schema.property!(target.prop), rules))
       when Axioms::ComplementOf
         return true if Filler.disjoint?(self, child, target.name)
       else
@@ -133,6 +135,9 @@ module Onto
     end
 
     def data_implies?(rules, target)
+      limits = DataBounds.for_rules(@schema.property!(target.prop), rules)
+      return true if !target.some? && limits.upper == 0
+
       bounds = target.range.unrestricted
       witnesses = []
       rules.each do |rule|
@@ -146,12 +151,18 @@ module Onto
             bounds = bounds.intersect(rule.range.interval)
           end
         when Axioms::HasValue
-          return true if target.some? && rule.candidates.all? { |v| target.range.include?(v) }
+          return true if (target.some? || limits.upper == 1) && rule.candidates.all? { |v| target.range.include?(v) }
         end
       end
+      witnesses.each { |interval| bounds = bounds.intersect(interval) } if limits.upper == 1
+      return false if bounds.empty?
       return target.range.interval.covers?(bounds) unless target.some?
 
-      witnesses.any? { |range| target.range.interval.covers?(bounds.intersect(range)) }
+      (limits.lower.positive? && target.range.interval.covers?(bounds)) ||
+        witnesses.any? do |range|
+          possible = bounds.intersect(range)
+          !possible.empty? && target.range.interval.covers?(possible)
+        end
     end
   end
 end

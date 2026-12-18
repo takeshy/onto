@@ -40,7 +40,7 @@ module Onto
       @domain = Onto.name!(domain) unless domain.nil?
       @range = Onto.name!(range) unless range.nil?
       raise ArgumentError, "range には個体参照が必要です" if @range && !object?
-      if !object? && (@inverse_of || @transitive || @symmetric || @functional ||
+      if !object? && (@inverse_of || @transitive || @symmetric || (@functional && !literal?) ||
                       @inverse_functional || @reflexive || @irreflexive || @asymmetric || !@super_properties.empty?)
         raise ArgumentError, ":#{name} の関係推論にはオブジェクトプロパティが必要です"
       end
@@ -59,6 +59,8 @@ module Onto
     def object?
       @type == :object
     end
+
+    def literal? = !object? && !@vocabulary
 
     def normalize(value)
       return nil if value.nil?

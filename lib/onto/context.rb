@@ -227,6 +227,25 @@ module Onto
       end
     end
 
+    def data_bounds(id, prop, except: nil)
+      values = Array(property_value(id, prop)).uniq.to_h { |v| [v, value_evidence(id, prop, v)] }
+      rules = []
+      @restrictions[id]&.each_value do |rule, proof|
+        rules << [rule, proof] if rule.prop == prop
+      end
+      @types_map.fetch(id).each do |type|
+        next if type == except
+
+        @schema.concepts.fetch(type).requirements.each do |rule|
+          next unless rule.is_a?(Axioms::DataCardinality) || rule.is_a?(Axioms::DataValuesFrom)
+          next unless rule.prop == prop
+
+          rules << [rule, rule.requirement(evidence(id, type))]
+        end
+      end
+      DataBounds.new(@schema.property!(prop), id, values, rules)
+    end
+
     def denial_evidence(id, rule)
       return unless @restrictions.key?(id)
 

@@ -22,7 +22,7 @@ module Onto
       end
 
       def condition?(type)
-        restriction?(type) || type.is_a?(HasValue) || type.is_a?(DataValuesFrom)
+        restriction?(type) || type.is_a?(HasValue) || type.is_a?(DataValuesFrom) || type.is_a?(DataCardinality)
       end
 
       def operand_type(type)
@@ -67,6 +67,9 @@ module Onto
           "「:#{prop} の全要素が#{describe(inner)}を満たす」という条件"
         in [:all_values_from, prop, required] then "「:#{prop} の全要素が #{describe(required)} に属する」という条件"
         in [:all_values_from_not, prop, forbidden] then "「:#{prop} の全要素が :#{forbidden} と排他的」という条件"
+        in [:data_min_cardinality | :data_max_cardinality | :data_exact_cardinality => kind, prop, count]
+          size = { data_min_cardinality: "最低", data_max_cardinality: "最大", data_exact_cardinality: "ちょうど" }
+          "「:#{prop} の異なる値が#{size.fetch(kind)} #{count} 個」という条件"
         in [:min_cardinality | :max_cardinality | :exact_cardinality => kind, prop, count, *scope]
           values = scope.empty? ? ":#{prop} の値" : counted_values(":#{prop}", scope.first)
           size = case kind
@@ -104,7 +107,8 @@ module Onto
 
       def exclusion(ctx, id, type)
         case type
-        when SomeValuesFrom, Universal, Cardinality, DeniedRestriction, HasValue, DataValuesFrom then type.refutation(ctx, id)
+        when SomeValuesFrom, Universal, Cardinality, DeniedRestriction, HasValue, DataValuesFrom, DataCardinality
+          type.refutation(ctx, id)
         when ClassExpression then type.exclusion(ctx, id)
         else
           ctx.exclusion_evidence(id, type) if ctx.disjoint_from?(id, type)

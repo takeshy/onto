@@ -52,7 +52,11 @@ module Onto
         rules.concat(data)
         some = meta.requirements.grep(Axioms::SomeValuesFrom)
         counts = meta.requirements.grep(Axioms::Cardinality)
-        with_domain = (data + some + counts.select(&:requires_value?)).select { |rule| @schema.property!(rule.prop).domain }
+        data_counts = meta.requirements.grep(Axioms::DataCardinality)
+        rules.concat(data_counts.select(&:requires_value?))
+        with_domain = (data + some + (counts + data_counts).select(&:requires_value?)).select do |rule|
+          @schema.property!(rule.prop).domain
+        end
         required_domains[type] = with_domain unless with_domain.empty?
         value_rules[type] = rules unless rules.empty?
         has_singles ||= counts.any? { |rule| rule.respond_to?(:maximum) && rule.maximum == 1 }
@@ -180,7 +184,8 @@ module Onto
       @types_map.each do |id, types|
         @restrictions[id]&.each_value do |rule, proof|
           next unless rule.is_a?(Axioms::SomeValuesFrom) || (rule.is_a?(Axioms::Cardinality) && rule.requires_value?) ||
-                      (rule.is_a?(Axioms::DataValuesFrom) && rule.some?)
+                      (rule.is_a?(Axioms::DataValuesFrom) && rule.some?) ||
+                      (rule.is_a?(Axioms::DataCardinality) && rule.requires_value?)
 
           domain = @schema.property!(rule.prop).domain
           next unless domain && !types.include?(domain)
@@ -400,7 +405,7 @@ module Onto
                    when Axioms::DeniedRestriction then :same_denial
                    when Axioms::Universal then :same_all
                    when Axioms::Cardinality then :same_count
-                   when Axioms::HasValue, Axioms::DataValuesFrom then :same_expression
+                   when Axioms::HasValue, Axioms::DataValuesFrom, Axioms::DataCardinality then :same_expression
                    else :same_some
                    end
             add_restriction(rule, Evidence.new(kind, id, rule.prop, proof.object, facts))

@@ -96,7 +96,7 @@ module Onto
       mod.define_singleton_method(:sub_class_of) do |parent|
         case parent
         when Axioms::ClassExpression, Axioms::Universal, Axioms::SomeValuesFrom, Axioms::HasValue, Axioms::DataValuesFrom,
-             Axioms::MinCardinality, Axioms::MaxCardinality, Axioms::ExactCardinality
+             Axioms::MinCardinality, Axioms::MaxCardinality, Axioms::ExactCardinality, Axioms::DataCardinality
           meta.restrictions << parent
         else
           meta.parents << Onto.name!(parent)
@@ -131,6 +131,11 @@ module Onto
       end
       mod.define_singleton_method(:data_all_values_from) do |prop, **options|
         Axioms::DataValuesFrom.new(:all, prop, **options)
+      end
+      %i[min max exact].each do |kind|
+        mod.define_singleton_method(:"data_#{kind}_cardinality") do |prop, count|
+          Axioms::DataCardinality.new(kind, prop, count)
+        end
       end
       mod.define_singleton_method(:has_value) do |prop, value, include_narrower: false|
         Axioms::HasValue.new(prop, value, include_narrower: include_narrower)
@@ -231,7 +236,7 @@ module Onto
       end
       @pairs_by_type.each_value(&:freeze).freeze
       @concepts.each_value { |meta| meta.finalize!(self) }
-      @definition_index = DefinitionIndex.new(@concepts.values)
+      @definition_index = DefinitionIndex.new(@concepts.values, @properties)
       @descendants = {}
       @ancestors_cache.each do |child, ancestors|
         ancestors.each { |parent| (@descendants[parent] ||= []) << child unless child == parent }

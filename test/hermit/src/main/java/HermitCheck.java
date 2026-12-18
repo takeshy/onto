@@ -28,6 +28,21 @@ public final class HermitCheck {
             var rows = new TreeSet<String>();
             if (!reasoner.isConsistent()) {
                 rows.add("INCONSISTENT");
+            } else if (file.getFileName().toString().startsWith("schema-")) {
+                var factory = manager.getOWLDataFactory();
+                var classes = ontology.getClassesInSignature();
+                for (var child : classes) {
+                    if (child.isBuiltIn()) continue;
+                    String name = child.getIRI().getShortForm();
+                    if (!reasoner.isSatisfiable(child)) rows.add(name + " empty");
+                    for (var parent : classes) {
+                        if (parent.isBuiltIn() || parent.equals(child)) continue;
+                        if (!reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(
+                                child, factory.getOWLObjectComplementOf(parent)))) {
+                            rows.add(name + " sub " + parent.getIRI().getShortForm());
+                        }
+                    }
+                }
             } else {
                 var properties = ontology.getObjectPropertiesInSignature();
                 var factory = manager.getOWLDataFactory();

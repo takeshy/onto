@@ -44,11 +44,15 @@ module Onto
         return unless some?
         return if witness(ctx, id)
 
-        all, = restrictions(ctx, id)
+        all, some = restrictions(ctx, id)
+        limits = ctx.data_bounds(id, prop)
+        single = limits.upper == 1 && !some.empty?
+        all.concat(some) if single
         value = @range.unique_value(allowed(all).intersect(@range.interval))
         return if value.nil?
 
         facts = [requirement(membership), *premises(ctx, id, all)]
+        facts.concat(limits.upper_proofs) if single
         Evidence.new(:range_value, id, @prop, value, facts)
       end
 
@@ -64,6 +68,16 @@ module Onto
         all, some = restrictions(ctx, id)
         bounds = allowed(all).intersect(@range.interval)
         if some?
+          limits = ctx.data_bounds(id, prop)
+          known = values(ctx, id).uniq
+          if limits.upper && known.size >= limits.upper && !witness(ctx, id)
+            facts = limits.upper_proofs + known.map { |v| ctx.value_evidence(id, prop, v) }
+            return [Evidence.new(:data_limit, id, prop, description, facts)]
+          end
+          if limits.upper == 1 && !some.empty? && allowed(all + some).intersect(@range.interval).empty?
+            facts = limits.upper_proofs + premises(ctx, id, all + some)
+            return [Evidence.new(:empty_range, id, prop, @range.facets, facts)]
+          end
           return [] unless bounds.empty?
 
           return [Evidence.new(:empty_range, id, @prop, @range.facets, premises(ctx, id, all))]
@@ -157,8 +171,23 @@ module Onto
         end
 
         all, some = restrictions(ctx, id, except: except)
+        limits = ctx.data_bounds(id, prop, except: except)
+        if !some? && limits.upper
+          known = values(ctx, id).uniq
+          if known.size == limits.upper && known.all? { |v| @range.include?(v) }
+            facts = limits.upper_proofs + known.map { |v| ctx.value_evidence(id, prop, v) }
+            return Evidence.new(kind, id, prop, @range.facets, facts)
+          end
+        end
+        single = limits.upper == 1 && !some.empty?
+        all.concat(some) if single
         bounds = allowed(all)
         if some?
+          if limits.lower.positive? && !bounds.empty? && @range.interval.covers?(bounds)
+            facts = premises(ctx, id, all) + limits.lower_proofs
+            facts.concat(limits.upper_proofs) if single
+            return Evidence.new(kind, id, prop, @range.facets, facts)
+          end
           source = some.find do |_, rule|
             possible = bounds.intersect(rule.range.interval)
             !possible.empty? && @range.interval.covers?(possible)
@@ -169,7 +198,9 @@ module Onto
         else
           return unless @range.interval.covers?(bounds)
         end
-        Evidence.new(kind, id, @prop, @range.facets, premises(ctx, id, all))
+        facts = premises(ctx, id, all.uniq)
+        facts.concat(limits.upper_proofs) if single
+        Evidence.new(kind, id, @prop, @range.facets, facts)
       end
     end
   end

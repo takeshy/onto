@@ -70,7 +70,7 @@ module Onto
         case target
         when ComplementOf
           # has_value とデータ範囲は直接 is_a: に渡せないため、二重否定の式として伝える。
-          if target.name.is_a?(HasValue) || target.name.is_a?(DataValuesFrom)
+          if target.name.is_a?(HasValue) || target.name.is_a?(DataValuesFrom) || target.name.is_a?(DataCardinality)
             ComplementOf.new(target).freeze
           else
             target.name

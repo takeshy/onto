@@ -89,6 +89,11 @@ module Onto
       when :property_difference then ":#{predicate} の肯定と否定から :#{subject} と :#{object} は別個体です。"
       when :required_value then "has_value により :#{subject} の :#{predicate} に #{object.inspect} が含まれます。"
       when :range_value then "範囲条件から :#{subject} の :#{predicate} に #{object.inspect} が必要です。"
+      when :data_count then ":#{subject} は#{Axioms::Filler.describe(object)}を満たします。"
+      when :data_excess then "反例: :#{predicate} の異なる値が上限 #{object} 個を超えます。"
+      when :data_shortage then "反例: :#{predicate} は下限 #{object} 個に達しません。"
+      when :boolean_limit then ":#{predicate} の真偽値は最大 2 個です。"
+      when :data_limit then "反例: :#{predicate} の上限により #{object.inspect} は追加できません。"
       when :data_some_values_from
         ":#{subject} の :#{predicate} に「#{Axioms::DataRange.describe(object)}」の値が存在します。"
       when :data_all_values_from

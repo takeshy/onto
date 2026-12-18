@@ -15,7 +15,7 @@ module Onto
   class Incremental
     LOCAL_RULES = [Axioms::SomeValuesFrom, Axioms::AllValuesFrom, Axioms::AllValuesFromNot,
                    Axioms::MinCardinality, Axioms::MaxCardinality, Axioms::ExactCardinality,
-                   Axioms::HasValue, Axioms::DataValuesFrom, Axioms::IntersectionOf,
+                   Axioms::HasValue, Axioms::DataValuesFrom, Axioms::DataCardinality, Axioms::IntersectionOf,
                    Axioms::UnionOf, Axioms::ComplementOf].freeze
 
     def initialize(previous, schema, records, different, identities, sources)

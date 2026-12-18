@@ -81,6 +81,14 @@ module Onto
           negatives = @candidates.map { |value| ctx.negative_property_proof(id, @prop, value) }
           return Evidence.new(:excluded_candidates, id, @prop, @value, negatives) if negatives.all?
         end
+        if @match.property.literal? && !satisfied?(ctx, id)
+          limits = ctx.data_bounds(id, @prop)
+          known = Array(ctx.property_value(id, @prop)).uniq
+          if limits.upper && known.size >= limits.upper
+            facts = limits.upper_proofs + known.map { |v| ctx.value_evidence(id, @prop, v) }
+            return Evidence.new(:data_limit, id, @prop, @value, facts)
+          end
+        end
         if %i[integer string].include?(@match.property.type)
           ctx.each_data_requirement(id, @prop) do |rule, proof|
             next if rule.some? || rule.range.include?(@value)

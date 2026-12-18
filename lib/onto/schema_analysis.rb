@@ -66,7 +66,15 @@ module Onto
     # 全称条件だけなら値を持たない個体も許される。存在条件ごとに別の値を許す。
     def data_contradiction(rules)
       rules.group_by(&:prop).each do |prop, group|
+        spec = @schema.property!(prop)
+        next unless spec.literal?
+
+        limits = DataBounds.for_rules(spec, group)
+        if limits.upper && limits.lower > limits.upper
+          return ":#{prop} の異なる値の下限 #{limits.lower} 個が上限 #{limits.upper} 個を超えます。"
+        end
         all, some = group.grep(Axioms::DataValuesFrom).partition { |rule| !rule.some? }
+        all += some if limits.upper == 1
         next if all.empty?
 
         bounds = all.map { |rule| rule.range.interval }.reduce(&:intersect)
@@ -76,7 +84,7 @@ module Onto
         end
         next unless impossible
 
-        details = (all + [impossible]).map { |rule| Filler.describe(rule.schema_key) }
+        details = (all + [impossible]).map { |rule| Filler.describe(rule.schema_key) }.uniq
         return ":#{prop} の範囲が両立しません。#{details.join('、')}"
       end
       nil
@@ -86,7 +94,7 @@ module Onto
       @schema.each_disjoint_pair_for(ancestors) do |a, b|
         return ":#{name} に必要な :#{a} と :#{b} は排他的です。" if ancestors.include?(a) && ancestors.include?(b)
       end
-      data = rules.select { |rule| rule.is_a?(Axioms::DataValuesFrom) || rule.is_a?(Axioms::HasValue) }
+      data = rules.grep(Axioms::DataValuesFrom) + rules.grep(Axioms::HasValue) + rules.grep(Axioms::DataCardinality)
       reason = data_contradiction(data)
       return reason if reason
 
