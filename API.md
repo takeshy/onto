@@ -1,6 +1,6 @@
 # Onto の公開 API
 
-0.60 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.61 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
@@ -36,6 +36,8 @@
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.61 から `require_valid: true` を指定した修正探索では、契約と業務検証の両方を満たす案だけを採用します。既定の順位付けは従来どおりです。
 
 - 0.60 から `world.repairs_for(contract)` は契約を満たす修正案を探索します。`add:` は追加を許可する型と値、`retract:` は撤回を許可する明示事実です。従来の `world.repairs` は引き続き不整合に対する撤回だけを探索します。
 

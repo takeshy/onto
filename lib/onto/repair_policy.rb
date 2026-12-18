@@ -43,9 +43,8 @@ module Onto
 
       def satisfied?(snapshot) = @contracts.all? { |contract| contract.validate(snapshot).valid? }
 
-      def candidate(edits, snapshot)
+      def candidate(edits, snapshot, violations)
         sources = edits.flat_map { |edit| sources_for(edit) }.uniq.sort.freeze
-        violations = Validation.violations(@profiles, snapshot)
         diff = @baseline&.diff(snapshot)
         ids = diff ? diff.changed_ids : edited_ids(edits)
         types = changes(diff, :removed_types)

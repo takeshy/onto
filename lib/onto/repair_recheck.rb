@@ -37,7 +37,7 @@ module Onto
       def summary
         case status
         when :missing_sources then "探索条件の出典が未登録です。#{missing_sources.inspect}"
-        when :resolved then report.contract_goal? ? "現在の World は契約を満たしています。" : "現在の World に不整合はありません。"
+        when :resolved then "現在の World は探索の条件を満たしています。"
         when :truncated then "探索上限に達し、同じ修正案を確認できませんでした。"
         when :not_found then "現在の探索条件で同じ修正案は見つかりませんでした。"
         when :matched

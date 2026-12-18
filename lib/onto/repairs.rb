@@ -112,11 +112,15 @@ module Onto
 
     attr_reader :conflicts, :candidates, :trials, :violations
 
-    def initialize(world, records, differences, goal = nil, max_changes: 1, limit: 10, max_trials: 100, **options)
+    def initialize(world, records, differences, goal = nil, max_changes: 1, limit: 10, max_trials: 100,
+                   require_valid: false, **options)
       unless [max_changes, limit, max_trials].all? { |n| n.is_a?(Integer) && n.positive? }
         raise ArgumentError, "max_changes、limit、max_trials は正の整数で指定してください"
       end
 
+      raise ArgumentError, "require_valid は真偽値で指定してください" unless [true, false].include?(require_valid)
+
+      @require_valid = require_valid
       @goal = goal
       if goal
         options[:ensure_contract] = goal.contracts | Validation.contracts(world.schema, options[:ensure_contract])
@@ -125,7 +129,8 @@ module Onto
       @profiles = policy.profiles
       @contracts = policy.contracts
       @source_ids = policy.source_ids
-      @options = policy.options.merge(max_changes: max_changes, limit: limit, max_trials: max_trials).freeze
+      @options = policy.options.merge(max_changes: max_changes, limit: limit, max_trials: max_trials,
+                                      require_valid: require_valid).freeze
       @trials = 0
       @truncated = false
       @candidates = []
@@ -189,7 +194,11 @@ module Onto
 
     def conflicts_in(world)
       snapshot = world.reason
-      @violations = Validation.violations(@goal.contracts, snapshot) if @goal
+      if @require_valid
+        @violations = Validation.violations(@contracts + @profiles, snapshot)
+      elsif @goal
+        @violations = Validation.violations(@goal.contracts, snapshot)
+      end
       [].freeze
     rescue InconsistencyError => e
       e.conflicts
@@ -225,7 +234,13 @@ module Onto
           rescue InconsistencyError, ProjectionError
             next
           end
-          @candidates << policy.candidate(changes, snapshot) if policy.satisfied?(snapshot)
+          next unless policy.satisfied?(snapshot)
+
+          violations = Validation.violations(@profiles, snapshot)
+          # 厳格な探索では業務違反の残る部分集合を枝刈りの根拠にしない。
+          next if @require_valid && !violations.empty?
+
+          @candidates << policy.candidate(changes, snapshot, violations)
         end
       end
     end
