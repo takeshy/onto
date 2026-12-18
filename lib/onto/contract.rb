@@ -7,6 +7,20 @@ module Onto
       EXPECTED_STATUS = { entails: :entailed, refutes: :refuted, unknown: :unknown }.freeze
       VALUE_STATUS = { entails_value: :entailed, refutes_value: :refuted, unknown_value: :unknown }.freeze
 
+      def self.build(schema, kind, field, argument = nil)
+        case kind
+        when :responds_to
+          raise ArgumentError, "メソッド名は Symbol で指定してください" unless field.is_a?(Symbol)
+
+          schema.ancestors_of(argument) unless argument.nil?
+        when *VALUE_STATUS.keys
+          argument = ValueMatch.new(schema, field, argument).expected
+        else
+          schema.ancestors_of(field)
+        end
+        new(kind, nil, field, argument)
+      end
+
       def violation(snapshot)
         unless snapshot.records.key?(id)
           return issue(:missing, ":#{id} が登録されていません。")
@@ -42,30 +56,69 @@ module Onto
       end
     end
 
-    def entails(id, type) = expect_type(id, type, :entails)
-    def refutes(id, type) = expect_type(id, type, :refutes)
-    def unknown(id, type) = expect_type(id, type, :unknown)
-    def entails_value(id, prop, value) = expect_value(id, prop, value, :entails_value)
-    def refutes_value(id, prop, value) = expect_value(id, prop, value, :refutes_value)
-    def unknown_value(id, prop, value) = expect_value(id, prop, value, :unknown_value)
+    # 定義ブロックは一度だけ実行し、検査時に対象 ID を割り当てる。
+    class Group
+      def initialize(schema, type, baseline, &block)
+        schema.ancestors_of(type)
+        unless baseline.nil? || (baseline.is_a?(Snapshot) && baseline.schema.equal?(schema))
+          raise ArgumentError, "baseline には同じスキーマの Snapshot が必要です"
+        end
+        raise ArgumentError, "each_instance_of にブロックが必要です" unless block
 
-    def responds_to(id, method, provided_by: nil)
-      raise ArgumentError, "メソッド名は Symbol で指定してください" unless method.is_a?(Symbol)
+        @schema, @type = schema, type
+        @protected_ids = (baseline ? baseline.instances_of(type).map(&:id) : []).freeze
+        @templates = []
+        instance_eval(&block)
+        raise ArgumentError, "each_instance_of に期待結果が必要です" if @templates.empty?
 
-      @schema.ancestors_of(provided_by) unless provided_by.nil?
-      @checks << Check.new(:responds_to, Onto.name!(id), method, provided_by)
+        @templates.freeze
+        freeze
+      end
+
+      def entails(type) = add(:entails, type)
+      def refutes(type) = add(:refutes, type)
+      def unknown(type) = add(:unknown, type)
+      def entails_value(prop, value) = add(:entails_value, prop, value)
+      def refutes_value(prop, value) = add(:refutes_value, prop, value)
+      def unknown_value(prop, value) = add(:unknown_value, prop, value)
+      def responds_to(method, provided_by: nil) = add(:responds_to, method, provided_by)
+
+      def expand(snapshot)
+        current = snapshot.instances_of(@type).map(&:id)
+        missing = @protected_ids - current
+        lost = missing.map { |id| Check.new(:entails, id, @type, nil) }
+        lost + (current + missing).flat_map do |id|
+          @templates.map { |check| check.with(id: id) }
+        end
+      end
+
+      private
+
+      def add(kind, field, argument = nil)
+        @templates << Check.build(@schema, kind, field, argument)
+      end
+    end
+
+    def entails(id, type) = expect(id, :entails, type)
+    def refutes(id, type) = expect(id, :refutes, type)
+    def unknown(id, type) = expect(id, :unknown, type)
+    def entails_value(id, prop, value) = expect(id, :entails_value, prop, value)
+    def refutes_value(id, prop, value) = expect(id, :refutes_value, prop, value)
+    def unknown_value(id, prop, value) = expect(id, :unknown_value, prop, value)
+    def responds_to(id, method, provided_by: nil) = expect(id, :responds_to, method, provided_by)
+
+    def each_instance_of(type, baseline: nil, &block)
+      @checks << Group.new(@schema, type, baseline, &block)
     end
 
     private
 
-    def expect_value(id, prop, value, kind)
-      normalized = ValueMatch.new(@schema, prop, value).expected
-      @checks << Check.new(kind, Onto.name!(id), prop, normalized)
+    def expect(id, kind, field, argument = nil)
+      @checks << Check.build(@schema, kind, field, argument).with(id: Onto.name!(id))
     end
 
-    def expect_type(id, type, kind)
-      @schema.ancestors_of(type)
-      @checks << Check.new(kind, Onto.name!(id), type, nil)
+    def checks_for(snapshot)
+      @checks.flat_map { |check| check.is_a?(Group) ? check.expand(snapshot) : check }
     end
   end
   private_constant :Expectations
@@ -91,7 +144,7 @@ module Onto
         raise ArgumentError, "同じスキーマの Snapshot が必要です"
       end
 
-      Validation::Report.new(@checks.filter_map { |check| check.violation(snapshot) }.uniq.freeze)
+      Validation::Report.new(checks_for(snapshot).filter_map { |check| check.violation(snapshot) }.uniq.freeze)
     end
   end
 

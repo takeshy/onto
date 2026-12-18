@@ -58,10 +58,11 @@ module Onto
         end
         raise SpecFailure, "#{name} で期待した不整合が起きませんでした。" if @inconsistent
 
-        errors = @checks.filter_map { |check| check.violation(snapshot)&.message }
+        checks = checks_for(snapshot)
+        errors = checks.filter_map { |check| check.violation(snapshot)&.message }
         raise SpecFailure, [name, *errors].join("\n") unless errors.empty?
 
-        @checks.size
+        checks.size
       end
     end
   end
