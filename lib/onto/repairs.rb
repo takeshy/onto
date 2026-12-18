@@ -218,14 +218,23 @@ module Onto
     end
 
     def search(world, edits, depth, limit, max_trials, policy)
+      # 試行順によって同一プロパティへの追加順や明示型の順序を変えない。
+      positions = edits.each_with_index.to_h
+      edits = Order.new(@original, violations).prioritize(edits) if @original && edits.size > 1
       1.upto([depth, edits.size].min) do |size|
+        if size == 2 && !@candidates.empty?
+          # 単独で成功した編集を含む上位集合を列挙しない。
+          edits = edits - @candidates.map { |candidate| candidate.edits.first }
+        end
+        break if size > edits.size
+
         edits.combination(size) do |changes|
           if @trials >= max_trials || (!policy.ranked? && @candidates.size >= limit)
             @stop = @trials >= max_trials ? :max_trials : :limit
             return
           end
           @trials += 1
-          if @candidates.any? { |candidate| (candidate.edits - changes).empty? }
+          if size > 2 && @candidates.any? { |candidate| (candidate.edits - changes).empty? }
             diagnostics.reject(:superset)
             next
           end
@@ -233,13 +242,14 @@ module Onto
           copy = world.dup
           if @goal
             # 置換や閉鎖解除を伴う場合は、許可された撤回を先に実行する。
-            changes = changes.partition { |edit| edit.is_a?(Edit) }.flatten(1)
+            changes.sort_by! { |edit| [edit.is_a?(Edit) ? 0 : 1, positions.fetch(edit)] } if size > 1
             next unless @goal.try_changes(copy, changes, diagnostics)
           else
             changes.each { |edit| edit.apply(copy) }
           end
           begin
-            snapshot = copy.reason
+            snapshot = copy.reason(previous: @original)
+            diagnostics.inferred(snapshot)
           rescue InconsistencyError, ProjectionError => e
             diagnostics.reject(e.is_a?(InconsistencyError) ? :inconsistent : :projection) { e.message }
             next

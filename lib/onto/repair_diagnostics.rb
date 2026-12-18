@@ -10,12 +10,17 @@ module Onto
         superset: "採用案を含む組", blocked: "追加には先に撤回が必要", inconsistent: "論理矛盾",
         projection: "投影できない", contract: "契約・保護条件に違反", validation: "業務検証に違反"
       }.freeze
-      attr_reader :excluded, :rejected, :examples, :eligible_count, :stop_reason
+      attr_reader :excluded, :rejected, :examples, :eligible_count, :stop_reason, :inference_counts
 
       def initialize
         @excluded = Hash.new(0)
         @rejected = Hash.new(0)
         @examples = {}
+        @inference_counts = { full: 0, incremental: 0 }
+      end
+
+      def inferred(snapshot)
+        @inference_counts[snapshot.incremental? ? :incremental : :full] += 1
       end
 
       def exclude(reason, edit)
@@ -34,6 +39,7 @@ module Onto
         @excluded.freeze
         @rejected.freeze
         @examples.freeze
+        @inference_counts.freeze
         freeze
       end
 

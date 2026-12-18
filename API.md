@@ -1,16 +1,17 @@
 # Onto の公開 API
 
-0.64 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+0.65 系でアプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
 
 | 用途 | 入口 |
 | --- | --- |
 | 合成 | `Onto.fragment`、`Onto.define(prefix:, fragments:)`、`import`、`schema.fragments` |
 | 差分推論 | `world.reason(previous: snapshot)`、`snapshot.incremental?`、`snapshot.recomputed_ids` |
 | 修正候補 | `world.repairs`、結果の `conflicts`、`candidates`、`truncated?`、`trials` |
-| 契約を満たす修正 | `world.repairs_for(contract, add: [], retract: nil)`、`violations`、`resolved?`、`candidates`、`recheck`、`apply_to` |
+| 契約を満たす修正 | `world.repairs_for(contract, add: [], retract: nil, require_valid: false)`、`violations`、`resolved?`、`candidates`、`recheck`、`apply_to` |
+| 修正の診断 | `report.explain_failure`、`report.diagnostics` の `stop_reason`、`eligible_count`、`excluded`、`rejected`、`examples`、`inference_counts` |
 | 修正時の保護 | `protect_types:`、`protect_methods:`、`protect_facts:`、`protect_sources:`、候補の `opened_properties`、`added_types`、`added_methods` |
 | 推論結果の契約 | `Onto.contract(schema)`、`entails`、`refutes`、`unknown`、`responds_to(id, method, provided_by: nil)`、`entails_value`、`refutes_value`、`unknown_value`、`each_instance_of(type, baseline: nil)`、`contract.validate(snapshot)`、`ensure_contract:` |
-| 修正案の適用 | `report.apply_to(world, candidate, validate: nil, strict_methods: false)`、`world.same_facts?(other)`、`Onto::StaleWorldError` |
+| 修正案の適用 | `report.apply_to(world, candidate, validate: nil, strict_methods: false, ensure_contract: nil, confirmed_by: nil)`、`world.same_facts?(other)`、`Onto::StaleWorldError` |
 | 修正案の再確認 | `report.recheck(world, candidate)`、`Onto::Repairs::Recheck` の `status`、`matched?`、`previous`、`report`、`candidate`、`input_diff`、`diff`、`missing_sources`、`explain`、`apply_to` |
 | 修正の優先順位 | `protect_sources:`、`prefer_retracting:`、`source_weights:`、`baseline:`、`validate:`、候補の `rank`、`sources`、`affected_ids`、`lost_types`、`lost_methods`、`violations` |
 | 入力検証の規則 | `required`、`required_if`、`min_value`、`max_value`、`min_length`、`max_length`、`pattern`、`min_count`、`max_count`、`closed`、`registered`、`current_terms`、`allowed_terms` |
@@ -33,9 +34,12 @@
 | 根拠 | `evidence`、`value_evidence`、`relation_evidence`、`negative_evidence`、`identity_evidence`、`method_evidence`、`explain`、`explain_not`、`explain_method`、`to_mermaid`、`Evidence` の各フィールドと出力メソッド |
 | 不整合 | `InconsistencyError#conflicts`、`SchemaPreview#conflicts`、`Onto::Conflict` の `subject`、`kind`、`message`、`evidence`、`to_text`、`to_mermaid`、`to_h` |
 | 保存・移行 | `save`、`load_world`、`diff`、`with_term_replacements`、スキーマ比較と `preview` |
+| 変更前後の契約 | `comparison.preview(snapshot, ensure_contract: contract)`、`before_contract_violations`、`contract_violations`、`contract.for_schema(new_schema)` |
 | 交換 | `world.to_turtle`、`snapshot.to_turtle`、`facts_to_turtle`、`world_from_turtle`、`to_rdf_graph`、`sparql` |
 
 ## 互換性を確認するポイント
+
+- 0.65 から 修正候補の試行では契約の違反箇所や根拠を優先し、分離可能な編集では差分推論を使います。探索上限内の候補や同順位の順序は従来と変わることがあります。
 
 - 0.64 から `comparison.preview(snapshot, ensure_contract: contract)` は変更前後の契約違反を比較できます。`contract.for_schema` で同一名前空間の新定義に検査を移せます。
 

@@ -74,7 +74,7 @@ gem "onto", path: "../onto"
 ビルド後はリポジトリのルートで次のコマンドを実行できます。必要に応じて RubyGems が依存 gem の `json` を取得します。
 
 ```sh
-gem install ./pkg/onto-0.60.0.gem
+gem install ./pkg/onto-0.65.0.gem
 ```
 
 ## 商品・顧客・注文の定義を再利用する
@@ -726,7 +726,7 @@ report.candidates.first.lost_methods # => {}
 
 0.45 の `protect_sources:` は指定した出典の事実を撤回対象から除きます。共同出典と、値の変更に伴って失われる閉鎖の出典も保護します。`source_weights: { registry: 10, staff: 1 }` のように非負整数の重みを指定でき、未指定は 0 です。
 
-順位付けを指定した場合、試行範囲内の成功案を、業務違反数、撤回数、出典ごとの重みの合計、`prefer_retracting:` に該当する出典数（多い順）、失うメソッド数、失う型数、影響する個体数の順に比較し、最後に `limit` を適用します。同点なら探索順です。`candidate.rank` はこの比較に使う配列です。業務違反のある案も `violations` 付きで残ります。試行上限までに見つかった案の順位です。
+順位付けを指定した場合、試行範囲内の成功案を、業務違反数、編集数、出典ごとの重みの合計、`prefer_retracting:` に該当する出典数（多い順）、失うメソッド数、失う型数、影響する個体数の順に比較し、最後に `limit` を適用します。同点なら探索順です。`candidate.rank` はこの比較に使う配列です。既定では業務違反のある案も `violations` 付きで残ります。試行上限までに見つかった案の順位です。
 
 `baseline:` には同じスキーマの正常時の Snapshot を渡します。`affected_ids`、`lost_types`、`lost_methods`、`added_types`、`added_methods` はその時点からの差です。省略時の `affected_ids` は直接編集する ID のみで、型とメソッドの増減は nil です。
 
@@ -833,7 +833,7 @@ p result.committed? # => false
 p result.violations.map(&:rule) # => [:entails, :responds_to]
 ```
 
-`ensure_contract:` は契約を一つ、または配列で受け取ります。修正の探索では `validate:` の違反数は順位に使い、契約違反のある案は候補から除外します。保護条件と契約は再確認に引き継ぎます。適用時にはプロファイルと契約の両方を満たす必要があります。
+`ensure_contract:` は契約を一つ、または配列で受け取ります。既定の修正探索では `validate:` の違反数は順位に使い、契約違反のある案は候補から除外します。保護条件と契約は再確認に引き継ぎます。適用時にはプロファイルと契約の両方を満たす必要があります。
 
 ### メソッド提供元、値、個体群を検査する
 
@@ -894,6 +894,53 @@ p result.snapshot[:order].points if result.committed?  # => 10
 - `max_changes: 1`、`max_trials: 100`、`limit: 10` が既定です。小さい組から試し、成功した案の上位集合は省きます。候補が空でも修正不能とは限りません。探索範囲と `truncated?` を確認してください。
 - `report.violations` は元の契約違反です。不整合で推論できなければ `conflicts` を返し、修正後に契約を検査します。`resolved?` は元の入力が整合し目標を満たしているかを示します。`candidate.violations` は従来どおり業務プロファイルの違反です。再確認・適用には `recheck` と `apply_to` を使います。
 - [契約、マージ、修正を組み合わせた例](examples/guarantees.rb) は `ruby -Ilib examples/guarantees.rb` で実行できます。
+
+### 業務検証まで満たす修正と確認元の記録
+
+会員情報と受取時刻の両方が欠けた注文を考えます。会員情報だけでポイントは回復しますが、持ち帰り注文に必要な受取時刻はまだありません。0.61 から `require_valid: true` で、契約と業務検証を両方満たすまで、許可した編集の組み合わせを探索できます。
+
+```ruby
+require_relative "examples/shop"
+
+shop = ShopDemo.world
+shop.source(:members, name: "会員台帳")
+shop.source(:counter, name: "受付票")
+shop[:aya].retract_type!(:Member)
+reward = Onto.contract(shop.schema) { responds_to :order, :points, provided_by: :Reward }
+member = [:type, :aya, :Member]
+pickup = [:value, :order, :pickup, "12:30"]
+options = { add: [member, pickup], retract: [], validate: ShopDemo::Checkout, require_valid: true }
+
+puts shop.repairs_for(reward, **options, max_changes: 1).explain_failure
+report = shop.repairs_for(reward, **options, max_changes: 2)
+candidate = report.candidates.fetch(0)
+puts candidate.explain
+
+# それぞれの事実を確認してから適用する
+confirmed = { member => :members, pickup => :counter }
+result = report.apply_to(shop, candidate, confirmed_by: confirmed)
+p result.snapshot.method_evidence(:order, :points).sources if result.committed? # => [:members]
+```
+
+- `world.repairs` と `world.repairs_for` の既定は `require_valid: false` です。業務違反を順位付けに使い、契約が成立すれば違反が残る案も候補になります。適用時にはどちらのモードでも検証を通す必要があります。
+- `require_valid: true` では元の入力の契約・保護条件・業務違反も `report.violations` に含め、業務違反だけでも探索します。条件付き検査の前提も維持したい場合は `protect_facts:` で保護するか、例のように撤回を制限してください。
+- 0.63 から `confirmed_by:` に登録済みの出典 ID、共同出典の配列、または追加する全事実をキーとする Hash を指定できます。キーは `candidate.edits.grep(Onto::Repairs::Addition).map(&:fact)` で確認できます。撤回事実には付けません。再確認後の `check.apply_to` でも使えます。
+- 出典は探索前に World へ登録してください。入力変更後は `recheck` が必要です。未登録の出典、確認対象の過不足、撤回のみの案への指定は `ArgumentError` となり、変更は反映されません。省略すれば従来どおり追加事実は出典なしです。確認そのものは利用側が行います。
+
+### 探索を終えた理由と試行回数
+
+0.62 から `report.explain_failure` は候補がないときに、元の違反や不整合、使用できないメソッドを定義した概念の未成立理由、除外・失敗の具体例を返します。すでに解決済みの場合と候補がある場合は nil です。`report.diagnostics` には次の情報があります。
+
+| 項目 | 意味 |
+| --- | --- |
+| `stop_reason` | 解決済み `:resolved`、編集なし `:no_edits`、指定範囲を探索済み `:exhausted`、試行上限 `:max_trials`、候補数上限 `:limit` |
+| `eligible_count`、`excluded` | 試せる編集数、保護・許可範囲などによる除外件数 |
+| `rejected`、`examples` | 失敗・省略した組の理由別件数と、理由ごとの最初の具体例 |
+| `inference_counts` | 試行中に正常に返った Snapshot の全件推論と差分推論の回数。初回の推論や投影失敗は含みません |
+
+0.65 から、違反した項目や証明、対象個体と参照関係を使って試行順を決めます。単独で成功した編集は以後の組から除きます。入力が整合し、変更の影響を分離できる場合は差分推論を再利用します。上限を設けた場合には以前と見つかる案や同順位の順序が変わることがあります。探索完了は指定した編集・件数の範囲に限ります。
+
+[一連の実行例](examples/recovery.rb) は `ruby -Ilib examples/recovery.rb`、無関係な候補を先に並べた比較は `ruby -Ilib benchmark/repairs.rb` で試せます。
 
 ### 矛盾がある World の入力差分を調べる
 
@@ -1115,7 +1162,7 @@ end
 
 保存対象は個体 ID、明示した型と値、閉鎖状態、個体間の相異性と同一性の宣言、非所属と値の否定、出典です。配列の順序、重複、一要素の配列、空配列、`nil` と未設定の違いも保ちます。推論した型・関係・根拠は復元後に計算します。Ruby のコードと語彙定義はアプリケーション側で管理します。編集途中の矛盾は保存でき、`reason` 時に検出します。
 
-保存形式は明示した事実に応じて選びます。0.60 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
+保存形式は明示した事実に応じて選びます。0.65 ではいずれの形式も読み込めます。複数の条件に該当する場合は番号の大きい形式を選びます。推論だけで得た同一性や否定は保存形式に影響しません。
 
 | 形式 | 保存する条件 | 読み込み |
 | --- | --- | --- |
@@ -1160,6 +1207,27 @@ end
 | `:metadata` | タイトル、ラベル、語彙コード、非推奨・後継語、関連語や他の語彙との対応 |
 
 `storage_compatible?` は `:storage` の変更が一つもないときに `true` を返します。未使用の語を削除した場合も保守的に `false` になります。逆に保存形式に影響がなくても、新しい公理によって型やメソッドが変わったり、矛盾が生じたりすることがあります。メソッド本体の変更、動的な振る舞い、スキーマ外で定義する検証プロファイルは比較対象外です。
+
+### 新旧スキーマで同じ契約を検査する
+
+0.64 から変更前の契約を `ensure_contract:` に一つ、または配列で渡せます。例えば、下位語を含める定義を外すと、ラテでコーヒー商品のラベルを表示できなくなります。
+
+```ruby
+require_relative "examples/upgrade"
+
+old, fresh = UpgradeDemo::V2, UpgradeDemo::V1
+world = old.new_world
+world.individual(:latte).category = :Latte
+contract = Onto.contract(old) { responds_to :latte, :coffee_label }
+preview = old.diff(fresh).preview(world.reason, ensure_contract: contract)
+p preview.before_contract_violations           # => []
+p preview.contract_violations.map(&:property)  # => [:coffee_label]
+p preview.success?                             # => false
+```
+
+- `before_contract_violations` は旧版の全違反、`contract_violations` は新版の全違反です。新版で違反が残ると `issues` に `:contract` を記録し、`success?` は偽になります。推論が成功した場合は `after` と `diff` を参照できます。
+- 契約が参照する概念・プロパティの削除、値の型や語彙の変更などは `:contract_migration` です。契約移行・事実の移行・再推論に失敗して検査できない場合は `contract_violations` が nil になります。
+- `contract.for_schema(fresh)` で同じ名前空間の新定義用の契約を作れます。定義ブロックは再実行せず、`each_instance_of` で保護した以前の ID も引き継ぎます。
 
 ### 保存済みのデータで試す
 
