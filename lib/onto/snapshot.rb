@@ -205,7 +205,7 @@ module Onto
       return proof.label unless proof.kind == :unproven
 
       lines = proof.premises.each_with_index.map { |reason, i| "#{i + 1}. #{reason.to_text}" }
-      (["[#{proof.subject} が :#{name} と推論されない理由]"] + lines).join("\n")
+      ([proof.label] + lines).join("\n")
     end
 
     def to_mermaid(obj, name)

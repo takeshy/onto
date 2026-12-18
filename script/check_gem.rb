@@ -11,7 +11,7 @@ package = Gem::Package.new(path)
 package.verify
 abort "Wrong gem version" unless package.spec.version.to_s == Onto::VERSION
 missing = Dir.chdir(File.expand_path("..", __dir__)) do
-  Dir["lib/**/*.rb", "examples/**/*.rb"] + %w[API.md README.md LICENSE] - package.spec.files
+  Dir["lib/**/*.rb", "examples/**/*.rb", "guides/*.md"] + %w[API.md README.md MANUAL.md LICENSE] - package.spec.files
 end
 abort "Missing files: #{missing.join(', ')}" unless missing.empty?
 

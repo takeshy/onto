@@ -21,6 +21,7 @@ end
 
 desc "Compare types, property values and consistency with HermiT (requires JDK 17 and Maven)"
 task :hermit do
+  ruby "-Ilib", "test/hermit/verify_unknown.rb"
   ruby "-Ilib", "script/check_hermit.rb"
 end
 

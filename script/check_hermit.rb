@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "tmpdir"
+require_relative "hermit"
 require_relative "../examples/cafe"
 require_relative "../examples/library"
 require_relative "../examples/latte"
@@ -696,12 +696,6 @@ module HermitComparison
       end
     end
     rows.sort
-  end
-
-  def run_hermit(dir)
-    mvn = Gem.win_platform? ? "mvn.cmd" : "mvn"
-    pom = File.expand_path("../test/hermit/pom.xml", __dir__)
-    system({ "ONTO_HERMIT_DIR" => dir }, mvn, "-B", "-ntp", "-q", "-f", pom, "compile", "exec:java", exception: true)
   end
 
   def run(seed, count)

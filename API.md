@@ -1,13 +1,13 @@
 # Onto の公開 API
 
-アプリケーションから利用する入口をまとめます。具体的な引数と例は [README](README.md) を参照してください。
+アプリケーションから利用する入口をまとめます。[目的別ガイド](README.md#目的別ガイド) に使い方と実行例があります。
 
 | 用途 | 入口 |
 | --- | --- |
 | 合成 | `Onto.fragment`、`Onto.define(prefix:, fragments:)`、`import`、`schema.fragments` |
-| [保存時のスキーマ照合](README.md#編集内容の保存と復元) | `schema.fingerprint`、`schema.diff(other).directly_loadable?`（指紋の一致）、`storage_compatible?`（保存項目の構造などの互換性） |
+| [保存時のスキーマ照合](guides/history.md#編集内容の保存と復元) | `schema.fingerprint`、`schema.diff(other).directly_loadable?`（指紋の一致）、`storage_compatible?`（保存項目の構造などの互換性） |
 | 差分推論 | `world.reason(previous: snapshot)`、`snapshot.incremental?`、`snapshot.recomputed_ids` |
-| [有効期間](README.md#有効期間付きの事実と指定日時の推論) | `world.timeline`、`timeline.assert_type(id, type, valid_from:, valid_until:, source:)`、`assert_not_type`、`assert_not`、`set(id, prop, value, closed: false, ...)`、`remove(fact)` |
+| [有効期間](guides/history.md#有効期間付きの事実と指定日時の推論) | `world.timeline`、`timeline.assert_type(id, type, valid_from:, valid_until:, source:)`、`assert_not_type`、`assert_not`、`set(id, prop, value, closed: false, ...)`、`remove(fact)` |
 | 履歴の参照と出典 | `timeline.base_world`、`facts`、`active_facts(at:)`、`source(id, name:, url:)`、`sources`、`without_source(id)`、`retract_source!(id)` |
 | 指定日時の推論と検査 | `timeline.world_at(at:)`、`reason(at:, previous: nil, strict_methods: false)`、`diff(from:, to:).events`、`validate(contract, during:, validate: nil, strict_methods: false).first_failure` |
 | 区間検索 | `timeline.intervals(id, type:, status: :entailed, during:)`、`timeline.intervals(id, responds_to:, provided_by: nil, during:)` |
@@ -24,7 +24,7 @@
 | 定義の検査 | `schema.unsatisfiable_concepts`、`explain_unsatisfiable`、`Onto.spec`、`Onto::SpecFailure` |
 | 包含と同値性 | `schema.taxonomy`、`schema.subsumption(child, parent)`、`inferred_parents_of(name)`、`equivalent_concepts(name)`、`explain_subsumption`、`explain_equivalence` |
 | 排他性 | `schema.disjointness(a, b)`、`schema.inferred_disjoint_with(name)`、`schema.explain_disjointness(a, b)` |
-| [論理的な差分](README.md#定義変更で証明できる関係がどう変わるか) | `before.semantic_diff(after)`、`before.diff(after).semantic_diff`、結果の `added_subsumptions`、`removed_subsumptions`、`added_equivalences`、`removed_equivalences`、`added_disjointness`、`removed_disjointness`、`newly_unsatisfiable`、`no_longer_unsatisfiable`、`added_concepts`、`removed_concepts`、`empty?`、`explain` |
+| [論理的な差分](guides/history.md#定義変更で証明できる関係がどう変わるか) | `before.semantic_diff(after)`、`before.diff(after).semantic_diff`、結果の `added_subsumptions`、`removed_subsumptions`、`added_equivalences`、`removed_equivalences`、`added_disjointness`、`removed_disjointness`、`newly_unsatisfiable`、`no_longer_unsatisfiable`、`added_concepts`、`removed_concepts`、`empty?`、`explain` |
 | 冗長性と推論公理 | `schema.redundant_axioms`（`concept`、`kind`、`target`、`explain`）、`schema.inferred_axioms_to_turtle`、`schema.taxonomy_to_mermaid(inferred: true)` |
 | リテラルの個数 | `property :price, type: :integer, functional: true`、`data_min_cardinality(prop, n)`、`data_max_cardinality(prop, n)`、`data_exact_cardinality(prop, n)` |
 | 非所属の編集 | `assert_not_type!`、`retract_not_type!`、Record の `negative_types` |
@@ -148,8 +148,9 @@
 - `conflict.evidence` の根は `:conflict`、述語は矛盾の種類、目的語は説明文です。組み込み公理の `:requirement` では前提に条件と反例が並び、条件の述語は `:equivalent_to`、`:sub_class_of`、`:nested` のいずれかです。`contradictions` で文字列だけを返す拡張公理では、所属の根拠と `:reason` を記録します。
 - `preview.conflicts` は再推論で論理的不整合を検出した場合に限り内容を持ちます。入力形式の誤りや `multiple: false` による投影時の `ArgumentError` は含みません。
 
-- `snapshot.classify(obj, name)` は所属を `:entailed`、非所属を `:refuted`、未確定を `:unknown` で返します。`snapshot.classification(obj, name)` は `status` と `evidence` を持つ不変の `Onto::Snapshot::Classification` を返します。第 1 引数は ID または個体、第 2 引数は概念名の Symbol です。未登録の ID や未定義の概念を直接問い合わせると `KeyError` になります。
-- `evidence.kind == :unproven` は未確定を表します。非所属の根は `:refuted`、述語は `:not_a` です。
+- `snapshot.classify(obj, name)` は所属を `:entailed`、非所属を `:refuted`、Onto の規則でどちらも証明できなければ `:unknown` を返します。`snapshot.classification(obj, name)` は `status` と `evidence` を持つ不変の `Onto::Snapshot::Classification` を返します。第 1 引数は ID または個体、第 2 引数は概念名の Symbol です。未登録の ID や未定義の概念を直接問い合わせると `KeyError` になります。
+- `:unknown` は証明が得られなかったという結果です。入力不足と推論規則の限界はこの値だけでは区別できません。`classify_value` でも同様です。型の判定については [未確定の判定を調べる](guides/classification.md#未確定の判定を調べる) を参照してください。
+- `evidence.kind == :unproven` は未確定を表します。`evidence.premises` と `explain_not` で確認できるのは、所属を導く際に満たせなかった条件です。非所属の根は `:refuted`、述語は `:not_a` です。
 - 必要条件に対する既知の反例を `:requirement_excluded` として伝播します。補集合、和集合の候補の絞り込み、相異性の判定などを経由して、既存のデータでも型やメソッドが増える場合があります。推論した非所属は保存せず、再推論で計算します。
 - オブジェクトプロパティの `some_values_from` と `all_values_from` の `is_a:` に `min_cardinality`、`max_cardinality`、`exact_cardinality` を指定できます。個数制約の対象は全値、または概念名、和集合、補集合で指定した値です。内側の式は根拠の `object` に、例えば `[:exact_cardinality, :contents, 2, :Drink]` として保持します。条件の変更はスキーマ差分で `:reasoning` になります。
 - 参照先に課された個数制約は `:nested_count`、同一個体から引き継いだ制約は `:same_count`、反例は `:impossible_count` です。特定の候補を選ばず、候補間の増分から厳密個数を満たす参照先の存在を導いた場合は `:exact_witness`、その途中の比較は `:count_step` です。
@@ -193,4 +194,4 @@
 - 説明文と図は人が読むためのものです。プログラムで根拠をたどる場合は `Evidence#kind`、`subject`、`predicate`、`object`、`premises` を使います。根拠の種類は追加されることがあります。複数の証明がある場合の選択順は保証しません。
 - 全称制約から得た非所属には `:excluded` または `:excluded_subclass` の前提が付きます。単に型が付いていないだけでは非所属とはいえません。
 
-推論器の内部クラス、依存関係の索引、各公理の内部メソッド、保存ファイルの内部表現は変更することがあります。推論は README に記載した規則の範囲に限られます。
+推論器の内部クラス、依存関係の索引、各公理の内部メソッド、保存ファイルの内部表現は変更することがあります。推論は [推論規則](guides/reasoning.md) や [個数制約](guides/counts.md) などで説明する範囲に限られます。

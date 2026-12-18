@@ -71,7 +71,7 @@ module Onto
       when :empty_property
         ":#{subject} は排他的な :#{object.first} と :#{object.last} の両方に含まれるため、値を持てません。"
       when :range_refutation then "反例: :#{object} は :#{predicate} の値域と排他的です。"
-      when :unproven then ":#{subject} は :#{object} と推論されていません。"
+      when :unproven then ":#{subject} の :#{object} への所属・非所属は、Onto の推論規則ではどちらも証明できませんでした。"
       when :refuted then ":#{subject} は :#{object} に属しません。"
       when :requirement_excluded
         reason = premises.first.kind == :impossible_all ? "全称制約との矛盾" : "必要条件への反例"

@@ -32,6 +32,8 @@ class EvidenceTest < CafeTest
     assert_includes snapshot.explain(:espresso, :Ingredient), "CoffeeBean"
     pending = snapshot.evidence(:oat_latte, :DairyFree)
     assert_equal :unproven, pending.kind
+    assert_includes pending.label, "Onto の推論規則ではどちらも証明できませんでした"
+    assert_equal pending.label, snapshot.explain_not(:oat_latte, :DairyFree).lines.first.chomp
     assert_includes pending.to_text, "未閉鎖"
     assert_includes pending.to_mermaid, "排他性が未確定"
   end

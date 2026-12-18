@@ -2,7 +2,7 @@
 
 このマニュアルは、**オントロジー（Ontology）や OWL の専門知識がない方でも**、Onto を実用的に使い始められるようにまとめたガイドです。
 
-詳しい仕様や全機能のリファレンスは [README.md](README.md) と [API.md](API.md) を参照してください。
+詳しい仕様や全機能のリファレンスは [目的別ガイド](README.md#目的別ガイド) と [API.md](API.md) を参照してください。
 
 ---
 
@@ -164,7 +164,7 @@ latte.ingredients = [:oats]
 draft = world.reason
 puts draft[:latte].respond_to?(:allergy_badge)  # => false
 puts draft.explain_not(:latte, :DairyFree)
-# => [latte が :DairyFree と推論されない理由]
+# => :latte の :DairyFree への所属・非所属は、Onto の推論規則ではどちらも証明できませんでした。
 #    1. :ingredients が未閉鎖です。
 
 # 材料リストが「これで全部」と確定（閉鎖）する
@@ -395,9 +395,11 @@ snapshot.subjects(:ingredients, :oats).map(&:id)
 | --- | --- | --- |
 | `:entailed` | 確実に当てはまる（YES） | 材料を閉鎖済みで、すべて非乳製品 |
 | `:refuted` | 確実に当てはまらない（NO） | 牛乳が入っている（未閉鎖でも確定） |
-| `:unknown` | 情報が足りず判定できない（未確定） | オーツ麦だけ登録済みで、まだ未閉鎖 |
+| `:unknown` | Onto の規則でどちらも証明できない（未確定） | オーツ麦だけ登録済みで、まだ未閉鎖 |
 
-「未確定のまま画面に出したくない」ときは `classify` を見ると安全です。
+バッジを表示するのは `:entailed` のときだけにします。`:unknown` なら確認を保留します。`instance_of?` は未確定でも非所属でも `false` を返すので、両者の区別には `classify` を使います。
+
+**未確定の原因は入力不足とは限りません。** この例では材料一覧の確認が必要です。一方で、事実がそろっていても、条件の組み合わせによっては Onto が結論を導けません。`explain_not` で確認する箇所を探し、必要に応じて [同じ事実で両方の可能性が残るかを調べます](guides/classification.md)。
 
 ### 判定の理由を確認する（デバッグ・問い合わせ対応）
 
@@ -566,7 +568,7 @@ end
 
 ## 6. 実務で役立つ応用機能（必要なときに読む）
 
-基本に慣れたら、次のような機能も使えます。詳細は [README.md](README.md) を参照してください。
+基本に慣れたら、次のような機能も使えます。詳細は [目的別ガイド](README.md#目的別ガイド) を参照してください。
 
 - **有効期間付きの事実と日時指定の判定（`world.timeline`）**
   「2026年1月〜12月だけ会員」「来月から価格改定」のように期間付きで事実を登録し、`timeline.reason(at: date)` で任意の日時の状態を判定したり、`timeline.intervals` で特定の分類やメソッドが有効な期間を調べたりできます。
@@ -649,4 +651,4 @@ ruby -Ilib examples/conflicts.rb
 ruby -Ilib examples/cafe_spec.rb
 ```
 
-すべての機能と詳細な仕様については、[README.md](README.md) と [API.md](API.md) をご覧ください。
+すべての機能と詳細な仕様については、[目的別ガイド](README.md#目的別ガイド) と [API.md](API.md) をご覧ください。

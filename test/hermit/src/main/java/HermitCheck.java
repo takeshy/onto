@@ -64,8 +64,24 @@ public final class HermitCheck {
         var reasoner = new ReasonerFactory().createReasoner(ontology);
         try {
             var rows = new TreeSet<String>();
+            var queryFile = file.resolveSibling(file.getFileName() + ".query");
             if (!reasoner.isConsistent()) {
                 rows.add("INCONSISTENT");
+            } else if (Files.exists(queryFile)) {
+                var query = Files.readAllLines(queryFile);
+                if (query.size() != 2) throw new IllegalArgumentException("Expected individual and class IRIs");
+                var factory = manager.getOWLDataFactory();
+                var individual = factory.getOWLNamedIndividual(IRI.create(query.get(0)));
+                var type = factory.getOWLClass(IRI.create(query.get(1)));
+                if (!ontology.containsEntityInSignature(individual) || !ontology.containsEntityInSignature(type)) {
+                    throw new IllegalArgumentException("Query absent from ontology");
+                }
+                var singleton = factory.getOWLObjectOneOf(individual);
+                boolean member = reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(singleton, type));
+                boolean nonmember = reasoner.isSatisfiable(factory.getOWLObjectIntersectionOf(
+                        singleton, factory.getOWLObjectComplementOf(type)));
+                if (!member && !nonmember) throw new IllegalStateException("Neither hypothesis possible");
+                rows.add(!member ? "REFUTED" : !nonmember ? "ENTAILED" : "BOTH_POSSIBLE");
             } else if (file.getFileName().toString().startsWith("schema-")) {
                 var factory = manager.getOWLDataFactory();
                 var classes = ontology.getClassesInSignature();

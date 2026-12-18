@@ -8,6 +8,7 @@ on:
       - 'README.md'
       - 'API.md'
       - 'docs/**'
+      - 'guides/**'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 
@@ -34,7 +35,9 @@ jobs:
         run: |
           mkdir -p _site
           cp -r docs/. _site/
-          cp MANUAL.md README.md API.md _site/
+          cp -r MANUAL.md README.md API.md guides _site/
+          sed -i -E 's@\]\(\.\./(examples|lib|script|benchmark|test)/@](https://github.com/takeshy/onto/blob/main/\1/@g' _site/guides/*.md
+          sed -i 's@](LICENSE)@](https://github.com/takeshy/onto/blob/main/LICENSE)@' _site/README.md
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
