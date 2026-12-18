@@ -25,6 +25,7 @@ require_relative "../examples/timeline"
 require_relative "../examples/classification"
 require_relative "../examples/forced_values"
 require_relative "../examples/party_set"
+require_relative "../examples/menu_bounds"
 
 module HermitComparison
   module_function
@@ -89,6 +90,29 @@ module HermitComparison
     party_world(types: types.shuffle(random: random), closed: random.rand(4).positive?,
                 denied: ids.sample(random.rand(3), random: random), buyer: ids.sample(random: random),
                 identity: [nil, :same, :different].sample(random: random), ids: ids)
+  end
+
+  def menu_world(types, item = nil)
+    world = MenuBoundsDemo::Menu.new_world
+    world.individual(:x, type: Array(item))
+    world.individual(:order, type: types).items = [:x]
+    world
+  end
+
+  def generate_menu(random)
+    types = [[:TwoDrinks], %i[TwoDrinks WithCake], [:MinThree], %i[MinThree MenuOnly]].sample(random: random)
+    types += [[], [:MaxTwo], [:MaxThree], [:OneCake], %i[OneCake OneDrink]].sample(random: random)
+    world = menu_world(types.shuffle(random: random), [nil, nil, :Drink, :Cake, :Cup].sample(random: random))
+    if random.rand(2).zero?
+      world.individual(:y, type: Array([nil, :Drink, :Cake].sample(random: random)))
+      world[:order].items = %i[x y].shuffle(random: random)
+      case random.rand(3)
+      when 0 then world.assert_same!(:x, :y)
+      when 1 then world.assert_different!(:x, :y)
+      end
+    end
+    world[:order].close_property!(:items) if random.rand(4).zero?
+    world
   end
 
   # 各問い合わせを明示事実とは別ファイルで渡す。値はタブ・改行を含まない固定の候補。
@@ -474,6 +498,7 @@ module HermitComparison
 
   # 非所属を比較する対象も、Ruby と HermiT に同じ一覧を渡す。
   def exclusion_types(name)
+    return %i[OnlyDrinks NoCakes LimitedCake Pair OnlyMenu] if name.start_with?("menu-")
     return %i[LargeOrder Small NeedsExtra NeedsTwo BoughtOrder] if name.start_with?("party-")
     return %i[AyaMain BobBuyer Has500 Paid] if name.start_with?("values-")
     return ClassificationDemo::Menu.concepts.keys if name.start_with?("literal-")
@@ -615,6 +640,17 @@ module HermitComparison
 
     random = Random.new(seed)
     cases = { "regression" => regression }
+    cases["menu-full"] = menu_world(%i[TwoDrinks MaxTwo])
+    cases["menu-conflict"] = menu_world(%i[TwoDrinks MaxTwo], :Cake)
+    cases["menu-room"] = menu_world(%i[TwoDrinks MaxThree])
+    cases["menu-remainder"] = menu_world(%i[MenuOnly MinThree OneCake])
+    cases["menu-shortage"] = menu_world(%i[MenuOnly MinThree OneCake OneDrink])
+    cases["menu-uncovered"] = menu_world(%i[MinThree OneCake])
+    cases["menu-filled"] = menu_world(%i[TwoDrinks WithCake MaxThree])
+    cases["menu-cup"] = menu_world(%i[TwoDrinks WithCake MaxThree], :Cup)
+    cases["menu-open"] = menu_world([:TwoDrinks])
+    menus = Random.new(seed)
+    count.times { |i| cases["menu-#{i}"] = generate_menu(menus) }
     cases["party-denied"] = party_world(types: [:NeedsExtra], closed: true, denied: %i[aya bob])
     cases["party-one"] = party_world(types: [:NeedsExtra], closed: true, denied: [:aya])
     cases["party-open"] = party_world(types: [:NeedsExtra], denied: [:aya])
@@ -990,7 +1026,7 @@ module HermitComparison
       puts "HermiT seed=#{seed} cafe=#{count} origins=#{count} orders=#{count} accounts=#{count} sets=#{count} " \
            "prices=#{count} service=#{count} tasting=#{count} flights=#{count} roasts=#{count} pantry=#{count} " \
            "bundles=#{count} review=#{count} picks=#{count} trays=#{count} members=#{count} shifts=#{count} " \
-           "codes=#{count} schemas=#{count} values=#{count} party=#{count} total=#{cases.size} " \
+           "codes=#{count} schemas=#{count} values=#{count} party=#{count} menu=#{count} total=#{cases.size} " \
            "value_checks=#{checked_values} inconsistent=#{conflicts} mismatches=#{failures.size}"
       unless failures.empty?
         warn failures.first(10).join("\n")

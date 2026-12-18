@@ -24,6 +24,8 @@ module Onto
       strongest = {}
       rules.each do |rule|
         next unless Filler.counted?(rule) && Filler.minimum(rule).positive?
+        # 単独で閾値に届く条件は、複数の条件からの証明を隠さないよう除く。
+        next if Filler.minimum(rule) >= minimum
 
         scope = Filler.scope(rule)
         next unless scope && taxonomy.super_properties_of(rule.prop).include?(prop)
@@ -44,9 +46,14 @@ module Onto
 
         first, *rest = candidates
         count = Filler.minimum(first)
-        return selected + [first] if count >= needed && !selected.empty?
         pending << [selected, rest, needed] if total - count >= needed
-        next if count >= needed
+        if count >= needed
+          # 上限を満たす組は複数あり得る。全称条件を導く場合は全ての組を調べる。
+          return selected + [first] unless block_given?
+
+          yield selected + [first]
+          next
+        end
 
         compatible = rest.select { |r| Filler.disjoint?(taxonomy, Filler.scope(first), Filler.scope(r)) }
         pending << [selected + [first], compatible, needed - count] unless compatible.empty?

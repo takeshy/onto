@@ -230,9 +230,14 @@ module Onto
 
     def incompatible_minimum(id, universal)
       each_minimum(id, nil) do |rule, proof, count, scope|
-        next unless count.positive? && scope && @schema.super_properties_of(rule.prop).include?(universal.prop)
+        next unless count.positive? && @schema.super_properties_of(rule.prop).include?(universal.prop)
 
-        return proof if universal.excludes?(@schema, scope)
+        return proof if scope && universal.excludes?(@schema, scope)
+
+        limit = required_upper_bound(id, rule.prop, count - 1, qualifier: universal.scope)
+        if limit
+          return Evidence.new(:insufficient_capacity, id, rule.prop, count, [rule.requirement(proof), limit])
+        end
       end
       nil
     end

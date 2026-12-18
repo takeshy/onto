@@ -201,6 +201,10 @@ module Onto
         else
           "反例: :#{subject} の :#{predicate} に #{Axioms::Filler.describe(object)} は存在できません。"
         end
+      when :filled_total, :filled_union, :remaining_maximum, :remaining_minimum, :combined_minimum
+        CardinalityImplications.describe(kind, object, premises.first.object)
+      when :insufficient_capacity
+        ":#{subject} の :#{predicate} は最低 #{object} 個必要ですが、#{premises.last.label}"
       when :nested_all, :nested_count then "参照先 :#{subject} に#{Axioms::Filler.describe(object)}が必要です。"
       when :denied_restriction, :same_denial
         ":#{subject} は#{Axioms::Filler.describe(object)}を満たせません。"
@@ -257,7 +261,8 @@ module Onto
         source = case premises.first.kind
                  when :closed then "閉鎖"
                  when :incompatible_classes then "積集合の条件の排他性"
-                 when :nested_all, :same_all, :nested_count, :same_count then Axioms::Filler.describe(premises.first.object)
+                 when :nested_all, :same_all, :nested_count, :same_count, :filled_total, :filled_union, :remaining_maximum
+                   Axioms::Filler.describe(premises.first.object)
                  else ":#{premises.first.object} の制約"
                  end
         "#{source}により #{counted_values}は最大 #{number} 個です。"

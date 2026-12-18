@@ -76,6 +76,7 @@ module Onto
         propagate_universals(@records.each_key)
         classify
         expression_added = propagate_expressions(expressions)
+        implied = infer_cardinality_restrictions
         domain_added = infer_required_domains(required_domains)
         counted = propagate_bounds(bounds)
         merged = infer_identity(has_singles, has_closures)
@@ -85,7 +86,7 @@ module Onto
         shared = share_types
         additions = value_rules.empty? && @restrictions.empty? ? [] : required_values(value_rules)
         refresh = merged || counted || !additions.empty? || (expression_added && @schema.definition_index.mixed?)
-        break unless refresh || shared || domain_added || expression_added || propagate_subsumptions
+        break unless refresh || shared || domain_added || expression_added || implied || propagate_subsumptions
 
         required.concat(additions)
       end
@@ -261,6 +262,60 @@ module Onto
         end
       end
       changed
+    end
+
+    def infer_cardinality_restrictions
+      return false if @size_rules.empty? && @restrictions.empty?
+
+      changed = false
+      @types_map.each_key do |id|
+        sources = {}
+        each_size_rule(id) { |rule, proof| sources[rule] = proof }
+        next unless sources.keys.any? { |r| r.respond_to?(:maximum) }
+
+        # 型の必要数と、実際に確認した値の個数を同じ下限として扱う。
+        sources.keys.select { |r| r.respond_to?(:maximum) && !r.qualifier }.map(&:prop).uniq.each do |prop|
+          observed_minima(id, prop) { |rule, proof| sources[rule] = proof }
+        end
+        each_universal(id) { |rule, proof| sources[rule] = proof }
+        CardinalityImplications.each(@schema.taxonomy, sources.keys) do |kind, rule, reasons|
+          facts = reasons.map do |reason|
+            source = sources.fetch(reason)
+            next source if source.object == reason.schema_key || source.kind == :min_cardinality
+
+            meta = @schema.concepts[source.object] if source.object.is_a?(Symbol)
+            meta = nil unless meta&.requirements&.include?(reason)
+            reason.requirement_evidence(source, meta)
+          end
+          proof = Evidence.new(kind, id, rule.prop, rule.schema_key.freeze, facts)
+          sources[rule] = proof
+          changed = true if add_restriction(rule, proof)
+        end
+      end
+      changed
+    end
+
+    def observed_minima(id, prop)
+      groups = {}
+      Array(property_value(id, prop)).uniq.each do |target|
+        @types_map[target]&.each { |type| (groups[type] ||= []) << target }
+      end
+      groups.each do |type, targets|
+        # ID の個数は探索の上限。相異性を証明できた個数だけを採用する。
+        low, high = 1, targets.size
+        best = nil
+        while low <= high
+          count = (low + high) / 2
+          rule = Axioms::MinCardinality.new(prop, count, is_a: type)
+          if (proof = rule.witness_evidence(self, id, targets))
+            best = [rule, proof]
+            low = count + 1
+          else
+            high = count - 1
+          end
+        end
+        yield(*best) if best
+      end
     end
 
     def each_bound(counts)

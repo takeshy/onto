@@ -207,6 +207,13 @@ module Onto
             end
           end
           expand_choices(child)
+          rules = requirements(child)
+          CardinalityImplications.each(self, rules) do |kind, rule, sources|
+            rules.add(rule)
+            facts = sources.map { |r| Filler.describe(r.schema_key) }.join("、")
+            text = "#{facts}から、#{CardinalityImplications.describe(kind, rule.schema_key, sources.first.schema_key)}"
+            @steps.fetch(child) << [nil, text.freeze].freeze
+          end
           definitions.each do |meta|
             next if ancestors_of(child).include?(meta.name)
             next unless meta.conditions.all? { |part| implies?(child, part) }
@@ -333,6 +340,9 @@ module Onto
       return true if upper >= 1 && super_properties_of(target.prop).any? { |p| ObjectBounds.functional(@schema, p) }
 
       rules.any? do |rule|
+        if rule.is_a?(Axioms::Universal) && Filler.scope(target)
+          next super_properties_of(target.prop).include?(rule.prop) && rule.excludes?(self, Filler.scope(target))
+        end
         Filler.counted?(rule) && Filler.maximum(rule) && Filler.maximum(rule) <= upper &&
           Filler.includes_scope?(self, rule, target)
       end
