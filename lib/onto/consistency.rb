@@ -10,6 +10,7 @@ module Onto
       check_identities(conflicts)
       functional = @schema.properties.values.select { |p| p.literal? && p.functional }
       @types_map.each do |id, types|
+        initial = conflicts.size
         functional.each do |spec|
           values = Array(property_value(id, spec.name)).uniq
           next unless values.size > 1
@@ -43,6 +44,15 @@ module Onto
           meta.requirements.each do |rule|
             check_requirement(id, rule, evidence(id, type), conflicts, meta)
           end
+        end
+        next unless conflicts.size == initial
+
+        types.each do |type|
+          reason = @schema.taxonomy.explain_unsatisfiable(type)
+          next unless reason
+
+          facts = [evidence(id, type), Evidence.new(:reason, type, :empty, reason)]
+          conflicts << Conflict.build(:empty_class, id, ":#{id} は空の概念 :#{type} に属せません。#{reason}", facts)
         end
       end
       raise InconsistencyError.new(conflicts: conflicts) unless conflicts.empty?

@@ -26,6 +26,9 @@ module Onto
             taxonomy.equivalent_concepts(meta.name).each do |other|
               lines << "  c_#{meta.name} -. equivalent .- c_#{other}" if meta.name < other
             end
+            taxonomy.inferred_disjoint_with(meta.name).each do |other|
+              lines << "  c_#{meta.name} -. disjoint .- c_#{other}" if meta.name < other
+            end
           end
         end
         lines.uniq.join("\n")

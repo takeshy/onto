@@ -38,6 +38,15 @@ module Onto
       @reasons[name]
     end
 
+    # 同じ個体に両方の必要条件を課す。存在条件ごとに異なる値を許す点も単独の検査と同じ。
+    def joint_conflict(a, b)
+      left = @taxonomy.ancestors_of(a)
+      right = @taxonomy.ancestors_of(b)
+      ancestors = left | right
+      rules = (@taxonomy.requirements(a) | @taxonomy.requirements(b)).to_a
+      contradiction(a, ancestors, rules) || incompatible_expression(b, rules)
+    end
+
     private
 
     def propagate_empty(dependents)
@@ -85,7 +94,21 @@ module Onto
         next unless impossible
 
         details = (all + [impossible]).map { |rule| Filler.describe(rule.schema_key) }.uniq
-        return ":#{prop} の範囲が両立しません。#{details.join('、')}"
+        limit = if spec.functional
+                  "functional により値は最大 1 個です。"
+                elsif limits.upper == 1
+                  "値は最大 1 個です。"
+                end
+        return ":#{prop} の範囲が両立しません。#{limit}#{details.join('、')}"
+      end
+      nil
+    end
+
+    def incompatible_expression(name, rules)
+      rules.each do |rule|
+        if rule.is_a?(Axioms::ClassExpression) && Filler.disjoint?(@taxonomy, name, rule)
+          return ":#{name} と必要条件の#{Filler.describe(rule.schema_key)}は排他的です。"
+        end
       end
       nil
     end
@@ -102,10 +125,10 @@ module Onto
       if (pair = ObjectBounds.incompatible_pair(@schema, @taxonomy, constraints))
         return ObjectBounds.describe(*pair.take(3))
       end
+      reason = incompatible_expression(name, constraints)
+      return reason if reason
+
       constraints.each do |rule|
-        if rule.is_a?(Axioms::ClassExpression) && Filler.disjoint?(@taxonomy, name, rule)
-          return ":#{name} と必要条件の#{Filler.describe(rule.schema_key)}は排他的です。"
-        end
         next unless Filler.counted?(rule) && Filler.minimum(rule) > 1
 
         functional = @schema.super_properties_of(rule.prop).find { |p| ObjectBounds.functional(@schema, p) }

@@ -14,9 +14,21 @@ module Onto
       @known = @names.to_h { |name| [name, Set[name]] }
       @rules = @names.to_h { |name| [name, Set.new] }
       @steps = @names.to_h { |name| [name, []] }
-      saturate
-      [@known, @rules, @steps].each { |map| map.each_value(&:freeze).freeze }
-      @analysis = SchemaAnalysis.new(schema, self)
+      @disjoint = @names.to_h { |name| [name, {}] }
+      loop do
+        saturate
+        @analysis = SchemaAnalysis.new(schema, self)
+        break unless derive_disjointness
+      end
+      [@known, @rules, @steps, @disjoint].each { |map| map.each_value(&:freeze).freeze }
+      @inferred_disjoint = {}
+      @names.each do |name|
+        next if explain_unsatisfiable(name)
+
+        others = @disjoint.fetch(name).keys.reject { |other| explain_unsatisfiable(other) }
+        @inferred_disjoint[name] = others.sort.freeze unless others.empty?
+      end
+      @inferred_disjoint.freeze
       @consequences = {}
       @names.each do |child|
         next if explain_unsatisfiable(child)
@@ -28,7 +40,7 @@ module Onto
       freeze
     end
 
-    attr_reader :consequences
+    attr_reader :consequences, :inferred_disjoint
 
     def ancestors_of(name) = @known.fetch(name)
     def requirements(name) = @rules.fetch(name)
@@ -36,10 +48,30 @@ module Onto
 
     def concepts_disjoint?(a, b)
       left, right = ancestors_of(a), ancestors_of(b)
+      return true if @disjoint.fetch(a).key?(b)
+
       @schema.each_disjoint_pair_for(left) do |x, y|
         return true if (left.include?(x) && right.include?(y)) || (left.include?(y) && right.include?(x))
       end
       false
+    end
+
+    def inferred_disjoint_with(name)
+      @schema.ancestors_of(name)
+      @inferred_disjoint.fetch(name, [].freeze)
+    end
+
+    def disjointness(a, b)
+      @schema.ancestors_of(a)
+      @schema.ancestors_of(b)
+      concepts_disjoint?(a, b) || explain_unsatisfiable(a) || explain_unsatisfiable(b) ? :entailed : :unknown
+    end
+
+    def explain_disjointness(a, b)
+      return ":#{a} と :#{b} の排他性は未確定です。" if disjointness(a, b) == :unknown
+
+      reason = explain_unsatisfiable(a) || explain_unsatisfiable(b) || @disjoint.fetch(a)[b]
+      ":#{a} と :#{b} は排他的です。#{reason || 'スキーマの排他宣言に基づきます。'}"
     end
 
     def unsatisfiable_concepts = @analysis.names
@@ -125,11 +157,31 @@ module Onto
           lines << ":#{name} owl:equivalentClass :#{other} ." if name < other
         end
         inferred_parents_of(name).each { |p| lines << ":#{name} rdfs:subClassOf :#{p} ." }
+        inferred_disjoint_with(name).each do |other|
+          lines << ":#{name} owl:disjointWith :#{other} ." if name < other
+        end
       end
       lines.join("\n")
     end
 
     private
+
+    def derive_disjointness
+      changed = false
+      viable = @names.reject { |name| explain_unsatisfiable(name) }
+      viable.combination(2) do |a, b|
+        next if @schema.disjoint_pairs.include?([a, b]) || @disjoint.fetch(a).key?(b)
+        next if ancestors_of(a).include?(b) || ancestors_of(b).include?(a)
+        next if requirements(a).empty? && requirements(b).empty? && @schema.disjoint_pairs.empty?
+
+        reason = @analysis.joint_conflict(a, b)
+        next unless reason
+
+        @disjoint[a][b] = @disjoint[b][a] = reason.freeze
+        changed = true
+      end
+      changed
+    end
 
     def saturate
       definitions = @schema.concepts.values.reject { |meta| meta.axioms.empty? }.sort_by(&:name)

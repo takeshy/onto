@@ -17,7 +17,8 @@ class TaxonomyTest < Minitest::Test
     assert_includes schema.taxonomy_to_mermaid(inferred: true), "c_Budget -. equivalent .- c_Cheap"
     text = schema.inferred_axioms_to_turtle
     graph = RDF::Graph.new << RDF::Turtle::Reader.new(text, validate: true, logger: false)
-    assert_equal 7, graph.count
+    assert_equal 8, graph.count
+    assert_includes text, ":Multilingual owl:disjointWith :SingleLabel ."
     assert_includes text, ":Budget owl:equivalentClass :Cheap ."
     assert_includes text, ":Impossible owl:equivalentClass owl:Nothing ."
     refute_includes text, ":Impossible rdfs:subClassOf"

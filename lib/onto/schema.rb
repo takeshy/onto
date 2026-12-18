@@ -268,6 +268,9 @@ module Onto
     def subsumption(child, parent) = taxonomy.subsumption(child, parent)
     def explain_subsumption(child, parent) = taxonomy.explain_subsumption(child, parent)
     def inferred_parents_of(child) = taxonomy.inferred_parents_of(child)
+    def inferred_disjoint_with(name) = taxonomy.inferred_disjoint_with(name)
+    def disjointness(a, b) = taxonomy.disjointness(a, b)
+    def explain_disjointness(a, b) = taxonomy.explain_disjointness(a, b)
     def equivalent_concepts(name) = taxonomy.equivalent_concepts(name)
     def explain_equivalence(a, b) = taxonomy.explain_equivalence(a, b)
     def redundant_axioms = taxonomy.redundant_axioms
@@ -278,6 +281,8 @@ module Onto
     end
 
     def concepts_disjoint?(a, b)
+      return taxonomy.disjointness(a, b) == :entailed if taxonomy
+
       left, right = ancestors_of(a), ancestors_of(b)
       each_disjoint_pair_for(left.size <= right.size ? left : right) do |x, y|
         return true if (left.include?(x) && right.include?(y)) || (left.include?(y) && right.include?(x))

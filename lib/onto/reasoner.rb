@@ -123,11 +123,27 @@ module Onto
     # 個体ごとの直接の証明を優先し、残った包含の帰結を次の推論へ渡す。
     def propagate_subsumptions
       taxonomy = @schema.taxonomy
-      return false if taxonomy.consequences.empty?
+      empty = taxonomy.unsatisfiable_concepts
+      return false if taxonomy.consequences.empty? && taxonomy.inferred_disjoint.empty? && empty.empty?
 
       changed = false
       @types_map.each do |id, types|
+        empty.each do |name|
+          next if types.include?(name) || disjoint_from?(id, name)
+
+          reason = Evidence.new(:reason, name, :empty, taxonomy.explain_unsatisfiable(name))
+          (@exclusions[id] ||= {})[name] = Evidence.new(:empty_class, id, :not_a, name, [reason])
+          changed = true
+        end
         types.to_a.each do |child|
+          taxonomy.inferred_disjoint[child]&.each do |other|
+            next if disjoint_from?(id, other)
+
+            text = taxonomy.explain_disjointness(child, other).freeze
+            facts = [evidence(id, child), Evidence.new(:reason, child, :disjoint_with, text)]
+            (@exclusions[id] ||= {})[other] = Evidence.new(:schema_disjoint, id, :not_a, other, facts)
+            changed = true
+          end
           taxonomy.consequences[child]&.each do |parent|
             next if types.include?(parent)
 
